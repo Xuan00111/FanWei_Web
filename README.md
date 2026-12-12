@@ -40,6 +40,7 @@ npm.cmd run dev
 | `compose.yaml`、`.env.example` | PostgreSQL、API、Nginx 整体部署 |
 | [功能对照](docs/功能与验收/功能对照.md)、[B组测评流程与验看](docs/功能与验收/B组测评流程与验看.md) | 功能与验收 |
 | [四人优化分工与接口约定](docs/开发与交付/四人优化分工与接口约定.md)、[接口与部署](docs/开发与交付/接口与部署.md) | 开发与交付 |
+| [项目资料](docs/项目资料/README.md) | 需求评审、会议纪要、排期与分工、产品原型和泛微对接资料 |
 
 ## Docker Compose
 
