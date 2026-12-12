@@ -1,0 +1,117 @@
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+Relation = Literal["self", "up", "peer", "down"]
+Role = Literal["employee", "manager", "hr", "admin"]
+
+def to_timestamp(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return value.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+class Question(BaseModel):
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    dimension: str = Field(min_length=1, max_length=100)
+    prompt: str = Field(min_length=1, max_length=600)
+    kind: Literal["scale", "text"] = "scale"
+    role_prompts: dict[Relation, str] = Field(default_factory=dict)
+    options: dict[int, str] = Field(default_factory=lambda: {1: "很少符合", 2: "较少符合", 3: "基本符合", 4: "多数符合", 5: "持续符合"})
+    required: bool = True
+
+    @model_validator(mode="after")
+    def check_options(self):
+        if self.kind == "scale" and (len(self.options) < 2 or any(n < 1 or n > 5 for n in self.options)):
+            raise ValueError("量表选项须包含至少两个 1–5 分选项")
+        return self
+
+class BankInput(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    items: list[Question] = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def unique_questions(self):
+        if len({q.id for q in self.items}) != len(self.items) or not any(q.kind == "scale" for q in self.items):
+            raise ValueError("题目编号须唯一且至少包含一项量表题")
+        return self
+
+class Rules(BaseModel):
+    group_min: dict[Literal["up", "peer", "down"], int] = Field(default_factory=lambda: {"up": 3, "peer": 3, "down": 3})
+    relation_min: dict[Literal["up", "peer", "down"], int] = Field(default_factory=lambda: {"up": 0, "peer": 0, "down": 0})
+    min_other_raters: int = Field(default=3, ge=1, le=20)
+    weights: dict[Literal["up", "peer", "down"], float] = Field(default_factory=dict)
+    dimension_weights: dict[str, float] = Field(default_factory=dict)
+    min_seconds: int = Field(default=20, ge=0, le=600)
+    uniform_ratio: float = Field(default=0.9, gt=0, le=1)
+    missing_ratio: float = Field(default=0.5, gt=0, le=1)
+
+    @model_validator(mode="after")
+    def positive_values(self):
+        if any(n < 1 or n > 20 for n in self.group_min.values()):
+            raise ValueError("匿名门槛应为 1–20")
+        if any(n < 0 or n > 20 for n in self.relation_min.values()):
+            raise ValueError("最低分组人数应为 0–20")
+        if any(not 0 < n <= 100 for n in (*self.weights.values(), *self.dimension_weights.values())):
+            raise ValueError("权重应大于 0 且不超过 100")
+        return self
+
+class ProjectInput(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    bank_id: str
+    participants: list[str] = Field(min_length=1, max_length=500)
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    rules: Rules = Field(default_factory=Rules)
+
+    @model_validator(mode="after")
+    def check_window(self):
+        if any(d is not None and d.tzinfo is None for d in (self.start_at, self.end_at)):
+            raise ValueError("时间必须包含时区")
+        if self.start_at and self.end_at and self.start_at >= self.end_at:
+            raise ValueError("结束时间必须晚于开始时间")
+        return self
+
+class Assignment(BaseModel):
+    rater_id: str
+    relation: Relation
+
+class RelationInput(BaseModel):
+    assignments: list[Assignment] = Field(min_length=1, max_length=25)
+
+class AnswerInput(BaseModel):
+    answers: dict[str, int | str | None]
+    submit: bool = False
+
+class PolicyInput(BaseModel):
+    mode: Literal["manual", "auto"]
+    manual_people: list[str] = Field(default_factory=list, max_length=500)
+    open_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def check_time(self):
+        if self.open_at and self.open_at.tzinfo is None:
+            raise ValueError("开放时间必须包含时区")
+        return self
+
+class ReportText(BaseModel):
+    summary: str = Field(min_length=1, max_length=4000)
+    strengths: str = Field(min_length=1, max_length=4000)
+    development: str = Field(min_length=1, max_length=4000)
+    actions: str = Field(min_length=1, max_length=4000)
+    feedback: str = Field(default="", max_length=4000)
+
+class BatchInput(BaseModel):
+    report_ids: list[str] = Field(min_length=1, max_length=250)
+
+class RosterItem(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=100)
+    department: str = Field(min_length=1, max_length=100)
+    manager_id: str | None = None
+    active: bool = True
+
+class AdjustmentInput(BaseModel):
+    note: str = Field(min_length=1, max_length=1000)
+    value: float = Field(ge=1, le=5)
+    dimension: str | None = None

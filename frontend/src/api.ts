@@ -1,0 +1,33 @@
+export async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+  const options: RequestInit = { method, credentials: 'same-origin' }
+  if (body !== undefined) {
+    options.headers = { 'Content-Type': 'application/json' }
+    options.body = JSON.stringify(body)
+  }
+  const response = await fetch('/api' + url, options)
+  if (!response.ok) {
+    const value = await response.json().catch(() => ({}))
+    const message = Array.isArray(value.detail)
+      ? value.detail.map((issue: {msg: string}) => issue.msg).join('；')
+      : value.detail
+    throw new Error(message || `请求失败（${response.status}）`)
+  }
+  return response.json() as Promise<T>
+}
+
+export type Person = { id:string; name:string; role:string; department:string; manager_id?:string; active:boolean }
+export type Capabilities = {demo:boolean; sso:boolean}
+export type Participant = {id:string; name:string; department:string; review:string; manual_only:boolean}
+export type Project = {id:string; name:string; bank_id:string; status:string; start_at:string|null; end_at:string|null; open_at:string|null; send_mode:string; participants:Participant[]; notice_templates:Record<string,string>}
+export type Progress = Participant & {assigned:number; submitted:number}
+export type Question = {id:string; dimension:string; prompt:string; kind:'scale'|'text'; required:boolean; options:Record<string,string>; role_prompts:Record<string,string>}
+export type Bank = {id:string; name:string; version:number; items:Question[]}
+export type Task = {id:string; project:string; project_id:string; subject:string; relation:string; status:string; attempt:number}
+export type TaskDetail = Task & {items:Question[]; bank_version:number; answers:Record<string,string|number|null>}
+export type Dimension = {other:number|null; self:number|null; groups:Record<string,number|null>}
+export type Score = {overall:number|null; dimensions:Record<string,Dimension>; valid_count:number}
+export type ScoreRow = Score & {subject_id:string; subject:string}
+export type ReportContent = {summary:string; strengths:string; development:string; actions:string; feedback:string}
+export type Report = {id:string; project_id:string; project:string; subject_id:string; subject:string; department:string; version:number; status:string; source:string; content:ReportContent; score:Score; notification_status:string|null; manual_only:boolean; confirmed_at:string|null; published_at:string|null}
+export const relationName: Record<string,string> = {self:'自评',up:'上级评价',peer:'平级评价',down:'下属评价'}
+export const stateName: Record<string,string> = {draft:'草稿',review:'待审核',customer:'待客户确认',confirmed:'待发送',published:'已发布',returned:'已退回',approved:'已审核',active:'作答中',closed:'已关闭',pending:'待处理',submitted:'已提交',valid:'有效',excluded:'已剔除',queued:'待通知',sent:'已通知',simulated:'演示通知',failed:'通知失败',sending:'通知中'}

@@ -1,0 +1,37 @@
+import os
+from collections.abc import Generator
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import URL
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from .config import settings
+
+def identifier() -> str:
+    return uuid4().hex
+
+def timestamp() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+database_url = settings.database_url
+if os.getenv("DATABASE_HOST"):
+    database_url = URL.create("postgresql+psycopg", username=os.environ["DATABASE_USER"],
+        password=os.environ["POSTGRES_PASSWORD"], host=os.environ["DATABASE_HOST"],
+        database=os.environ["DATABASE_NAME"])
+engine = create_engine(database_url, pool_pre_ping=True)
+if engine.dialect.name == "sqlite":
+    @event.listens_for(engine, "connect")
+    def sqlite_settings(connection, _):
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA busy_timeout=5000")
+        connection.execute("PRAGMA journal_mode=WAL")
+
+SessionLocal = sessionmaker(engine, expire_on_commit=False)
+
+class Base(DeclarativeBase):
+    pass
+
+def database() -> Generator[Session, None, None]:
+    with SessionLocal() as db:
+        yield db
