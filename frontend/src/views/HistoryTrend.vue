@@ -15,11 +15,15 @@ const y=(value:number)=>158-(value-1)*32
       <text x="32" :y="y(number)+4" fill="#506478" text-anchor="end" font-size="12">{{number}}</text>
     </template>
     <template v-for="(point,index) in series" :key="point.id">
-      <line v-if="index>0 && point.value!=null && series[index-1].value!=null"
-        :x1="series[index-1].x" :x2="point.x" :y1="y(series[index-1].value!)" :y2="y(point.value)"
-        stroke="#2e6da4" stroke-width="2"/>
       <circle v-if="point.value!=null" :cx="point.x" :cy="y(point.value)" r="4" fill="#2e6da4"><title>{{point.label}} {{point.value}}</title></circle>
       <text :x="point.x" y="178" text-anchor="middle" font-size="12" fill="#506478">{{index+1}}</text>
     </template>
   </svg>
+  <ol v-if="series.length" class="trend-key">
+    <li v-for="point in series" :key="point.id">{{point.label}}：{{point.value==null?'样本不足':point.value.toFixed(2)}}</li>
+  </ol>
 </template>
+
+<style scoped>
+.trend-key{margin:8px 0;padding-left:24px;color:#506478;font-size:12px;line-height:1.8}
+</style>

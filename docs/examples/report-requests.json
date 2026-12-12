@@ -1,0 +1,25 @@
+{
+  "description": "请求体示例；标识来自 report-cases.json。批量开放示例须先完成审核及客户确认。",
+  "edit_report": {
+    "method":"PUT", "path":"/api/reports/draft-a",
+    "body":{"summary":"总体解读示例。","strengths":"相对优势说明。","development":"待发展项说明。","actions":"具体可观察的行动建议。","feedback":"经人工复核且去除身份线索的匿名摘要。"}
+  },
+  "manual_policy": {
+    "method":"PUT", "path":"/api/projects/p1/send-policy",
+    "body":{"mode":"manual","manual_people":[],"open_at":null}
+  },
+  "auto_policy_with_exception": {
+    "method":"PUT", "path":"/api/projects/p1/send-policy",
+    "body":{"mode":"auto","manual_people":["subject-a"],"open_at":"2026-12-20T02:00:00Z"}
+  },
+  "batch_release": {
+    "method":"POST", "path":"/api/projects/p1/send",
+    "body":{"report_ids":["draft-a","current-b"]},
+    "notes":"draft-a 需先完成 review、approve、confirm；已发布的 current-b 返回 already_sent，表示已经开放，并不保证通知送达。"
+  },
+  "review_actions": [
+    {"method":"POST","path":"/api/reports/draft-a/review","from":"draft","to":"review"},
+    {"method":"POST","path":"/api/reports/draft-a/approve","from":"review","to":"customer"},
+    {"method":"POST","path":"/api/reports/draft-a/confirm","from":"customer","to":"confirmed"}
+  ]
+}
