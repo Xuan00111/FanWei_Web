@@ -27,6 +27,7 @@ export async function mockApi(page: Page) {
     else if(path==='/auth/logout') {user=null;body={ok:true}}
     else if(path.startsWith('/auth/demo/')) {user=fixture.people.find((p:any)=>p.id===path.split('/').pop());body=user}
     else if(path==='/tasks') body=[]
+    else if(path==='/tasks/workspace') body={assignments:[],progress:[]}
     else if(path==='/projects') body=fixture.projects
     else if(path.endsWith('/scores')) {
       const project=path.split('/')[2], latest=new Map()

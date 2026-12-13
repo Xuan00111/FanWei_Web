@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>360 评估系统泛微 OA 对接 · 交付流程图</title>
+<style>
+  :root{
+    --navy:#16325C;
+    --navy-2:#22477F;
+    --blue:#2E5C9E;
+    --blue-soft:#EAF0F9;
+    --gold:#C68A32;
+    --gold-soft:#F7EEDA;
+    --bg:#F4F6FA;
+    --card:#FFFFFF;
+    --ink:#1B2A41;
+    --ink-2:#55647A;
+    --ink-3:#8A96A8;
+    --line:#E2E8F1;
+    --ok:#2F8F6B;
+    --ok-soft:#E7F4EF;
+    --warn:#C4622E;
+    --warn-soft:#FBEDE5;
+    --shadow:0 2px 14px rgba(22,50,92,.06);
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    font-family:"PingFang SC","Microsoft YaHei","Source Han Sans CN",-apple-system,BlinkMacSystemFont,sans-serif;
+    background:var(--bg);color:var(--ink);line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1240px;margin:0 auto;padding:0 28px 80px;}
+
+  /* ---------- Header ---------- */
+  header{
+    background:linear-gradient(118deg,var(--navy) 0%,var(--navy-2) 62%,#2C5A9C 100%);
+    color:#fff;padding:34px 0 30px;position:relative;overflow:hidden;
+  }
+  header::after{
+    content:"";position:absolute;right:-60px;top:-80px;width:340px;height:340px;
+    border-radius:50%;background:rgba(255,255,255,.05);
+  }
+  header::before{
+    content:"";position:absolute;right:120px;bottom:-140px;width:260px;height:260px;
+    border-radius:50%;background:rgba(198,138,50,.12);
+  }
+  .head-inner{max-width:1240px;margin:0 auto;padding:0 28px;position:relative;z-index:2;
+    display:flex;align-items:center;justify-content:space-between;gap:24px;}
+  .brand{display:flex;align-items:center;gap:14px;}
+  .logo{
+    width:52px;height:52px;border-radius:12px;flex:none;
+    background:linear-gradient(140deg,var(--gold),#E0AC5B);
+    display:flex;align-items:center;justify-content:center;
+    font-family:Georgia,serif;font-weight:700;font-size:27px;color:#fff;
+    box-shadow:0 4px 14px rgba(0,0,0,.16);letter-spacing:-1px;
+  }
+  .brand-txt .name{font-size:20px;font-weight:700;letter-spacing:.5px;}
+  .brand-txt .sub{font-size:11px;letter-spacing:2px;color:#BFD0E8;margin-top:2px;}
+  .head-title{text-align:right;}
+  .head-title h1{font-size:23px;font-weight:700;letter-spacing:.5px;}
+  .head-title p{font-size:12px;color:#C7D6EB;margin-top:5px;}
+  .head-title .ver{
+    display:inline-block;margin-top:9px;font-size:11px;color:#F0D9AE;
+    border:1px solid rgba(240,217,174,.4);border-radius:20px;padding:2px 12px;
+  }
+
+  /* ---------- Meta strip ---------- */
+  .meta{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:-1px;}
+  .meta .m{
+    background:var(--card);border:1px solid var(--line);border-top:none;
+    padding:16px 18px;border-radius:0 0 12px 12px;
+  }
+  .meta .m .lbl{font-size:11px;color:var(--ink-3);letter-spacing:1px;}
+  .meta .m .val{font-size:15px;font-weight:700;color:var(--navy);margin-top:3px;}
+  .meta .m .val small{font-size:11px;color:var(--ink-2);font-weight:500;}
+
+  /* ---------- Section ---------- */
+  .sec-head{display:flex;align-items:center;gap:12px;margin:40px 0 18px;}
+  .sec-head .bar{width:5px;height:22px;border-radius:3px;background:var(--gold);}
+  .sec-head h2{font-size:19px;font-weight:700;color:var(--navy);}
+  .sec-head .en{font-size:11px;color:var(--ink-3);letter-spacing:1.5px;text-transform:uppercase;}
+
+  /* ---------- Tabs ---------- */
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:26px 0 22px;
+    background:var(--card);padding:7px;border-radius:14px;border:1px solid var(--line);box-shadow:var(--shadow);}
+  .tab{
+    flex:1;min-width:150px;text-align:center;padding:12px 14px;border-radius:9px;
+    font-size:13.5px;font-weight:600;color:var(--ink-2);cursor:pointer;
+    transition:.2s;border:1px solid transparent;white-space:nowrap;
+  }
+  .tab .num{display:inline-flex;width:20px;height:20px;border-radius:50%;background:var(--blue-soft);
+    color:var(--blue);font-size:11px;align-items:center;justify-content:center;margin-right:6px;}
+  .tab:hover{background:var(--blue-soft);}
+  .tab.active{background:var(--navy);color:#fff;box-shadow:0 4px 12px rgba(22,50,92,.22);}
+  .tab.active .num{background:var(--gold);color:#fff;}
+  .panel{display:none;animation:fade .35s ease;}
+  .panel.active{display:block;}
+  @keyframes fade{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+
+  /* ---------- Timeline ---------- */
+  .timeline{display:flex;position:relative;background:var(--card);border:1px solid var(--line);
+    border-radius:16px;padding:30px 26px 26px;box-shadow:var(--shadow);}
+  .tl-line{position:absolute;left:8%;right:8%;top:64px;height:3px;background:var(--line);z-index:0;}
+  .tl-line .fill{height:100%;background:linear-gradient(90deg,var(--navy),var(--gold));transition:width .5s ease;}
+  .tl-step{flex:1;position:relative;z-index:1;text-align:center;cursor:pointer;padding:0 4px;}
+  .tl-dot{
+    width:46px;height:46px;border-radius:50%;margin:0 auto 12px;
+    background:var(--card);border:3px solid var(--line);
+    display:flex;align-items:center;justify-content:center;
+    font-size:15px;font-weight:700;color:var(--ink-3);transition:.25s;
+  }
+  .tl-step.active .tl-dot,.tl-step.done .tl-dot{
+    background:var(--navy);border-color:var(--navy);color:#fff;
+    box-shadow:0 0 0 6px rgba(22,50,92,.10);
+  }
+  .tl-step.active .tl-dot{background:var(--gold);border-color:var(--gold);box-shadow:0 0 0 6px rgba(198,138,50,.16);}
+  .tl-name{font-size:14px;font-weight:700;color:var(--ink);}
+  .tl-period{font-size:11px;color:var(--gold);font-weight:600;margin-top:3px;}
+  .tl-step .who{font-size:10.5px;color:var(--ink-3);margin-top:5px;}
+
+  /* stage detail */
+  .stage-detail{margin-top:20px;background:var(--card);border:1px solid var(--line);
+    border-radius:16px;box-shadow:var(--shadow);overflow:hidden;}
+  .sd-top{padding:22px 26px;background:linear-gradient(100deg,var(--navy),var(--navy-2));color:#fff;
+    display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;}
+  .sd-top .t{font-size:18px;font-weight:700;}
+  .sd-top .t span{font-size:12px;font-weight:500;color:#BFD0E8;margin-left:10px;}
+  .sd-chips{display:flex;gap:8px;flex-wrap:wrap;}
+  .chip{font-size:11.5px;padding:5px 12px;border-radius:20px;background:rgba(255,255,255,.12);
+    border:1px solid rgba(255,255,255,.22);}
+  .chip b{color:#F3D9A8;}
+  .sd-body{padding:24px 26px;}
+  .sd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;}
+  .node{
+    border:1px solid var(--line);border-radius:12px;padding:15px 17px;background:#FCFDFE;
+    border-left:4px solid var(--blue);transition:.2s;
+  }
+  .node:hover{box-shadow:var(--shadow);transform:translateY(-2px);}
+  .node .nh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px;}
+  .node .nh .title{font-size:14px;font-weight:700;color:var(--ink);}
+  .node .nh .owner{font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:6px;white-space:nowrap;}
+  .o-send{background:var(--blue-soft);color:var(--blue);}
+  .o-dev{background:#EDE7F6;color:#6B4FA8;}
+  .o-it{background:var(--warn-soft);color:var(--warn);}
+  .o-hr{background:var(--ok-soft);color:var(--ok);}
+  .o-all{background:var(--gold-soft);color:var(--gold);}
+  .node .desc{font-size:12.5px;color:var(--ink-2);}
+  .node .deliver{margin-top:9px;font-size:11px;color:var(--ink-3);}
+  .node .deliver b{color:var(--gold);font-weight:600;}
+  .sd-note{margin-top:16px;background:var(--gold-soft);border:1px solid #EBD9B8;border-radius:10px;
+    padding:12px 16px;font-size:12px;color:#8A6320;}
+  .sd-note b{color:#7A5416;}
+  .sd-work{
+    margin-top:18px;border:1px solid var(--line);border-radius:12px;overflow:hidden;
+  }
+  .sd-work h4{font-size:12.5px;color:var(--navy);padding:11px 16px;background:var(--blue-soft);
+    border-bottom:1px solid var(--line);}
+  table.wt{width:100%;border-collapse:collapse;font-size:12px;}
+  table.wt th{background:#F8FAFD;color:var(--ink-2);font-weight:600;text-align:left;padding:9px 16px;border-bottom:1px solid var(--line);}
+  table.wt td{padding:9px 16px;border-bottom:1px solid #EFF2F7;color:var(--ink-2);}
+  table.wt tr:last-child td{border-bottom:none;}
+  table.wt td:nth-child(2){color:var(--ink);}
+  .days{font-weight:700;color:var(--gold);}
+
+  /* ---------- Prep 7 steps ---------- */
+  .prep-intro{background:linear-gradient(100deg,var(--warn-soft),#FDF4EC);border:1px solid #EBD3C0;
+    border-radius:12px;padding:15px 20px;font-size:13px;color:#8A4A24;margin-bottom:20px;}
+  .prep-intro b{color:var(--warn);}
+  .prep-list{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;}
+  .prep{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    box-shadow:var(--shadow);padding:20px 22px;position:relative;transition:.2s;
+  }
+  .prep:hover{box-shadow:0 6px 22px rgba(22,50,92,.1);transform:translateY(-2px);}
+  .prep .pn{
+    position:absolute;right:18px;top:16px;font-family:Georgia,serif;
+    font-size:34px;font-weight:700;color:#EDF1F7;line-height:1;
+  }
+  .prep .pt{display:flex;align-items:center;gap:9px;margin-bottom:10px;}
+  .prep .pt .idx{width:26px;height:26px;border-radius:8px;background:var(--navy);color:#fff;
+    font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;}
+  .prep .pt .tt{font-size:14.5px;font-weight:700;color:var(--navy);}
+  .prep .body{font-size:12.5px;color:var(--ink-2);position:relative;z-index:1;}
+  .prep .body ul{list-style:none;margin-top:4px;}
+  .prep .body li{padding-left:15px;position:relative;margin:3px 0;}
+  .prep .body li::before{content:"";position:absolute;left:2px;top:9px;width:5px;height:5px;
+    border-radius:50%;background:var(--gold);}
+  .prep .foot{margin-top:13px;padding-top:11px;border-top:1px dashed var(--line);
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .prep .foot .owner{font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;}
+  .prep .foot .role{font-size:11px;color:var(--ink-3);}
+  .prep.keystep{border-left:4px solid var(--gold);}
+
+  /* ---------- Flow chain ---------- */
+  .chain{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;
+    background:var(--card);border:1px solid var(--line);border-radius:16px;padding:30px 26px;box-shadow:var(--shadow);}
+  .chain-step{flex:1;min-width:170px;position:relative;padding:0 8px;}
+  .chain-step .cnum{width:34px;height:34px;border-radius:10px;background:linear-gradient(140deg,var(--navy),var(--blue));
+    color:#fff;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-bottom:12px;}
+  .chain-step .ct{font-size:14px;font-weight:700;color:var(--navy);margin-bottom:7px;}
+  .chain-step .cd{font-size:12px;color:var(--ink-2);}
+  .chain-step .sys{margin-top:9px;font-size:10.5px;color:var(--gold);font-weight:600;}
+  .chain-arrow{display:flex;align-items:center;justify-content:center;width:30px;flex:none;color:var(--gold);font-size:22px;font-weight:700;}
+  .chain-foot{margin-top:18px;display:grid;grid-template-columns:repeat(2,1fr);gap:14px;}
+  .cf-card{background:#FCFDFE;border:1px solid var(--line);border-radius:12px;padding:15px 18px;border-top:3px solid var(--gold);}
+  .cf-card h5{font-size:13px;color:var(--navy);margin-bottom:8px;}
+  .cf-card ul{list-style:none;}
+  .cf-card li{font-size:12px;color:var(--ink-2);padding-left:16px;position:relative;margin:4px 0;}
+  .cf-card li::before{content:"→";position:absolute;left:0;color:var(--gold);font-weight:700;}
+
+  /* ---------- Matrix ---------- */
+  .matrix-wrap{background:var(--card);border:1px solid var(--line);border-radius:16px;
+    box-shadow:var(--shadow);overflow:hidden;}
+  .matrix-wrap h3{font-size:14px;color:var(--navy);padding:16px 22px;background:var(--blue-soft);
+    border-bottom:1px solid var(--line);}
+  table.mx{width:100%;border-collapse:collapse;font-size:12.5px;}
+  table.mx th{background:#F7F9FC;color:var(--navy);font-weight:700;text-align:left;padding:11px 18px;
+    border-bottom:2px solid var(--line);white-space:nowrap;}
+  table.mx td{padding:11px 18px;border-bottom:1px solid #EFF2F7;color:var(--ink-2);vertical-align:top;}
+  table.mx tr:hover td{background:#FBFCFE;}
+  table.mx tr:last-child td{border-bottom:none;}
+  table.mx td:first-child{font-weight:600;color:var(--ink);}
+  .tag{display:inline-block;font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:6px;white-space:nowrap;}
+
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px;}
+  .info-card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;}
+  .info-card h3{font-size:14px;color:#fff;padding:14px 20px;background:var(--navy);}
+  .info-card.gold h3{background:var(--gold);}
+  .info-card .ic-body{padding:18px 20px;}
+  .info-card .row{display:flex;gap:12px;padding:9px 0;border-bottom:1px dashed var(--line);font-size:12.5px;}
+  .info-card .row:last-child{border-bottom:none;}
+  .info-card .row .k{width:96px;flex:none;color:var(--ink-3);font-weight:600;}
+  .info-card .row .v{color:var(--ink-2);}
+  .info-card .row .v b{color:var(--navy);}
+  .chk{list-style:none;}
+  .chk li{padding:8px 0 8px 26px;position:relative;font-size:12.5px;color:var(--ink-2);border-bottom:1px dashed var(--line);}
+  .chk li:last-child{border-bottom:none;}
+  .chk li::before{content:"";position:absolute;left:0;top:11px;width:14px;height:14px;
+    border:1.5px solid var(--gold);border-radius:3px;}
+  .chk li b{color:var(--ink);}
+  .chk li .r{float:right;font-size:10.5px;color:var(--ink-3);background:var(--bg);padding:2px 8px;border-radius:5px;}
+
+  /* legend */
+  .legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px;font-size:11.5px;color:var(--ink-2);
+    background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 20px;}
+  .legend .lg{display:flex;align-items:center;gap:7px;}
+  .legend .dot{width:11px;height:11px;border-radius:3px;}
+
+  /* callout / risk / chips（甘特图补充） */
+  .callout{border-left:3px solid var(--ok);background:var(--ok-soft);padding:13px 18px;
+    border-radius:0 10px 10px 0;font-size:13px;line-height:1.7;color:var(--ink-2);margin-bottom:14px;}
+  .callout strong{color:var(--ok);}
+  .risk{border-radius:0 10px 10px 0;font-size:12.5px;line-height:1.7;}
+  .meta-chips{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;}
+  .meta-chips .chip2{font-size:12px;padding:7px 14px;border-radius:4px;font-weight:600;}
+  .meta-chips .chip2.gold{background:var(--gold);color:var(--ink);}
+  .meta-chips .chip2.navy{background:var(--navy);color:#fff;}
+
+  footer{text-align:center;margin-top:46px;padding-top:22px;border-top:1px solid var(--line);
+    font-size:11px;color:var(--ink-3);letter-spacing:.5px;}
+  footer b{color:var(--gold);}
+
+  @media(max-width:900px){
+    .meta{grid-template-columns:repeat(2,1fr);}
+    .prep-list,.sd-grid,.chain-foot,.two-col{grid-template-columns:1fr;}
+    .timeline{flex-wrap:wrap;gap:18px 0;}
+    .tl-line{display:none;}
+    .head-inner{flex-direction:column;align-items:flex-start;}
+    .head-title{text-align:left;}
+    .chain-arrow{transform:rotate(90deg);width:100%;height:26px;}
+  }
+  @media print{
+    body{background:#fff;}
+    .tabs{display:none;}
+    .panel{display:block !important;margin-bottom:30px;page-break-inside:avoid;}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="head-inner">
+    <div class="brand">
+      <div class="logo">S</div>
+      <div class="brand-txt">
+        <div class="name">SENDEX</div>
+        <div class="sub">胜德仕咨询</div>
+      </div>
+    </div>
+    <div class="head-title">
+      <h1>360 评估系统 · 泛微 OA 对接交付流程图</h1>
+      <p>轻集成 · 云端部署 · 一体化交付 &nbsp;|&nbsp; 面向客户 IT 团队</p>
+      <span class="ver">V1.0 · 2026 年 12 月</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <!-- Meta strip -->
+  <div class="meta">
+    <div class="m"><div class="lbl">集成模式</div><div class="val">轻集成 <small>接口互联·独立部署</small></div></div>
+    <div class="m"><div class="lbl">客户 IT 投入</div><div class="val">约 9 <small>人天</small></div></div>
+    <div class="m"><div class="lbl">对接周期</div><div class="val">1 周 <small>联调 3–5 工作日</small></div></div>
+    <div class="m"><div class="lbl">部署位置</div><div class="val">SENDEX 云端 <small>H5 / Web</small></div></div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <div class="tab active" data-t="p1"><span class="num">1</span>实施全流程（时间轴）</div>
+    <div class="tab" data-t="p2"><span class="num">2</span>前期准备 7 步（泛微侧）</div>
+    <div class="tab" data-t="p3"><span class="num">3</span>核心交互链路</div>
+    <div class="tab" data-t="p4"><span class="num">4</span>分工矩阵与确认清单</div>
+    <div class="tab" data-t="p5"><span class="num">5</span>执行排期与卡点验收</div>
+    <div class="tab" data-t="p6"><span class="num">6</span>交付质量与风险预案</div>
+  </div>
+
+  <!-- ============ PANEL 1 : TIMELINE ============ -->
+  <div class="panel active" id="p1">
+    <div class="sec-head"><span class="bar"></span><h2>五阶段实施时间轴</h2><span class="en">Implementation Timeline</span></div>
+    <div class="timeline">
+      <div class="tl-line"><div class="fill" id="tlFill" style="width:10%;"></div></div>
+      <div class="tl-step active" data-s="0">
+        <div class="tl-dot">1</div>
+        <div class="tl-name">准备</div>
+        <div class="tl-period">与对接并行</div>
+        <div class="who">SENDEX · 开发商</div>
+      </div>
+      <div class="tl-step" data-s="1">
+        <div class="tl-dot">2</div>
+        <div class="tl-name">对接</div>
+        <div class="tl-period">1 周内</div>
+        <div class="who">客户 IT · 开发商</div>
+      </div>
+      <div class="tl-step" data-s="2">
+        <div class="tl-dot">3</div>
+        <div class="tl-name">联调</div>
+        <div class="tl-period">3–5 个工作日</div>
+        <div class="who">三方</div>
+      </div>
+      <div class="tl-step" data-s="3">
+        <div class="tl-dot">4</div>
+        <div class="tl-name">试运行</div>
+        <div class="tl-period">1 轮评估周期</div>
+        <div class="who">SENDEX · 客户 HR</div>
+      </div>
+      <div class="tl-step" data-s="4">
+        <div class="tl-dot">5</div>
+        <div class="tl-name">正式运行</div>
+        <div class="tl-period">按评估计划</div>
+        <div class="who">三方</div>
+      </div>
+    </div>
+
+    <div class="stage-detail" id="stageDetail"></div>
+
+    <div class="legend">
+      <span style="font-weight:700;color:var(--navy);">责任方：</span>
+      <span class="lg"><span class="dot" style="background:#EAF0F9;border:1px solid #2E5C9E;"></span>SENDEX 咨询团队</span>
+      <span class="lg"><span class="dot" style="background:#EDE7F6;border:1px solid #6B4FA8;"></span>第三方开发商</span>
+      <span class="lg"><span class="dot" style="background:#FBEDE5;border:1px solid #C4622E;"></span>客户 IT / 泛微</span>
+      <span class="lg"><span class="dot" style="background:#E7F4EF;border:1px solid #2F8F6B;"></span>客户 HR</span>
+      <span class="lg"><span class="dot" style="background:#F7EEDA;border:1px solid #C68A32;"></span>三方协同</span>
+    </div>
+  </div>
+
+  <!-- ============ PANEL 2 : PREP 7 STEPS ============ -->
+  <div class="panel" id="p2">
+    <div class="sec-head"><span class="bar"></span><h2>前期准备 7 步 · 泛微侧工作清单</h2><span class="en">Pre-Integration Checklist</span></div>
+    <div class="prep-intro">
+      以下 7 项为<b>对接启动前</b>需由<b>客户 IT / 泛微技术人员</b>完成的前置准备（SENDEX 协同确认），是进入联调窗口的前提。整体工作量约 <b>9 人天</b>。
+    </div>
+    <div class="prep-list">
+
+      <div class="prep">
+        <div class="pn">01</div>
+        <div class="pt"><span class="idx">1</span><span class="tt">确定技术对接人</span></div>
+        <div class="body">
+          <ul>
+            <li>请泛微安排熟悉甲方现有系统的技术人员</li>
+            <li>提供相关系统文档</li>
+            <li>开通必要的系统权限</li>
+          </ul>
+        </div>
+        <div class="foot"><span class="owner o-it">客户 IT / 泛微</span><span class="role">负责人：__________</span></div>
+      </div>
+
+      <div class="prep">
+        <div class="pn">02</div>
+        <div class="pt"><span class="idx">2</span><span class="tt">确认产品版本与接口能力</span></div>
+        <div class="body">
+          <ul>
+            <li>获取泛微产品名称、版本、部署方式</li>
+            <li>确认已开通的集成模块</li>
+            <li>不同版本（e-cology / e-office）开放接口能力存在差异</li>
+          </ul>
+        </div>
+        <div class="foot"><span class="owner o-it">客户 IT / 泛微</span><span class="role">负责人：__________</span></div>
+      </div>
+
+      <div class="prep">
+        <div class="pn">03</div>
+        <div class="pt"><span class="idx">3</span><span class="tt">了解登录 / 入口方式</span></div>
+        <div class="body">
+          <ul>
+            <li>入口位置：工作台 / 应用中心 / 菜单</li>
+            <li>采用页面跳转还是嵌入方式</li>
+            <li>手机端还是电脑端，是否需要适配</li>
+            <li>哪些员工可以看到和使用</li>
+          </ul>
+        </div>
+        <div class="foot"><span class="owner o-it">客户 IT / 泛微</span><span class="role">负责人：__________</span></div>
+      </div>
+
+      <div class="prep">
+        <div class="pn">04</div>
+        <div class="pt"><span class="idx">4</span><span class="tt">提供登录支持</span></div>
+        <div class="body">
+          <ul>
+            <li>认证方式、身份校验接口、返回字段</li>
+            <li>凭证有效期、调用示例、异常处理说明</li>
+            <li>明确用哪个唯一标识对应平台账号</li>
+          </ul>
+        </div>
+        <div class="foot"><span class="owner o-it">客户 IT / 泛微</span><span class="role">负责人：__________</span></div>
+      </div>
+
+      <div class="prep keystep">
+        <div class="pn">05</div>
+        <div class="pt"><span class="idx">5</span><span class="tt">提供人员·组织·上下级关系接口</span></div>
+        <div class="body">
+          <ul>
+            <li>提供人员、组织架构和上下级关系接口</li>
+            <li>数据源：<b>点想数据中台</b>（组织人员同步接口）</li>
+            <li>需确认：给一个上下级文件，还是把整个接口暴露给我们</li>
+            <li><b style="color:var(--warn);">注意：不能只有一个名单，必须要有上下级关系</b></li>
+            <li>对应系统开发任务：<b>B3 组织人员同步</b>（上下级指定 → HR 审核 → 评价关系管理）</li>
+          </ul>
+        </div>
+        <div class="foot"><span class="owner o-it">客户 IT / 泛微</span><span class="role">负责人：__________</span></div>
+      </div>
+
+      <div class="prep">
+        <div class="pn">06</div>
+        <div class="pt"><span class="idx">6</span><span class="tt">提供测试环境·账号·数据</span></div>
+        <div class="body">
+          <ul>
+            <li>提供泛微测试环境</li>
+            <li>提供测试账号</li>
+            <li>提供测试数据</li>
+          </ul>
+        </div>
+        <div class="foot"><span class="owner o-it">客户 IT / 泛微</span><span class="role">负责人：__________</span></div>
+      </div>
+
+      <div class="prep" style="grid-column:1 / -1;">
+        <div class="pn">07</div>
+        <div class="pt"><span class="idx">7</span><span class="tt">确认网络连接条件</span></div>
+        <div class="body">
+          <ul>
+            <li>确认乙方平台与甲方泛微之间的网络连接条件（是否 IP 白名单等）</li>
+            <li>乙方（胜德仕）如何访问泛微接口</li>
+            <li>甲方员工如何访问乙方平台（目前经泛微，需确认是否有网络限制）</li>
+          </ul>
+        </div>
+        <div class="foot"><span class="owner o-it">客户 IT / 泛微</span><span class="owner o-send">SENDEX 协同</span><span class="role">负责人：__________</span></div>
+      </div>
+
+    </div>
+    <div class="sd-note" style="margin-top:20px;">
+      <b>提示：</b>第 5 步（上下级关系接口）为 360 评估关系矩阵配置的关键输入，第 7 步网络条件直接影响能否联调——建议优先确认。对接启动会上与客户 IT、开发商三方共同确认字段级细节，形成接口附录。
+    </div>
+  </div>
+
+  <!-- ============ PANEL 3 : FLOW CHAIN ============ -->
+  <div class="panel" id="p3">
+    <div class="sec-head"><span class="bar"></span><h2>核心交互链路 · 一次评估的完整流转</h2><span class="en">Core Interaction Flow</span></div>
+    <div class="chain">
+      <div class="chain-step">
+        <div class="cnum">1</div>
+        <div class="ct">待办推送</div>
+        <div class="cd">评估发起后，360 系统经泛微开放接口推送任务，泛微在评鉴人与被评人待办/消息中心生成条目，链接携带加密 token。</div>
+        <div class="sys">360 系统 → 泛微 OA</div>
+      </div>
+      <div class="chain-arrow">›</div>
+      <div class="chain-step">
+        <div class="cnum">2</div>
+        <div class="ct">免密跳转</div>
+        <div class="cd">评鉴人点击待办，浏览器携带 token 跳转至 360 系统 H5 页面，校验 token 后直接进入评估页，无需二次登录。</div>
+        <div class="sys">泛微 OA → 360 云端</div>
+      </div>
+      <div class="chain-arrow">›</div>
+      <div class="chain-step">
+        <div class="cnum">3</div>
+        <div class="ct">填写提交</div>
+        <div class="cd">评鉴人在线完成问卷并提交，数据实时汇入云端系统。</div>
+        <div class="sys">评鉴人 → 360 云端</div>
+      </div>
+      <div class="chain-arrow">›</div>
+      <div class="chain-step">
+        <div class="cnum">4</div>
+        <div class="ct">状态回写</div>
+        <div class="cd">提交完成后，360 系统回调泛微接口，对应待办自动标记完成并消除。</div>
+        <div class="sys">360 云端 → 泛微 OA</div>
+      </div>
+      <div class="chain-arrow">›</div>
+      <div class="chain-step">
+        <div class="cnum">5</div>
+        <div class="ct">计分与报告</div>
+        <div class="cd">评估窗口关闭后，系统按算法计分，大模型生成报告初稿，顾问审核定稿后发布至结果看板。</div>
+        <div class="sys">360 云端 + SENDEX 顾问</div>
+      </div>
+    </div>
+
+    <div class="chain-foot">
+      <div class="cf-card">
+        <h5>◆ 数据安全与合规（贯穿全程）</h5>
+        <ul>
+          <li>全部接口通信与页面访问采用 HTTPS 加密</li>
+          <li>token 加密签名，限定有效期与绑定对象，防伪造重放</li>
+          <li>评估数据存储于 SENDEX 云端，账号权限隔离、定期备份</li>
+          <li>匿名性规则：同一关系类别有效评鉴人少于 3 人时合并呈现或隐藏</li>
+          <li>对接启动前完成保密协议签署与内部信息安全审批</li>
+        </ul>
+      </div>
+      <div class="cf-card">
+        <h5>◆ 风险与前置项（需重点盯控）</h5>
+        <ul>
+          <li>数据安全审批周期：项目启动即提交，与开发并行</li>
+          <li>泛微版本接口能力：对接前由 IT 确认版本及接口清单</li>
+          <li>待办堆积：状态回写未生效，列入联调必测项</li>
+          <li>评鉴回收率：系统内置到期自动催评（再次经泛微推送）</li>
+          <li>题本滞后：题本与系统开发并行启动，避免阻塞计分配置</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ PANEL 4 : MATRIX ============ -->
+  <div class="panel" id="p4">
+    <div class="sec-head"><span class="bar"></span><h2>分工矩阵与启动前确认清单</h2><span class="en">RACI & Confirmation</span></div>
+    <div class="matrix-wrap">
+      <h3>■ SENDEX 侧工作分解与交付物</h3>
+      <table class="mx">
+        <thead><tr><th>工作项</th><th>责任方</th><th>交付物</th></tr></thead>
+        <tbody>
+          <tr><td>题本开发（维度、条目、评分锚点）</td><td><span class="tag o-send">SENDEX 咨询团队</span></td><td>题本手册</td></tr>
+          <tr><td>算法规则手册（分值含义、基准、呈现规则）</td><td><span class="tag o-send">SENDEX 咨询团队</span></td><td>规则文档（开发商据此配置计分引擎）</td></tr>
+          <tr><td>大模型报告解读框架与审核发布</td><td><span class="tag o-send">SENDEX 咨询团队</span></td><td>解读规则、报告模板、审核记录</td></tr>
+          <tr><td>系统开发与部署（问卷/计分引擎、大模型集成、结果看板、token 与回写接口）</td><td><span class="tag o-dev">第三方开发商</span></td><td>可运行的云端系统</td></tr>
+          <tr><td>服务器租赁、HTTPS 证书、数据备份</td><td><span class="tag o-send">SENDEX</span></td><td>运维保障</td></tr>
+          <tr><td>评估配置（名单、关系矩阵、时间窗）</td><td><span class="tag o-send">SENDEX</span> <span class="tag o-hr">名单由客户 HR 提供</span></td><td>评估任务配置</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="matrix-wrap" style="margin-top:18px;">
+      <h3>■ 泛微侧工作清单（客户 IT，约 9 人天）</h3>
+      <table class="mx">
+        <thead><tr><th style="width:40px;">序号</th><th>工作项</th><th>说明</th><th style="width:90px;">预计工作量</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>待办推送配置</td><td>基于泛微消息/流程接口，向指定人员推送带 token 链接的待办条目</td><td class="days">2–4 人天</td></tr>
+          <tr><td>2</td><td>身份标识映射约定</td><td>与 SENDEX 约定用户唯一标识字段（工号/邮箱），用于 token 生成与校验</td><td class="days">1 人天</td></tr>
+          <tr><td>3</td><td>状态回写接收</td><td>开放或配置接口，接收 360 系统的完成状态回调，消除对应待办</td><td class="days">2 人天</td></tr>
+          <tr><td>4</td><td>网络白名单放行</td><td>允许泛微服务器访问 SENDEX 云端接口地址（HTTPS）</td><td class="days">1 人天</td></tr>
+          <tr><td>5</td><td>联调测试</td><td>与 SENDEX 开发商完成全链路联调（推送—跳转—提交—回写）</td><td class="days">2 人天</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="two-col">
+      <div class="info-card">
+        <h3>■ 启动前确认事项清单</h3>
+        <div class="ic-body">
+          <ul class="chk">
+            <li>客户泛微具体版本及开放接口清单 <span class="r">客户 IT</span></li>
+            <li>用户唯一标识字段选定（工号 / 邮箱 / 其他） <span class="r">双方</span></li>
+            <li>云端接口地址与白名单范围 <span class="r">SENDEX · 客户 IT</span></li>
+            <li>数据保密协议文本与签署安排 <span class="r">双方</span></li>
+            <li>客户内部信息安全审批启动时间 <span class="r">HR / IT / 法务</span></li>
+            <li>联调窗口与双方对接人名单 <span class="r">双方</span></li>
+          </ul>
+          <div class="sd-note" style="margin-top:14px;">以上事项确认完毕后，项目即可进入对接联调阶段。</div>
+        </div>
+      </div>
+      <div class="info-card gold">
+        <h3>■ 投入与保障概览</h3>
+        <div class="ic-body">
+          <div class="row"><div class="k">贵司 IT 投入</div><div class="v">约 <b>9 人天</b>：待办推送配置、网络白名单放行、一次全链路联调；不承担评估业务开发</div></div>
+          <div class="row"><div class="k">员工使用门槛</div><div class="v"><b>零学习成本</b>：泛微待办点击进入，免密填写</div></div>
+          <div class="row"><div class="k">SENDEX 承担</div><div class="v">题本开发、算法规则、系统建设部署、大模型报告初稿、顾问审核发布，<b>端到端负责</b></div></div>
+          <div class="row"><div class="k">数据安全</div><div class="v">全程 HTTPS；身份令牌加密签名；独立存储、权限隔离、定期备份；签署保密协议</div></div>
+          <div class="row"><div class="k">上线节奏</div><div class="v">确认后约 <b>1 周</b>完成对接，<b>3–5 工作日</b>联调，随后小范围试点</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ PANEL 5 : 排期卡点 ============ -->
+  <div class="panel" id="p5">
+    <div class="sec-head"><span class="bar"></span><h2>执行排期与卡点验收（12/11 – 12/20）</h2><span class="en">Milestones & Acceptance</span></div>
+    <div class="callout"><strong>两条主线并行：</strong>题本开发与系统开发全程并行、无前置依赖。题本线由咨询顾问独立推进（与 IT 无关）；IT 用样例题本并行开发，<strong>不等真题本</strong>。12/14 题本定稿、12/17 报告模板定稿为两处汇合点。</div>
+    <div class="meta-chips" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
+      <span style="background:var(--gold);color:var(--ink);font-size:12px;padding:7px 14px;border-radius:4px;font-weight:600;">题本定稿：12/14（下周一）</span>
+      <span style="background:var(--gold);color:var(--ink);font-size:12px;padding:7px 14px;border-radius:4px;font-weight:600;">报告模板定稿：12/17（下周四）</span>
+      <span style="background:var(--navy);color:#fff;font-size:12px;padding:7px 14px;border-radius:4px;">全部完成：12/20（周日）</span>
+    </div>
+    <div class="matrix-wrap">
+      <h3>■ 卡点里程碑 · 到点验收（不验收视为未完成）</h3>
+      <table class="mx">
+        <thead><tr><th>卡点</th><th>时间</th><th>验收内容</th><th>验收签字方</th></tr></thead>
+        <tbody>
+          <tr><td><b>M1</b> · 题本定稿 ★</td><td>12/14 18:00</td><td>题本手册双签定稿：维度覆盖能力模型、每维度条目齐备、5 级评分锚点成文、开放题就位；同日交付 IT 导入</td><td>顾问 + 客户 HR</td></tr>
+          <tr><td><b>M2</b> · 算法规则冻结</td><td>12/16 18:00</td><td>计分口径、匿名规则（同类评价人 &lt; 3 人合并呈现）、基准说明全部成文并冻结，此后不再变更</td><td>顾问 + IT</td></tr>
+          <tr><td><b>M3</b> · 报告模板定稿 ★</td><td>12/17 18:00</td><td>360 个人报告模板定稿：结构、图表样式、AI 解读段落位置与口径；同日交付 IT 实现报告生成</td><td>顾问 + 客户 HR</td></tr>
+          <tr><td><b>M4</b> · 计分引擎对齐</td><td>12/18 18:00</td><td>任抽 3 份模拟数据人工复算与系统计分一致；匿名抑制规则在数据层生效</td><td>顾问 + IT</td></tr>
+          <tr><td><b>M5</b> · 全链路联调通过</td><td>12/19 18:00</td><td>上级指定 → HR 审核 → 评价人作答 → 计分 → 报告生成 → 审核 → 发布，全链路一遍通过；5 类角色真实账号各 1 条</td><td>三方</td></tr>
+          <tr><td><b>M6</b> · 全部工作完成 ★</td><td>12/20 18:00</td><td>UAT 走查通过、严重/一般缺陷清零、报告样例经顾问审核、正式环境就绪</td><td>三方</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="two-col" style="margin-top:18px;">
+      <div class="info-card gold">
+        <h3>■ 咨询顾问 · 题本与报告线（独立推进）</h3>
+        <div class="ic-body">
+          <ul class="chk">
+            <li>A1 题本编写（维度·条目·评分锚点·开放题）<span class="r">12/11–12/13</span></li>
+            <li>A2 题本内部评审与定稿 <b>M1</b><span class="r">12/14</span></li>
+            <li>A3 算法规则手册（计分·匿名·基准）<span class="r">12/15–12/16</span></li>
+            <li>A4 360 个人报告模板设计 <b>M3</b><span class="r">12/15–12/17</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="info-card gold">
+        <h3>■ IT 系统开发 · 与题本并行（不等题本）</h3>
+        <div class="ic-body">
+          <ul class="chk">
+            <li>B1 需求确认与架构设计 <span class="r">12/11–12/12</span></li>
+            <li>B2 泛微 OA 单点登录（SSO）对接 <span class="r">12/11–12/14</span></li>
+            <li>B3 组织人员同步（点想数据中台）<span class="r">12/12–12/16</span></li>
+            <li>B4 问卷作答引擎（PC+移动端·自动保存）<span class="r">12/12–12/17</span></li>
+            <li>B5 题本管理模块（容器·导入校验）<span class="r">12/13–12/15</span></li>
+            <li>B6 评价关系管理（上级指定·HR 审核）<span class="r">12/15–12/17</span></li>
+            <li>B7 通知与提醒（OA 待办·催办）<span class="r">12/16–12/18</span></li>
+            <li>B8 计分引擎（依 A3 冻结版）<span class="r">12/17–12/18</span></li>
+            <li>B9 报告生成与 AI 集成（依 A4）<span class="r">12/18–12/19</span></li>
+            <li>B10 全链路联调·缺陷修复·部署 <span class="r">12/19–12/20</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="info-card" style="margin-top:18px;">
+      <h3>■ 客户 HR / IT · 仅工作日投入</h3>
+      <div class="ic-body">
+        <ul class="chk">
+          <li>C1 能力模型与评估名单提供 <span class="r">12/11–12/12</span></li>
+          <li>C2 泛微版本与接口清单确认 <span class="r">12/11–12/14</span></li>
+          <li>C3 数据安全审批发起与跟进 <b>★ 不可控项</b> <span class="r">12/11–12/16</span></li>
+          <li>C4 题本业务评审与双签 <span class="r">12/14–12/15</span></li>
+          <li>C5 报告模板确认签字 <span class="r">12/17–12/18</span></li>
+          <li>C6 UAT 验收走查 <span class="r">12/19–12/20</span></li>
+          <li>C7 正式环境就绪与上线准备 <span class="r">12/20</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ PANEL 6 : 质量与风险 ============ -->
+  <div class="panel" id="p6">
+    <div class="sec-head"><span class="bar"></span><h2>交付物质量要求与风险预案</h2><span class="en">Deliverable Quality & Risks</span></div>
+    <div class="matrix-wrap">
+      <h3>■ 交付物质量要求（不达标即打回）</h3>
+      <table class="mx">
+        <thead><tr><th>交付物</th><th>责任方</th><th>卡点</th><th>验收标准</th></tr></thead>
+        <tbody>
+          <tr><td>题本手册</td><td><span class="tag o-send">咨询顾问</span></td><td>M1</td><td>维度覆盖既有能力模型；每维度条目数达标；5 级评分锚点成文；自评/他评双题干齐备；顾问 + 客户 HR 双签</td></tr>
+          <tr><td>算法规则手册</td><td><span class="tag o-send">咨询顾问</span></td><td>M2</td><td>计分口径明确；匿名规则成文（同类评价人 &lt; 3 人合并呈现）；基准说明完整；冻结后不再变更</td></tr>
+          <tr><td>360 个人报告模板</td><td><span class="tag o-send">咨询顾问</span></td><td>M3</td><td>报告结构与图表样式定稿；AI 解读段落位置与口径明确；脱敏规则明确（输入不含姓名工号）；双签</td></tr>
+          <tr><td>题本管理模块</td><td><span class="tag o-dev">IT</span></td><td>M1</td><td>题本导入校验可用：能力项编码存在性、选项分值合法性、错误行清单输出；12/14 交付当日可完成导入</td></tr>
+          <tr><td>计分引擎</td><td><span class="tag o-dev">IT</span></td><td>M4</td><td>任抽 3 份模拟数据人工复算与系统计分一致；匿名抑制在<b>数据查询层</b>生效而非前端隐藏</td></tr>
+          <tr><td>报告生成与 AI 集成</td><td><span class="tag o-dev">IT</span></td><td>M5</td><td>AI 只产出文字解读、不参与任何数值计算；输入脱敏可审计；输出结构化 JSON；调用失败可降级为模板文案</td></tr>
+          <tr><td>全链路联调</td><td><span class="tag o-all">三方</span></td><td>M5</td><td>上级/平级/下属/自评/HR 5 类角色真实账号各 1 条全通过；答卷提交后待办及时消除</td></tr>
+          <tr><td>UAT 验收</td><td><span class="tag o-hr">客户 HR</span><span class="tag o-dev">IT</span></td><td>M6</td><td>严重/一般缺陷清零；轻微缺陷 ≤ 3 个且每项带书面规避方案；HR 功能走查清单全部通过</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="risk" style="border-left:3px solid var(--warn);background:var(--warn-soft);padding:12px 18px;margin-top:18px;border-radius:0 10px 10px 0;font-size:12.5px;line-height:1.7;color:var(--ink-2);margin-bottom:12px;">
+      <b style="color:var(--warn);">风险 1 · 题本延期不影响系统开发</b><br>题本线与 IT 线已解耦，IT 用样例题本并行开发。题本 12/14 未定稿即触发升级上报，启用上届评估题本裁剪版兜底——宁可用 80 分题本保节点，不为 100 分题本拖卡点。
+    </div>
+    <div class="risk" style="border-left:3px solid var(--warn);background:var(--warn-soft);padding:12px 18px;margin-bottom:12px;border-radius:0 10px 10px 0;font-size:12.5px;line-height:1.7;color:var(--ink-2);">
+      <b style="color:var(--warn);">风险 2 · 报告模板是真正的汇合瓶颈</b><br>12/17 报告模板定稿后，IT 报告生成开发只剩 12/18–12/19 两天。预案：模板采用分批交付——12/15 先交结构与图表样式（IT 可先搭页面），12/17 交 AI 解读口径；避免 12/17 当天才能开工。
+    </div>
+    <div class="risk" style="border-left:3px solid var(--warn);background:var(--warn-soft);padding:12px 18px;margin-bottom:12px;border-radius:0 10px 10px 0;font-size:12.5px;line-height:1.7;color:var(--ink-2);">
+      <b style="color:var(--warn);">风险 3 · 数据安全审批是唯一不可控项</b><br>敏感测评数据涉及内部审批流程，不受项目组控制，12/11 必须发起。预案：若 12/16 未获批，启用降级模式——名单由客户内网导出导入、报告延迟发布，先保 12/20 全部功能就绪。
+    </div>
+    <div class="risk" style="border-left:3px solid var(--warn);background:var(--warn-soft);padding:12px 18px;margin-bottom:12px;border-radius:0 10px 10px 0;font-size:12.5px;line-height:1.7;color:var(--ink-2);">
+      <b style="color:var(--warn);">风险 4 · 客户 IT 仅工作日投入</b><br>全部客户侧任务压在 12/11、12/14–12/18 六个工作日，12/19（周六）UAT 需今天起与 IT 负责人约定支持。任何客户侧任务滑出 12/18，直接顶掉 M5/M6。
+    </div>
+    <div class="risk" style="border-left:3px solid var(--warn);background:var(--warn-soft);padding:12px 18px;border-radius:0 10px 10px 0;font-size:12.5px;line-height:1.7;color:var(--ink-2);">
+      <b style="color:var(--warn);">风险 5 · 12/20 是硬终点，无缓冲日</b><br>所有工作须在 12/20 完成，12/19 是唯一联调缓冲。任何卡点滑期超过一天，当天在三方群升级上报，重新决策范围（裁功能）而不是顺延日期。
+    </div>
+  </div>
+
+  <footer>
+    SENDEX（胜德仕咨询）· 360 评估系统一体化交付方案 · <b>轻集成 · 云端部署 · 一体化交付</b><br>
+    数据来源：《360 评估系统泛微 OA 对接技术需求说明》V1.0 & 《360 评估系统一体化交付方案 · 价值说明》
+  </footer>
+
+</div>
+
+<script>
+  /* ---- Tab switching ---- */
+  document.querySelectorAll('.tab').forEach(function(tab){
+    tab.addEventListener('click',function(){
+      document.querySelectorAll('.tab').forEach(function(t){t.classList.remove('active');});
+      document.querySelectorAll('.panel').forEach(function(p){p.classList.remove('active');});
+      tab.classList.add('active');
+      document.getElementById(tab.dataset.t).classList.add('active');
+    });
+  });
+
+  /* ---- Stage data ---- */
+  var stages = [
+    {
+      title:"阶段一 · 准备", en:"Preparation", period:"与对接并行", who:"SENDEX · 第三方开发商",
+      chips:["主要工作：题本开发、算法规则定稿、系统开发部署（并行推进）"],
+      nodes:[
+        {t:"题本开发（维度、条目、评分锚点）",o:"SENDEX 咨询团队",oc:"o-send",d:"设计评估题本框架，含评估维度、条目与评分锚点。",dl:"题本手册"},
+        {t:"算法规则手册",o:"SENDEX 咨询团队",oc:"o-send",d:"定义分值含义、基准与呈现规则，开发商据此配置计分引擎。",dl:"规则文档"},
+        {t:"大模型报告解读框架与审核发布",o:"SENDEX 咨询团队",oc:"o-send",d:"制定报告解读规则、模板，顾问逐份审核定稿。",dl:"解读规则、报告模板、审核记录"},
+        {t:"系统开发与部署",o:"第三方开发商",oc:"o-dev",d:"问卷/计分引擎、大模型集成、结果看板、token 与回写接口开发部署。",dl:"可运行的云端系统"},
+        {t:"服务器租赁 · HTTPS 证书 · 数据备份",o:"SENDEX",oc:"o-send",d:"云端运维基础设施保障。",dl:"运维保障"},
+        {t:"评估配置（名单、关系矩阵、时间窗）",o:"SENDEX（名单由客户 HR 提供）",oc:"o-send",d:"配置评估任务、评鉴关系与时间窗口。",dl:"评估任务配置"}
+      ],
+      note:"<b>前置依赖：</b>题本未定稿将阻塞计分引擎配置——题本开发须与系统开发并行启动；评估名单由客户 HR 提前提供。"
+    },
+    {
+      title:"阶段二 · 对接", en:"Integration", period:"1 周内", who:"客户 IT · 第三方开发商",
+      chips:["主要工作：确定身份标识映射、待办推送配置、白名单放行","泛微侧合计约 9 人天"],
+      work:{
+        title:"泛微侧工作清单（客户 IT）",
+        rows:[
+          ["1","待办推送配置","基于泛微消息/流程接口，推送带 token 链接的待办条目","2–4 人天"],
+          ["2","身份标识映射约定","约定用户唯一标识字段（工号/邮箱），用于 token 生成与校验","1 人天"],
+          ["3","状态回写接收","开放/配置接口，接收完成状态回调，消除对应待办","2 人天"],
+          ["4","网络白名单放行","允许泛微服务器访问 SENDEX 云端接口地址（HTTPS）","1 人天"],
+          ["5","联调测试","与开发商完成全链路联调（推送—跳转—提交—回写）","2 人天"]
+        ]
+      },
+      nodes:[
+        {t:"完成前期准备 7 步",o:"客户 IT / 泛微",oc:"o-it",d:"确定对接人、确认版本接口、登录方式、登录支持、组织上下级接口、测试环境、网络条件。",dl:"对接前置条件就绪"},
+        {t:"确认用户唯一标识字段",o:"双方",oc:"o-all",d:"选定工号 / 邮箱 / 其他，作为 token 生成与校验的唯一标识。",dl:"身份映射约定"},
+        {t:"网络与白名单放行",o:"SENDEX · 客户 IT",oc:"o-all",d:"确认云端接口地址与白名单范围，放行 HTTPS 访问。",dl:"网络连通"}
+      ],
+      note:"<b>前置条件：</b>信息安全审批为对接启动前置项，项目启动即提交并与开发并行，避免阻塞联调窗口；泛微版本接口能力须由 IT 先行确认。"
+    },
+    {
+      title:"阶段三 · 联调", en:"Joint Testing", period:"3–5 个工作日", who:"三方（客户 IT · 开发商 · SENDEX）",
+      chips:["主要工作：全链路测试 推送 → 跳转 → 填写 → 提交 → 回写 → 计分","卡点 M5 · M6"],
+      nodes:[
+        {t:"全链路联调测试",o:"三方",oc:"o-all",d:"推送→跳转→填写→提交→回写→计分，逐环节验证。",dl:"联调通过记录"},
+        {t:"5 类角色真实账号走查",o:"三方",oc:"o-all",d:"上级/平级/下属/自评/HR 5 类角色真实账号各 1 条全通过。",dl:"角色走查清单"},
+        {t:"待办堆积必测",o:"三方",oc:"o-all",d:"重点验证状态回写生效，避免已办事项残留。",dl:"回写验证结果"},
+        {t:"计分引擎对齐（M4）",o:"顾问 + IT",oc:"o-send",d:"任抽 3 份模拟数据人工复算与系统计分一致；匿名抑制在数据查询层生效。",dl:"计分对齐记录"},
+        {t:"报告生成与 AI 集成",o:"开发商",oc:"o-dev",d:"AI 只产出文字解读不参与数值计算；输入脱敏可审计；输出结构化 JSON；调用失败可降级为模板文案。",dl:"报告样例"},
+        {t:"接口字段级确认",o:"客户 IT · 开发商",oc:"o-it",d:"与客户 IT、开发商三方共同确认接口字段级细节，形成附录。",dl:"接口字段附录"}
+      ],
+      note:"<b>联调目标（M5）：</b>上级指定 → HR 审核 → 评价人作答 → 计分 → 报告生成 → 审核 → 发布，全链路一遍通过；答卷提交后待办及时消除。"
+    },
+    {
+      title:"阶段四 · 试运行", en:"Pilot Run", period:"1 轮评估周期", who:"SENDEX · 客户 HR",
+      chips:["主要工作：小范围试点评估，验证流程与报告质量"],
+      nodes:[
+        {t:"小范围试点评估",o:"SENDEX · 客户 HR",oc:"o-hr",d:"选取小范围人员开展试点，验证填写流程与催收机制。",dl:"试点评估数据"},
+        {t:"报告质量验证",o:"SENDEX 咨询团队",oc:"o-send",d:"验证大模型报告初稿质量，顾问审核定稿流程。",dl:"试点评估报告"},
+        {t:"匿名性规则校验",o:"SENDEX",oc:"o-send",d:"校验同一类别评鉴人不足 3 人时合并呈现/隐藏规则。",dl:"匿名性校验结果"}
+      ],
+      note:"<b>试点目的：</b>在正式晋升评估前验证流程顺畅度与报告可信度，收集反馈并完成调整。"
+    },
+    {
+      title:"阶段五 · 正式运行", en:"Go Live", period:"按评估计划", who:"三方",
+      chips:["主要工作：正式晋升评估上线，结果看板投入使用"],
+      nodes:[
+        {t:"正式晋升评估上线",o:"三方",oc:"o-all",d:"按评估计划启动正式评估，评估任务经泛微推送。",dl:"正式评估运行"},
+        {t:"结果看板投入使用",o:"SENDEX · 客户管理层",oc:"o-all",d:"管理层在控制台查看完成状态、评估结果、多维雷达对比与关键发现。",dl:"结果看板"},
+        {t:"数据资产沉淀",o:"SENDEX",oc:"o-send",d:"历次评估数据在同一系统积累，形成管理人员能力纵向档案。",dl:"能力档案"}
+      ],
+      note:"<b>交付价值：</b>评估周期由数周压缩至数天；晋升依据更扎实；评鉴体验更友好；数据可纵向复用。"
+    }
+  ];
+
+  function renderStage(idx){
+    var s = stages[idx];
+    var html = '<div class="sd-top"><div class="t">'+s.title+'<span>'+s.en+'</span></div>'+
+      '<div class="sd-chips"><span class="chip">⏱ 周期 <b>'+s.period+'</b></span>'+
+      '<span class="chip">👥 参与方 <b>'+s.who+'</b></span></div></div><div class="sd-body">';
+    html += s.chips.map(function(c){return '<div class="sd-note" style="margin-top:0;margin-bottom:16px;background:var(--blue-soft);border-color:#CFDCEC;color:var(--navy);"><b>'+c+'</b></div>';}).join('');
+    if(s.work){
+      html += '<div class="sd-work"><h4>'+s.work.title+'</h4><table class="wt"><thead><tr><th>序号</th><th>工作项</th><th>说明</th><th>工作量</th></tr></thead><tbody>';
+      s.work.rows.forEach(function(r){
+        html += '<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td>'+r[2]+'</td><td class="days">'+r[3]+'</td></tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+    html += '<div class="sd-grid" style="margin-top:16px;">';
+    s.nodes.forEach(function(n){
+      html += '<div class="node"><div class="nh"><span class="title">'+n.t+'</span><span class="owner '+n.oc+'">'+n.o+'</span></div>'+
+        '<div class="desc">'+n.d+'</div><div class="deliver">交付物：<b>'+n.dl+'</b></div></div>';
+    });
+    html += '</div>';
+    html += '<div class="sd-note">'+s.note+'</div></div>';
+    document.getElementById('stageDetail').innerHTML = html;
+  }
+
+  document.querySelectorAll('.tl-step').forEach(function(step){
+    step.addEventListener('click',function(){
+      var idx = parseInt(step.dataset.s);
+      document.querySelectorAll('.tl-step').forEach(function(s,i){
+        s.classList.remove('active');
+        if(i<idx){s.classList.add('done');}else{s.classList.remove('done');}
+      });
+      step.classList.add('active');
+      document.getElementById('tlFill').style.width = (10 + idx*20) + '%';
+      renderStage(idx);
+    });
+  });
+
+  renderStage(0);
+</script>
+</body>
+</html>

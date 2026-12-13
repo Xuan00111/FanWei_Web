@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>360 评估系统 · 项目执行甘特图</title>
+<style>
+:root {
+  --ink: #1A1A1A;
+  --text: #212121;
+  --muted: #616161;
+  --gold: #C9A96E;
+  --gray: #8F8B83;
+  --surface: #F7F6F2;
+  --border: #E4E1DA;
+  --danger: #A32D2D;
+  --ok: #2E6B4F;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+  color: var(--text);
+  background: #FDFDFB;
+  padding: 40px clamp(16px, 4vw, 56px);
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.brand {
+  font-size: 12px;
+  letter-spacing: 0.35em;
+  color: var(--gold);
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+h1 {
+  font-size: clamp(20px, 3vw, 28px);
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.subtitle { font-size: 13px; color: var(--muted); margin-bottom: 22px; }
+.meta-chips { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
+.chip {
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+  padding: 7px 14px;
+  border-radius: 4px;
+}
+.chip.gold { background: var(--gold); color: var(--ink); font-weight: 600; }
+.chip.ghost { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+h2 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 34px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--gold);
+}
+.gantt-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+table.gantt {
+  width: 100%;
+  min-width: 980px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+}
+.gantt th, .gantt td { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.gantt thead th {
+  background: var(--ink);
+  color: #fff;
+  font-weight: 500;
+  text-align: center;
+  padding: 8px 4px;
+  font-size: 11px;
+}
+.gantt thead th.day-final { background: var(--gold); color: var(--ink); font-weight: 700; }
+.gantt .task-label {
+  width: 236px;
+  text-align: left;
+  padding: 7px 10px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--text);
+  white-space: normal;
+  line-height: 1.4;
+}
+.gantt .t-note {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 10.5px;
+  color: var(--ink);
+  background: var(--gold);
+  border-radius: 3px;
+  padding: 0 5px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.gantt .group-row td {
+  background: var(--surface);
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+  padding: 6px 10px;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+}
+.gantt .cell { background: #fff; height: 34px; }
+.gantt .cell.we { background: var(--surface); }
+.gantt .cell.final { background: #FBF3E3; }
+.gantt .bar-a { background: var(--ink); }
+.gantt .bar-b { background: var(--gold); }
+.gantt .bar-c { background: var(--gray); }
+.gantt .bar { height: 12px; margin: 11px 3px; border-radius: 6px; }
+.gantt .ms-row td {
+  background: #FBF3E3;
+  text-align: center;
+  color: var(--ink);
+  font-size: 13px;
+  height: 30px;
+}
+.gantt .ms-label {
+  background: #FBF3E3;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+  padding: 7px 10px;
+  font-size: 11px;
+}
+.legend { display: flex; flex-wrap: wrap; gap: 18px; margin: 12px 2px 0; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.dot { display: inline-block; width: 18px; height: 10px; border-radius: 5px; }
+
+/* 并行说明 */
+.parallel {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 14px;
+  align-items: stretch;
+  margin-bottom: 12px;
+}
+.pl-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  background: #fff;
+}
+.pl-card.a { border-top: 3px solid var(--ink); }
+.pl-card.b { border-top: 3px solid var(--gold); }
+.pl-tag { font-size: 11px; color: var(--muted); letter-spacing: 0.08em; margin-bottom: 6px; }
+.pl-title { font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+.pl-desc { font-size: 12px; color: var(--muted); line-height: 1.65; }
+.pl-mid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  color: var(--gold);
+  font-weight: 700;
+  padding: 0 4px;
+}
+.callout {
+  border-left: 3px solid var(--ok);
+  background: #F2F7F4;
+  padding: 11px 15px;
+  font-size: 13px;
+  line-height: 1.65;
+  margin-bottom: 10px;
+}
+.callout strong { color: var(--ok); }
+
+table.info {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  background: #fff;
+  border: 1px solid var(--border);
+}
+table.info th {
+  background: var(--ink);
+  color: #fff;
+  font-weight: 500;
+  text-align: left;
+  padding: 9px 12px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+}
+table.info td {
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+  line-height: 1.55;
+}
+table.info tr:nth-child(even) td { background: var(--surface); }
+.ms-tag {
+  display: inline-block;
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 11px;
+  border-radius: 3px;
+  padding: 1px 7px;
+  margin-right: 6px;
+}
+.ms-tag.hard { background: var(--ink); color: #fff; }
+.risk {
+  border-left: 3px solid var(--danger);
+  background: #FAF0F0;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.risk strong { color: var(--danger); }
+.footnote { font-size: 11.5px; color: var(--muted); margin-top: 26px; line-height: 1.7; }
+@media (max-width: 820px) {
+  .parallel { grid-template-columns: 1fr; }
+  .pl-mid { transform: rotate(90deg); padding: 6px 0; }
+}
+@media (max-width: 768px) {
+  body { padding: 24px 14px; }
+  h1 { font-size: 20px; }
+  .task-label { font-size: 11px; padding: 6px 8px; }
+}
+</style>
+</head>
+<body>
+
+<div class="brand">SENDEX · 胜德仕咨询</div>
+<h1>360 评估系统 · 项目执行甘特图</h1>
+<div class="subtitle">题本与系统开发并行 · 12/18 客户验收通过 · 12/20 正式上线就绪</div>
+
+<div class="meta-chips">
+  <span class="chip gold">题本定稿：12/14（周一）</span>
+  <span class="chip gold">报告模板定稿：12/17（周四）</span>
+  <span class="chip">客户验收通过：12/18（周五）</span>
+  <span class="chip">正式上线就绪：12/20（周日）</span>
+  <span class="chip ghost">今天：12/11 · 倒计时 9 天</span>
+  <span class="chip ghost">我方周末工作 · 客户侧仅工作日</span>
+</div>
+
+<h2>一、两条主线并行关系（关键前提）</h2>
+<div class="parallel">
+  <div class="pl-card a">
+    <div class="pl-tag">咨询顾问 · 独立线</div>
+    <div class="pl-title">题本与报告模板开发</div>
+    <div class="pl-desc">题本开发是咨询顾问的活儿，<strong>与 IT 无关</strong>。能力项 → 行为条目 → 评分锚点 → 开放题，全部由顾问编写与评审；IT 只提供"题本管理模块"这个承载容器，不参与内容设计。</div>
+  </div>
+  <div class="pl-mid">∥</div>
+  <div class="pl-card b">
+    <div class="pl-tag">IT · 系统开发</div>
+    <div class="pl-title">系统功能开发与集成</div>
+    <div class="pl-desc">系统开发<strong>不等题本</strong>，与题本开发<strong>全程并行</strong>。IT 先用样例题本开发全部功能，题本 12/14 定稿后仅需导入即可，不影响开发进度。</div>
+  </div>
+</div>
+<div class="callout"><strong>并行结论：</strong>题本线与 IT 线无前置依赖，题本延期不会阻塞系统开发。仅有的两处汇合点是——<strong>12/14 题本交付</strong>（IT 导入校验）与 <strong>12/17 报告模板交付</strong>（IT 实现报告生成），均安排在交付当日启动对应开发，预留了消化时间。</div>
+
+<h2>二、三方任务甘特图（12/11 – 12/20）</h2>
+<div class="gantt-wrap">
+<table class="gantt">
+<thead>
+<tr>
+  <th class="task-label">任务 / 日期</th>
+  <th class="">12/11<br>五</th><th class="">12/12<br>六</th><th class="">12/13<br>日</th><th class="">12/14<br>一</th><th class="">12/15<br>二</th><th class="">12/16<br>三</th><th class="">12/17<br>四</th><th class="">12/18<br>五</th><th class="">12/19<br>六</th><th class="day-final">12/20<br>日</th>
+</tr>
+</thead>
+<tbody>
+<tr class="ms-row">
+  <td class="ms-label">卡点里程碑 ◆</td>
+  <td></td><td></td><td></td><td>◆</td><td>◆</td><td></td><td>◆</td><td>◆◆◆</td><td></td><td></td>
+</tr>
+<tr class="group-row"><td colspan="11">咨询顾问 · 题本与报告线（与 IT 无关，独立推进）</td></tr>
+<tr>
+  <td class="task-label">A1 题本编写（维度 · 条目 · 评分锚点 · 开放题）<span class="t-note">待 C1 能力模型</span></td>
+  <td class="cell bar-a"><div class="bar bar-a"></div></td><td class="cell we bar-a"><div class="bar bar-a"></div></td><td class="cell we bar-a"><div class="bar bar-a"></div></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">A2 题本内部评审与定稿<span class="t-note">★ 12/14 完成</span></td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell bar-a"><div class="bar bar-a"></div></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">A3 算法规则手册（计分 · 匿名规则 · 基准）</td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell bar-a"><div class="bar bar-a"></div></td><td class="cell bar-a"><div class="bar bar-a"></div></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">A4 360 个人报告模板设计<span class="t-note">★ 12/17 完成</span></td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell bar-a"><div class="bar bar-a"></div></td><td class="cell bar-a"><div class="bar bar-a"></div></td><td class="cell bar-a"><div class="bar bar-a"></div></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr class="group-row"><td colspan="11">IT 系统开发 · 与题本开发并行（不等题本，用样例题本开发）</td></tr>
+<tr>
+  <td class="task-label">B1 需求确认与架构设计</td>
+  <td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell we bar-b"><div class="bar bar-b"></div></td><td class="cell we"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">B2 泛微 OA 单点登录（SSO）对接<span class="t-note">待 C2 接口清单</span></td>
+  <td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell we bar-b"><div class="bar bar-b"></div></td><td class="cell we bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">B3 组织人员同步（点想数据中台接口）</td>
+  <td class="cell"></td><td class="cell we bar-b"><div class="bar bar-b"></div></td><td class="cell we bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">B4 问卷作答引擎（PC + 移动端 · 自动保存）</td>
+  <td class="cell"></td><td class="cell we bar-b"><div class="bar bar-b"></div></td><td class="cell we bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">B5 题本管理模块（承载容器 · 导入校验）<span class="t-note">不等真题本</span></td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">B6 评价关系管理（上级指定 · HR 审核）</td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">B7 通知与提醒（OA 待办 · 催办）</td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell"></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">B8 计分引擎（依 A3 冻结版）</td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">B9 报告生成与 AI 集成（依 A4 分批交付）</td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">B10 全链路联调 · 缺陷修复 · 部署<span class="t-note">12/19–20 我方周末收尾</span></td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell bar-b"><div class="bar bar-b"></div></td><td class="cell we bar-b"><div class="bar bar-b"></div></td><td class="cell final bar-b"><div class="bar bar-b"></div></td>
+</tr>
+<tr class="group-row"><td colspan="11">客户 HR / IT · 仅工作日投入</td></tr>
+<tr>
+  <td class="task-label">C1 能力模型与评估名单提供</td>
+  <td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">C2 泛微版本与接口清单确认</td>
+  <td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell we"></td><td class="cell we"></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">C3 数据安全审批发起与跟进<span class="t-note">★ 不可控项</span></td>
+  <td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell we"></td><td class="cell we"></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">C4 题本业务评审与双签</td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">C5 报告模板确认签字</td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">C6 UAT 验收走查<span class="t-note">★ 12/18 客户签字</span></td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell we"></td><td class="cell final"></td>
+</tr>
+<tr>
+  <td class="task-label">C7 正式环境就绪与上线准备<span class="t-note">12/19–20 我方收尾</span></td>
+  <td class="cell"></td><td class="cell we"></td><td class="cell we"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell"></td><td class="cell bar-c"><div class="bar bar-c"></div></td><td class="cell we bar-b"><div class="bar bar-b"></div></td><td class="cell final bar-b"><div class="bar bar-b"></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="legend">
+  <span><span class="dot" style="background:#1A1A1A"></span>咨询顾问（题本与报告线）</span>
+  <span><span class="dot" style="background:#C9A96E"></span>IT 系统开发</span>
+  <span><span class="dot" style="background:#8F8B83"></span>客户 HR / IT（仅工作日）</span>
+  <span>◆ 卡点里程碑</span>
+  <span>灰底 = 周末（客户侧休息，我方项目制周末照常工作）</span>
+</div>
+
+<h2>三、卡点定义（到点验收，不验收视为未完成）</h2>
+<table class="info">
+<thead><tr><th style="width:15%">卡点</th><th style="width:17%">时间</th><th style="width:38%">验收内容</th><th>验收签字方</th></tr></thead>
+<tbody>
+<tr><td><span class="ms-tag hard">M1</span>12/14 18:00</td><td>★ 题本定稿</td><td>题本手册双签定稿：维度覆盖能力模型、每维度条目齐备、5 级评分锚点成文、开放题就位；同日交付 IT 导入</td><td>顾问 + 客户 HR</td></tr>
+<tr><td><span class="ms-tag">M2</span>12/15 18:00</td><td>算法规则冻结</td><td>计分口径、匿名规则（同类评价人 &lt; 3 人合并呈现）、基准说明全部成文并冻结，此后不再变更</td><td>顾问 + IT</td></tr>
+<tr><td><span class="ms-tag hard">M3</span>12/17 18:00</td><td>★ 报告模板定稿</td><td>360 个人报告模板定稿：结构、图表样式、AI 解读段落位置与口径；同日交付 IT 实现报告生成</td><td>顾问 + 客户 HR</td></tr>
+<tr><td><span class="ms-tag">M4</span>12/18 18:00</td><td>计分引擎对齐</td><td>任抽 3 份模拟数据人工复算与系统计分一致；匿名抑制规则在数据层生效</td><td>顾问 + IT</td></tr>
+<tr><td><span class="ms-tag">M5</span>12/18 18:00</td><td>全链路联调通过</td><td>上级指定 → HR 审核 → 评价人作答 → 计分 → 报告生成 → 审核 → 发布，全链路一遍通过；5 类角色真实账号各 1 条</td><td>三方</td></tr>
+<tr><td><span class="ms-tag hard">M6</span>12/18 18:00</td><td>★ 客户验收通过</td><td>UAT 走查通过、严重/一般缺陷清零、报告样例经顾问审核并经客户签字；客户验收在 12/18（周五）全部落定</td><td>三方</td></tr>
+</tbody>
+</table>
+
+<h2>四、交付物质量要求（验收口径）</h2>
+<table class="info">
+<thead><tr><th style="width:20%">交付物</th><th style="width:12%">责任方</th><th style="width:10%">关联卡点</th><th>验收标准（不达标即打回）</th></tr></thead>
+<tbody>
+<tr><td>题本手册</td><td>咨询顾问</td><td>M1</td><td>维度覆盖企业既有能力模型；每维度条目数达标；5 级评分锚点成文；自评/他评双题干齐备；顾问 + 客户 HR 双签</td></tr>
+<tr><td>算法规则手册</td><td>咨询顾问</td><td>M2</td><td>计分口径明确；匿名规则成文（同类评价人 &lt; 3 人合并呈现）；基准说明完整；冻结后不再变更</td></tr>
+<tr><td>360 个人报告模板</td><td>咨询顾问</td><td>M3</td><td>报告结构与图表样式定稿；AI 解读段落位置与口径明确；脱敏规则明确（输入不含姓名工号）；顾问 + 客户 HR 双签</td></tr>
+<tr><td>题本管理模块</td><td>IT</td><td>M1</td><td>题本导入校验可用：能力项编码存在性、选项分值合法性、错误行清单输出；题本 12/14 交付后当日可完成导入</td></tr>
+<tr><td>计分引擎</td><td>IT</td><td>M4</td><td>任抽 3 份模拟数据人工复算与系统计分一致；匿名抑制在<strong>数据查询层</strong>生效而非前端隐藏</td></tr>
+<tr><td>报告生成与 AI 集成</td><td>IT</td><td>M5</td><td>AI 只产出文字解读、不参与任何数值计算；输入脱敏可审计；输出结构化 JSON；调用失败可降级为模板文案</td></tr>
+<tr><td>全链路联调</td><td>三方</td><td>M5</td><td>上级/平级/下属/自评/HR 5 类角色真实账号各 1 条全通过；答卷提交后待办及时消除</td></tr>
+<tr><td>UAT 验收</td><td>客户 HR + IT</td><td>M6</td><td>严重/一般缺陷清零；轻微缺陷 ≤ 3 个且每项带书面规避方案；HR 功能走查清单全部通过</td></tr>
+</tbody>
+</table>
+
+<h2>五、关键风险与预案</h2>
+<div class="risk"><strong>风险 1 · 题本延期不影响系统开发：</strong>题本线与 IT 线已解耦，IT 用样例题本并行开发。<strong>题本 12/14 未定稿</strong>即触发升级上报，启用上届评估题本裁剪版兜底——宁可用 80 分题本保节点，不为 100 分题本拖卡点。</div>
+<div class="risk"><strong>风险 2 · 报告模板是真正的汇合瓶颈：</strong>12/17 报告模板定稿后，IT 报告生成开发时间紧。预案：模板采用<strong>分批交付</strong>——12/15 先交结构与图表样式（IT 可先搭页面），12/17 交 AI 解读口径；避免 12/17 当天才能开工。</div>
+<div class="risk"><strong>风险 3 · 数据安全审批是唯一不可控项：</strong>敏感测评数据涉及内部审批流程，不受项目组控制。<strong>12/11 必须发起</strong>。预案：若 12/16 未获批，启用降级模式——名单由客户内网导出导入、报告延迟发布，先保 12/18 客户验收、12/20 上线就绪。</div>
+<div class="risk" style="background:#FAF0F0;"><strong>风险 4 · 客户侧仅工作日投入（★ 最高优先级）：</strong>客户 HR/IT 周末不上班，全部客户签字验收<strong>必须落在工作日</strong>。本排期已将 UAT 与全部客户签字收拢到 <strong>12/18（周五）</strong>，我方 12/19–12/20 周末做内部部署收尾（不需客户在场）。任何客户侧任务滑出 12/18，客户验收无工作日可补——宁可 12/18 提前升级、裁功能保验收，不可滑到周末。</div>
+<div class="risk"><strong>风险 5 · 12/18 客户验收是硬闸口：</strong>所有需客户签字的卡点（UAT、缺陷清零、报告定稿）集中于 12/18 当日，客户侧当日工作量集中。预案：<strong>今天起</strong>与客户 IT/HR 负责人锁定 12/18 全天档期，并约定 12/11–12/17 阶段性预验收（边做边签），避免 12/18 一天堆全部签字。我方周末 12/19–12/20 无缓冲日，卡点滑期即在三方群升级上报，<strong>重新决策范围（裁功能）而不是顺延日期</strong>。</div>
+
+<p class="footnote">排期说明（路线 B · 项目制）：题本开发（12/11–12/14）与系统开发（12/11–12/20）全程并行，无前置依赖；360 个人报告模板设计 12/17 定稿。<b>客户签字验收（M5 全链路联调、M6 UAT）全部收拢至 12/18（周五）</b>——客户侧周末不上班，所有需客户在场的验收不得落在 12/12–12/13、12/19–12/20。我方项目制周末照常工作：12/19–12/20 做联调缺陷修复、正式环境部署与上线准备（不需客户在场），12/20 正式环境就绪。客户 HR/IT 任务仅安排在工作日。本甘特图与《360 人才测评系统需求说明书》配套使用。</p>
+
+</body>
+</html>

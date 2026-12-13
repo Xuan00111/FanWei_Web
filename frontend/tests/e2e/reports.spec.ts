@@ -223,10 +223,12 @@ test('版本、项目、缺失样本和分差展示', async ({page}) => {
 })
 
 test('普通用户默认看到最新已发布版本，手机布局无页面溢出', async ({page}) => {
-  await mockApi(page)
+  const api=await mockApi(page)
   await page.goto('/#report-list')
   await expect(page.getByRole('button',{name:'查看',exact:true}).first()).toBeEnabled()
   await page.getByLabel(/切换身份/).selectOption('subject-a')
+  await expect.poll(()=>api.count('GET','/tasks/workspace')).toBe(1)
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await page.getByRole('link',{name:'我的报告',exact:true}).click()
   await expect(page.getByRole('button',{name:'查看',exact:true})).toHaveCount(2)
   await expect(page.locator('.report-view h3')).toContainText('V2')

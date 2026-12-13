@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { request } from '../api'
-import type { Bank, Capabilities, Person, Question } from '../api'
+import type { Bank, Capabilities, Person } from '../api'
+import QuestionBankEditor from './QuestionBankEditor.vue'
 const props=defineProps<{page:string;user:Person;capabilities:Capabilities}>()
 const names:Record<string,string>={users:'用户与权限',org:'组织与人员',audit:'审计日志',settings:'系统设置',model:'能力模型',qbank:'题本管理'}
 const roles:Record<string,string>={employee:'员工',manager:'高级管理者',hr:'测评管理员',admin:'超级管理员'}
@@ -9,14 +10,12 @@ const banks=ref<Bank[]>([]), people=ref<Person[]>([]), bankId=ref(''), departmen
 const bank=computed(()=>banks.value.find(b=>b.id===bankId.value))
 const visiblePeople=computed(()=>people.value.filter(p=>!department.value||p.department===department.value))
 const audit=ref<Array<{id:number;actor:string;action:string;reference:string;detail:string;created_at:string}>>([])
-const fault=ref(''),notice=ref(''),busy=ref(false), editing=ref(false), name=ref(''), json=ref(''), roster=ref('')
+const fault=ref(''),notice=ref(''),busy=ref(false), editing=ref(false), source=ref<Bank|undefined>(), roster=ref('')
 const dimensions=computed(()=>[...new Set(bank.value?.items.map(q=>q.dimension)??[])])
-const example:Question={id:'q1',dimension:'团队管理',prompt:'能为团队提供明确反馈。',kind:'scale',required:true,
-  options:{'1':'很少符合','2':'较少符合','3':'基本符合','4':'多数符合','5':'持续符合'},role_prompts:{self:'我能为团队提供明确反馈。'}}
-function edit(){
+function edit(copy:boolean){
+  source.value=copy?bank.value:undefined
   editing.value=true
-  name.value=bank.value?.name??''
-  json.value=JSON.stringify(bank.value?.items??[example],null,2)
+  notice.value=''
 }
 async function run(op:()=>Promise<void>){
   if(busy.value) return
@@ -32,15 +31,8 @@ async function refresh(){
     if(!banks.value.some(b=>b.id===bankId.value)) bankId.value=banks.value[0]?.id||''
   }
 }
-async function saveBank(){
-  await run(async()=>{
-    const result=await request<Bank>('/banks','POST',{name:name.value,items:JSON.parse(json.value)})
-    await refresh();bankId.value=result.id;editing.value=false;notice.value='新版题本已保存。'
-  })
-}
-async function fileText(event:Event){
-  const file=(event.target as HTMLInputElement).files?.[0]
-  if(file) json.value=await file.text()
+async function bankSaved(result:Bank){
+  await run(async()=>{await refresh();bankId.value=result.id;editing.value=false;notice.value='新版题本已保存。'})
 }
 async function role(id:string,event:Event){
   const value=(event.target as HTMLSelectElement).value
@@ -56,21 +48,20 @@ onMounted(()=>void run(refresh))
 </script>
 <template>
   <header class="page-head"><div><h1>{{names[page]||'系统设置'}}</h1></div>
-    <div v-if="page==='qbank'" class="actions"><button class="btn primary" @click="edit">编辑／导入新版本</button></div>
+    <div v-if="['qbank','model'].includes(page)&&!editing" class="actions">
+      <button v-if="bank" class="btn" @click="edit(true)">{{page==='model'?'调整维度并保存新版本':'复制为新版本'}}</button>
+      <button v-if="page==='qbank'" class="btn primary" @click="edit(false)">新建／导入题本</button>
+    </div>
   </header>
   <div v-if="fault" class="alert warn" role="alert">{{fault}}</div><div v-if="notice" class="alert ok" role="status">{{notice}}</div>
   <template v-if="page==='qbank'||page==='model'">
     <div class="toolbar"><label>题本版本 <select v-model="bankId"><option value="">请选择</option><option v-for="b in banks" :key="b.id" :value="b.id">{{b.name}} V{{b.version}}</option></select></label></div>
-    <form v-if="editing" class="card" @submit.prevent="saveBank"><h3>新增题本版本</h3>
-      <div class="field-grid"><label>题本名称<input v-model.trim="name" required></label><label>导入题目 JSON<input type="file" accept=".json,application/json" @change="fileText"></label></div>
-      <label>题目、维度及评分选项<textarea v-model="json" class="json-editor" rows="14" required></textarea></label>
-      <p class="dim">同名题本保存为下一版本；已创建项目继续使用原题本。</p>
-      <button class="btn primary" :disabled="busy">保存新版本</button>
-    </form>
+    <QuestionBankEditor v-if="editing" :source="source" @saved="bankSaved" @cancel="editing=false"/>
     <section v-if="bank" class="card"><h3>{{bank.name}} V{{bank.version}}</h3>
       <div class="toolbar"><span class="tag blue" v-for="name in dimensions" :key="name">{{name}}</span></div>
       <div v-if="page==='qbank'" class="table-wrap"><table class="tbl"><thead><tr><th>编号</th><th>能力维度</th><th>题目</th><th>类型</th><th>角色题干</th></tr></thead><tbody><tr v-for="q in bank.items" :key="q.id"><td>{{q.id}}</td><td>{{q.dimension}}</td><td>{{q.prompt}}</td><td>{{q.kind==='scale'?'等级题':'开放题'}}</td><td>{{Object.values(q.role_prompts).join('／')||'通用'}}</td></tr></tbody></table></div>
-      <p v-else class="dim">能力维度由题本版本维护。</p>
+      <div v-else class="table-wrap"><table class="tbl"><thead><tr><th>能力维度</th><th>题目数量</th><th>题目编号</th></tr></thead>
+        <tbody><tr v-for="dim in dimensions" :key="dim"><td>{{dim}}</td><td>{{bank.items.filter(q=>q.dimension===dim).length}}</td><td>{{bank.items.filter(q=>q.dimension===dim).map(q=>q.id).join('、')}}</td></tr></tbody></table></div>
     </section>
   </template>
   <template v-else-if="page==='org'||page==='users'">
