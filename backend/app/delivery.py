@@ -1,14 +1,14 @@
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import or_, select, update
+from sqlalchemy import String, cast, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from .common import audit, locked_project
 from .db import SessionLocal, timestamp
 from .integrations import deliver, link_to
-from .models import Delivery, Participant, Project, Report
+from .models import Delivery, Participant, Project, Report, Task
 
 def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
     if db.get(Delivery, key) is None:
@@ -43,6 +43,18 @@ def auto_release(db: Session, project: Project):
         for report in db.scalars(select(Report).where(Report.project_id == project.id, Report.status == "confirmed").with_for_update()):
             release(db, project, report, "system", "auto")
 
+def cancel_pending_tasks(db: Session, project_id: str):
+    """Withdraw issued, unanswered invitations once, including after scheduled expiry."""
+    suffix = Task.id + ":" + cast(Task.attempt, String)
+    issued = select(Delivery.id).where(Delivery.id == "task:" + suffix).exists()
+    cancelled = select(Delivery.id).where(Delivery.id == "cancel:" + suffix).exists()
+    tasks = select(Task).where(Task.project_id == project_id, Task.status == "pending", issued, ~cancelled)
+    for task in db.scalars(tasks):
+        enqueue(db, f"cancel:{task.id}:{task.attempt}", "task_cancel", task.rater_id, {
+            "project_id": project_id, "task_id": task.id, "attempt": task.attempt,
+        })
+
+
 def cycle_once():
     with SessionLocal() as db:
         projects = list(db.scalars(select(Project.id).where(Project.send_mode == "auto")))
@@ -50,26 +62,35 @@ def cycle_once():
         with SessionLocal.begin() as db:
             auto_release(db, locked_project(db, project))
 
+    now = timestamp()
+    ready = or_(
+        (Delivery.status == "queued") & (Delivery.lease_until.is_(None) | (Delivery.lease_until <= now)),
+        (Delivery.status == "sending") & (Delivery.lease_until < now),
+    )
     with SessionLocal() as db:
-        keys = list(db.scalars(select(Delivery.id).where(or_(
-            Delivery.status == "queued",
-            (Delivery.status == "sending") & (Delivery.lease_until < timestamp()),
-        )).order_by(Delivery.created_at).limit(20)))
+        keys = list(db.scalars(select(Delivery.id).where(ready).order_by(Delivery.created_at).limit(20)))
     for key in keys:
         lease = (datetime.now(timezone.utc) + timedelta(seconds=45)).isoformat(timespec="seconds")
         with SessionLocal.begin() as db:
-            claimed = db.execute(update(Delivery).where(Delivery.id == key, or_(
-                Delivery.status == "queued",
-                (Delivery.status == "sending") & (Delivery.lease_until < timestamp()),
-            )).values(status="sending", lease_until=lease, attempts=Delivery.attempts + 1)).rowcount
+            claimed = db.execute(update(Delivery).where(Delivery.id == key, ready)
+                .values(status="sending", lease_until=lease, attempts=Delivery.attempts + 1)).rowcount
             if not claimed:
                 continue
             job = db.get(Delivery, key)
-            kind, recipient, payload = job.kind, job.recipient_id, job.payload
+            kind, recipient, payload, attempts = job.kind, job.recipient_id, job.payload, job.attempts
+        retry_at = None
         try:
             state, error = deliver(kind, recipient, payload, key), None
-        except (ValueError, httpx.HTTPError):
+        except (ValueError, httpx.HTTPError) as exc:
             state, error = "failed", "通知接口调用失败或尚未配置"
+            transient = isinstance(exc, httpx.TransportError) or (
+                isinstance(exc, httpx.HTTPStatusError) and
+                (exc.response.status_code == 429 or exc.response.status_code >= 500)
+            )
+            if transient and attempts < 3:
+                state, error = "queued", "暂时无法投递，等待自动重试"
+                delay = timedelta(seconds=5 if attempts == 1 else 30)
+                retry_at = (datetime.now(timezone.utc) + delay).isoformat(timespec="seconds")
         with SessionLocal.begin() as db:
             db.execute(update(Delivery).where(Delivery.id == key, Delivery.lease_until == lease)
-                .values(status=state, error=error, lease_until=None, sent_at=timestamp() if error is None else None))
+                .values(status=state, error=error, lease_until=retry_at, sent_at=timestamp() if error is None else None))

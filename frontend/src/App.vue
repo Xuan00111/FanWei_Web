@@ -32,8 +32,11 @@ function readLocation() {
   const query = new URLSearchParams(location.search)
   const [route,id] = location.hash.slice(1).split('/')
   const permitted = links.value.flatMap(g => g.links.map(([url]) => url))
-  const wanted = route || query.get('page') || ''
-  page.value = permitted.includes(wanted) || deepLinks.has(wanted) ? wanted : (permitted[0] ?? '')
+  let wanted = route || query.get('page') || ''
+  const staff = user.value?.role === 'hr' || user.value?.role === 'admin'
+  if (staff && wanted === 'todo' && query.has('project')) wanted = 'rel-hr'
+  const allowed = permitted.includes(wanted) || deepLinks.has(wanted) || (staff && wanted === 'rel-hr')
+  page.value = allowed ? wanted : (permitted[0] ?? '')
   detail.value = id ? decodeURIComponent(id) : query.get('id') ?? ''
 }
 function go(route:string, id='') {
@@ -77,8 +80,8 @@ onMounted(async () => {
       <p class="sub">企业内部管理者发展诊断平台</p>
       <p v-if="loading">正在连接平台…</p>
       <div v-if="fault" class="alert err" role="alert">{{ fault }}</div>
-      <a v-if="capabilities.sso" class="btn primary" :href="ssoLink">通过泛微 OA 登录</a>
-      <div v-if="capabilities.demo" class="roles">
+      <a v-if="!loading && capabilities.sso" class="btn primary" :href="ssoLink">通过泛微 OA 登录</a>
+      <div v-if="!loading && capabilities.demo" class="roles">
         <p>选择演示身份</p>
         <div class="demo-accounts">
           <button v-for="account in demoUsers" :key="account.id" class="btn" @click="login(account.id)">

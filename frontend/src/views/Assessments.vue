@@ -21,7 +21,10 @@ const person=computed(()=>project.value?.participants.find(p=>p.id===subject.val
 const staff=computed(()=>['admin','hr'].includes(props.user.role))
 const totals=computed(()=>workload.value.reduce((a,p)=>({assigned:a.assigned+p.assigned,submitted:a.submitted+p.submitted}),{assigned:0,submitted:0}))
 const status=(s:string)=>stateName[s]||s
-const roleState:Record<string,string>={task_create:'作答邀请',task_complete:'答卷完成回写',task_reminder:'作答催办',relation_assignment:'指定评价人',relation_exemption_review:'豁免申请待审核',report_release:'报告开放'}
+const roleState:Record<string,string>={
+  task_create:'作答邀请', task_complete:'答卷完成回写', task_cancel:'撤回作答待办', task_reminder:'作答催办',
+  relation_assignment:'指定评价人', relation_exemption_review:'豁免申请待审核', report_release:'报告开放',
+}
 const departments=computed(()=>[...new Set(workload.value.map(row=>row.department))])
 const filteredProgress=computed(()=>workload.value.filter(row=>!department.value||row.department===department.value))
 const statuses=computed(()=>new Map(relationships.value.map(item=>[item.subject_id,item])))
@@ -128,7 +131,9 @@ async function saveReminderSchedule(){
 async function retry(key:string){
   await run(async()=>{await request(`/deliveries/${key}/retry`,'POST');await current();notice.value='通知已重新排队。'})
 }
+let initializing = true
 watch(projectId, ()=>{
+  if (initializing) return
   subject.value='';scheduleReadyFor.value='';relationships.value=[];expanded.value='';raterProgress.value=[];department.value='';filter.value='all';workload.value=[];anomalies.value=[];scores.value=[]
   void current().catch(error=>{fault.value=error.message})
 })
@@ -137,6 +142,10 @@ onMounted(()=>void run(async()=>{
   if(props.page==='rel-hr'){
     const query=new URLSearchParams(location.search)
     const fromNotice=projects.value.find(row=>row.id===query.get('project'))
+    if (query.has('project') && !fromNotice) {
+      projectId.value = ''
+      throw new Error('通知对应的项目不存在或当前账号无权查看。')
+    }
     if(fromNotice) projectId.value=fromNotice.id
   }
   if(props.page==='project' && staff.value){
@@ -145,9 +154,12 @@ onMounted(()=>void run(async()=>{
   await current()
   if(props.page==='rel-hr'){
     const id=new URLSearchParams(location.search).get('id')
-    if(filteredPeople.value.some(item=>item.id===id)) subject.value=id||''
+    if (id && !filteredPeople.value.some(item=>item.id===id)) {
+      throw new Error('此项目中未找到通知对应的被评人。')
+    }
+    subject.value = id || ''
   }
-}))
+}).finally(()=>{initializing=false}))
 </script>
 
 <template>

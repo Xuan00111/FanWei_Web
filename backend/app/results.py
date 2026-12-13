@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 from .auth import current_user, staff
 from .common import audit, get_or_404, is_staff, locked_project, manages, participants
 from .db import database, timestamp
-from .delivery import enqueue, release
-from .integrations import link_to, write_report
+from .assessment_workflow import issue_tasks
+from .delivery import release
+from .integrations import write_report
 from .models import Delivery, Participant, Project, QuestionBank, Report, Score, Task, User
 from .schemas import BatchInput, ReportText
 
@@ -42,8 +43,7 @@ def review_anomaly(project: str, task: str, decision: str, db: Session = Depends
         answer.started_at, answer.submitted_at = None, None
         answer.flags, answer.answers = [], {}
         answer.attempt += 1
-        enqueue(db, f"task:{task}:{answer.attempt}", "task_create", answer.rater_id,
-            {"task_id": task, "attempt": answer.attempt, "url": link_to("survey", task)})
+        issue_tasks(db, row, [answer])
     else:
         answer.disposition = decision
     audit(db, actor.id, "处置异常答卷", task, decision)

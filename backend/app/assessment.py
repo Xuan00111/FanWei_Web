@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .auth import current_user, staff
 from .common import audit, get_or_404, is_staff, locked_project, manages, participants
 from .db import SessionLocal, database, timestamp, identifier
-from .delivery import enqueue
+from .delivery import cancel_pending_tasks, enqueue
 from .integrations import link_to
 from .models import Delivery, Participant, Project, QuestionBank, Task, User
 from .assessment_workflow import (GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, direct_manager, issue_tasks,
@@ -286,7 +286,7 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
         for reviewer_id in db.scalars(select(User.id).where(User.role == "hr", User.active.is_(True))):
             enqueue(db, f"relation-review:{request_id}:{reviewer_id}", "relation_exemption_review", reviewer_id, {
                 "project_id": project, "subject_id": subject, "message": "有评价关系豁免申请待审核。",
-                "url": f"{link_to('rel-hr', subject)}&project={project}",
+                "url": link_to("rel-hr", subject, project=project),
             })
     action = "提交规则豁免" if submit and incomplete else "提交评价关系" if submit else "保存评价关系草稿"
     audit(db, actor.id, action, f"{project}/{subject}", reason if submit and incomplete else "")
@@ -402,6 +402,10 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None):
     return queued, skipped
 
 def apply_scheduled_reminders():
+    with SessionLocal.begin() as db:
+        expired = select(Project.id).where(Project.status == "active", Project.end_at <= timestamp())
+        for project_id in db.scalars(expired):
+            cancel_pending_tasks(db, project_id)
     with SessionLocal() as db:
         project_ids = list(db.scalars(select(ReminderSchedule.project_id).join(Project)
             .where(Project.status == "active", Project.end_at.is_not(None))))
@@ -452,6 +456,7 @@ def close_collection(project: str, db: Session = Depends(database), actor: User 
     if row.status != "active":
         raise HTTPException(409, "只能关闭已启动的测评")
     row.status = "closed"
+    cancel_pending_tasks(db, project)
     audit(db, actor.id, "关闭问卷回收", project)
     db.commit()
     return {"status": row.status}

@@ -16,7 +16,10 @@ def fetch_roster() -> list[RosterItem]:
     response = httpx.get(settings.oa_roster_url, headers=oa_headers(), timeout=20)
     response.raise_for_status()
     payload = response.json()
-    return [RosterItem.model_validate(row) for row in (payload if isinstance(payload, list) else payload["people"])]
+    rows = payload.get("people") if isinstance(payload, dict) else payload
+    if not isinstance(rows, list):
+        raise ValueError("花名册应返回人员数组")
+    return [RosterItem.model_validate(row) for row in rows]
 
 def deliver(kind: str, recipient: str, payload: dict, key: str) -> str:
     if not settings.oa_delivery_url:
@@ -27,10 +30,28 @@ def deliver(kind: str, recipient: str, payload: dict, key: str) -> str:
         "event": kind, "recipient_id": recipient, "payload": payload, "idempotency_key": key
     }, headers={**oa_headers(), "Idempotency-Key": key}, timeout=12)
     response.raise_for_status()
+    if response.content.strip():
+        content_type = response.headers.get("content-type", "").lower()
+        if "text/html" in content_type:
+            raise ValueError("通知接口返回网页，请核对接口地址与认证配置")
+        if "json" not in content_type and not response.content.lstrip().startswith(b"{"):
+            if response.text.strip().lower() in {"ok", "success"}:
+                return "sent"
+            raise ValueError("通知回执格式无效")
+        result = response.json()
+        if not isinstance(result, dict):
+            raise ValueError("通知回执格式无效")
+        if "success" in result and result["success"] is not True:
+            raise ValueError("通知被接收方拒绝")
+        if "code" in result and str(result["code"]) not in ("SUCCESS", "0", "200"):
+            raise ValueError("通知被接收方拒绝")
     return "sent"
 
-def link_to(page: str, key: str) -> str:
-    return f"{settings.public_url}/?{urlencode({'page': page, 'id': key})}"
+def link_to(page: str, key: str, *, project: str | None = None) -> str:
+    params = {"page": page, "id": key}
+    if project is not None:
+        params["project"] = project
+    return f"{settings.public_url.rstrip('/')}/?{urlencode(params)}"
 
 def write_report(score: dict) -> tuple[ReportText, str]:
     known = [(name, data["other"]) for name, data in score["dimensions"].items() if data["other"] is not None]

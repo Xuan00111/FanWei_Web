@@ -2,7 +2,7 @@ import hashlib
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -97,8 +97,24 @@ def discovery(client: httpx.Client):
         raise HTTPException(502, "OIDC 元数据不符合配置")
     return metadata
 
+def notice_query(page: str, item: str, project: str = "") -> str:
+    """Only round-trip known internal destinations. Each API still checks access."""
+    if page in {"survey", "my-report"}:
+        return urlencode({"page": page, "id": item}) if re.fullmatch(r"[0-9a-f]{32}", item) else ""
+    if page not in {"todo", "rel-hr"} or not 1 <= len(item) <= 64:
+        return ""
+    params = {"page": page, "id": item}
+    if project:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", project):
+            return ""
+        params["project"] = project
+    elif page == "rel-hr":
+        return ""
+    return urlencode(params)
+
+
 @router.get("/sso/start")
-def start_sso(page: str = "", id: str = ""):
+def start_sso(page: str = "", id: str = "", project: str = ""):
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
     from base64 import urlsafe_b64encode
     challenge = urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
@@ -111,7 +127,7 @@ def start_sso(page: str = "", id: str = ""):
         "redirect_uri": f"{settings.public_url}/api/auth/sso/callback", "scope": "openid profile",
         "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
     response = RedirectResponse(f"{endpoint}{'&' if '?' in endpoint else '?'}{query}")
-    target = f"{page}:{id}" if page in {"survey", "my-report"} and re.fullmatch(r"[0-9a-f]{32}", id) else ""
+    target = notice_query(page, id, project)
     response.set_cookie("assessment_sso", f"{state}.{verifier}.{target}", httponly=True, secure=settings.secure_cookie, samesite="lax", max_age=300)
     return response
 
@@ -137,10 +153,10 @@ def finish_sso(request: Request, code: str, state: str, db: Session = Depends(da
     user = db.get(User, user_id)
     if user is None or not user.active:
         raise HTTPException(403, "账号尚未映射到平台人员")
-    target = flow[2].split(":", 1)
-    location = "/"
-    if len(target) == 2 and target[0] in {"survey", "my-report"} and re.fullmatch(r"[0-9a-f]{32}", target[1]):
-        location += "?" + urlencode({"page": target[0], "id": target[1]})
+    params = parse_qs(flow[2])
+    target = notice_query(params.get("page", [""])[0], params.get("id", [""])[0],
+                          params.get("project", [""])[0])
+    location = "/?" + target if target else "/"
     response = RedirectResponse(location)
     open_session(response, db, user)
     response.delete_cookie("assessment_sso")

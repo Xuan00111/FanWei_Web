@@ -9,7 +9,7 @@ const emit=defineEmits<{updated:[]}>()
 const detail=ref<RelationshipDetail|null>(null), tasks=ref<Assignment[]>([]), query=ref(''), reason=ref(''), fault=ref(''), notice=ref('')
 const busy=ref(false), loading=ref(true)
 let sequence=0
-const path=computed(()=>`/projects/${props.project}/relations/${props.subject}`)
+const path=computed(()=>`/projects/${props.project}/relations/${encodeURIComponent(props.subject)}`)
 const locked=computed(()=>props.closed||detail.value?.review==='approved'||detail.value?.review==='review')
 const rows=computed(()=>groups.map(group=>{
   const count=tasks.value.filter(item=>item.relation===group && item.rater_id).length

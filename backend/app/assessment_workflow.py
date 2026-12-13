@@ -63,5 +63,5 @@ def issue_tasks(db, project: Project, tasks: list[Task]):
 def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str):
     enqueue(db, key, "relation_assignment", manager.id, {
         "project_id": project.id, "subject_id": subject_id, "message": message,
-        "url": link_to("todo", subject_id),
+        "url": link_to("todo", subject_id, project=project.id),
     })
