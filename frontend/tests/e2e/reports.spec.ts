@@ -222,7 +222,7 @@ test('版本、项目、缺失样本和分差展示', async ({page}) => {
   await expect(page.getByRole('checkbox',{checked:true})).toHaveCount(0)
 })
 
-test('普通用户默认看到最新已发布版本，手机布局无页面溢出', async ({page}) => {
+test('普通用户默认看到最新已发布版本，手机布局无页面溢出', async ({page},testInfo) => {
   const api=await mockApi(page)
   await page.goto('/#report-list')
   await expect(page.getByRole('button',{name:'查看',exact:true}).first()).toBeEnabled()
@@ -233,6 +233,13 @@ test('普通用户默认看到最新已发布版本，手机布局无页面溢�
   await expect(page.getByRole('button',{name:'查看',exact:true})).toHaveCount(2)
   await expect(page.locator('.report-view h3')).toContainText('V2')
   await expect(page.locator('.report-view textarea')).toHaveCount(0)
+  const report = page.locator('.report-view')
+  await expect(report.locator('h2')).toHaveText(['一、总体结果','二、能力项明细','三、优势与待发展','四、开放题反馈','五、发展建议'])
+  await expect(report.locator('.gap')).toHaveCount(1)
+  await report.getByRole('button',{name:/另存 PDF/}).click()
+  await expect(page.locator('html')).toHaveAttribute('data-printed','true')
+  await expect(page.locator('.print-page')).toHaveCount(1)
+  await page.pdf({path:testInfo.outputPath('sample.pdf'),preferCSSPageSize:true,printBackground:true})
   await page.setViewportSize({width:390,height:844})
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
@@ -257,6 +264,8 @@ test('长文本、多维度和批量打印保留完整表格及单个水印', as
   await page.emulateMedia({media:'print'})
   await expect(page.locator('.print-only .print-page')).toHaveCount(2)
   await expect(page.locator('.print-only .print-watermark')).toHaveCount(1)
+  await expect(page.locator('.print-page h2')).toHaveCount(10)
+  await expect(page.locator('.print-page').first().locator('.gap')).toHaveCount(30)
   await expect(page.locator('.print-page').first().locator('tbody tr')).toHaveCount(36)
   for(const text of ['总体解读结束标记','优势结束标记','发展项结束标记','行动结束标记','反馈结束标记']) {
     await expect(page.locator('.print-page').first()).toContainText(text)

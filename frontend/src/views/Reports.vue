@@ -295,7 +295,7 @@ function compareChange(id:string){
     <p>{{focus.project}} · {{stateName[focus.status]||focus.status}} <span v-if="isOldVersion(focus)" class="tag gray">历史版本</span></p>
     <p v-if="management" class="dim">{{sourceName[focus.source]||focus.source}} · 客户确认 {{date(focus.confirmed_at)}} · 开放 {{date(focus.published_at)}}</p>
     <label v-if="reportVersions.length>1">报告版本 <select :value="focus.id" :disabled="busy" @change="changeVersion"><option v-for="r in reportVersions" :key="r.id" :value="r.id">V{{r.version}} · {{stateName[r.status]||r.status}}{{isOldVersion(r)?' · 历史版本':''}}</option></select></label>
-    <ReportSummary :report="focus"/>
+    <ReportSummary :report="focus" :editing="!!editable"/>
     <template v-if="editable&&draft">
       <p v-if="dirty" class="alert warn" role="status">有未保存的修订，请在离开页面前保存。修改审核中或已确认的报告后，需要重新审核。</p>
       <div class="field-grid"><label v-for="(label,key) in textLabels" :key="key">{{label}}<textarea v-model="draft[key]" :disabled="busy" :maxlength="4000" rows="4"></textarea></label></div>
@@ -308,7 +308,6 @@ function compareChange(id:string){
         <button v-if="focus.status==='confirmed'" class="btn primary" :disabled="busy||needsSync||dirty" @click="send([focus.id])">手动发送</button>
       </div>
     </template>
-    <template v-else><div v-for="(label,key) in textLabels" :key="key" class="report-section"><h4>{{label}}</h4><p class="report-text">{{focus.content[key] || '暂无已审核的反馈摘要'}}</p></div></template>
     <section v-if="!editable&&dirty&&draft" class="local-revision"><p class="alert warn">报告已不可编辑，以下保留本地修订供复制。请在新版本中继续修订。</p><label v-for="(label,key) in textLabels" :key="key">本地{{label}}<textarea :value="draft[key]" readonly rows="4"></textarea></label></section>
     <button class="btn" :disabled="busy||dirty" @click="printReports([focus])">打印／另存 PDF（带水印）</button>
   </article>
@@ -332,12 +331,11 @@ function compareChange(id:string){
     <p>部门：{{r.department}} · 开放时间：{{date(r.published_at)}}</p>
     <p v-if="r.status!=='published'" class="draft-label">审核草稿 · 尚未发布</p>
     <ReportSummary :report="r"/>
-    <div v-for="(label,key) in textLabels" :key="key" class="report-section" :class="{'compact-section':(r.content[key]?.length||0)<400&&(r.content[key]?.split('\n').length||0)<=8}"><h2>{{label}}</h2><p class="report-text">{{r.content[key] || '暂无已审核的反馈摘要'}}</p></div>
   </article></div>
 </template>
 
 <style scoped>
-.report-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}
+
 .draft-label{font-weight:700;color:#9a5714}
 .report-view>label{display:flex;align-items:center;gap:8px;white-space:nowrap}
 .report-view>label select{min-width:0;flex:1}
@@ -347,11 +345,11 @@ function compareChange(id:string){
   .print-page{font-size:12px;color:#172b42;overflow-wrap:anywhere}
   .print-watermark{left:20%;opacity:.16}
   .print-page p{orphans:3;widows:3;margin:6px 0}
-  .print-page .report-text{line-height:1.65}
-  .print-page .report-section{padding:6px 0}
-  .print-page .compact-section{break-inside:avoid-page}
+  .print-page :deep(.report-text){line-height:1.65}
+  .print-page :deep(.report-section){padding:6px 0}
+  .print-page :deep(.compact-section){break-inside:avoid-page}
   .print-page h1{font-size:22px;margin:0 0 12px}
-  .print-page h2{font-size:16px;break-after:avoid-page;margin:8px 0 5px}
+  .print-page :deep(h2){font-size:16px;break-after:avoid-page;margin:8px 0 5px}
   .print-page :deep(.comparison){display:grid;grid-template-columns:220px minmax(0,1fr);break-inside:avoid}
   .print-page :deep(.comparison.many-dimensions){display:block;break-inside:auto}
   .print-page :deep(.radar){max-width:220px;margin:0 auto 12px;break-inside:avoid}

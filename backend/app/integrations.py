@@ -35,13 +35,27 @@ def link_to(page: str, key: str) -> str:
 def write_report(score: dict) -> tuple[ReportText, str]:
     known = [(name, data["other"]) for name, data in score["dimensions"].items() if data["other"] is not None]
     known.sort(key=lambda item: item[1], reverse=True)
+    strengths = "暂无可用的他评分数，暂不判断优势。"
+    development = "待有可用的他评分数后，再讨论发展重点。"
+    actions = "建议先与测评负责人核实可用样本情况。"
+    if known:
+        high, low = known[0][1], known[-1][1]
+        actions = "未来四周，每周记录一次具体工作行为、他人反馈和结果。第四周与直属上级回顾记录，约定下一步行动。"
+        if high == low:
+            reason = "仅一个维度有他评分数" if len(known) == 1 else "可用维度的他评分数相同"
+            strengths = f"{reason}，暂不区分相对优势。"
+            development = "建议结合近期工作目标选取一个维度复盘，避免仅凭分数判断短板。"
+        else:
+            highest = "、".join(name for name, value in known if value == high)
+            lowest = "、".join(name for name, value in known if value == low)
+            strengths = f"本轮他评中，{highest}得分相对较高（{high:.2f} 分）。"
+            development = f"{lowest}得分相对较低（{low:.2f} 分），可选取近期工作事例复盘。"
     fallback = ReportText(
-        summary=f"本轮他评综合得分为 {score['overall'] if score['overall'] is not None else '样本不足'}。自评单独呈现。",
-        strengths=f"本轮相对优势维度为{known[0][0]}。" if known else "当前样本不足，暂不判断优势维度。",
-        development=f"可优先复盘{known[-1][0]}相关行为，并结合实际工作事例讨论。" if known else "可在补齐评估信息后确认发展重点。",
-        actions="建议与直属上级约定一项可观察的行为目标，并在下一次回顾时检查进展。",
+        summary=(f"本轮他评综合分为 {score['overall']:.2f} 分。自评单独呈现。"
+                 if score["overall"] is not None else "暂无可用的他评综合分。"),
+        strengths=strengths, development=development, actions=actions,
     )
-    if not (settings.ai_enabled and settings.ai_base_url and settings.ai_key and settings.ai_model):
+    if not known or not (settings.ai_enabled and settings.ai_base_url and settings.ai_key and settings.ai_model):
         return fallback, "template"
     reference = ""
     try:
@@ -51,12 +65,15 @@ def write_report(score: dict) -> tuple[ReportText, str]:
         response = httpx.post(f"{settings.ai_base_url}/chat/completions",
             headers={"Authorization": f"Bearer {settings.ai_key}"},
             json={"model": settings.ai_model, "response_format": {"type": "json_object"}, "messages": [
-                {"role": "system", "content": "根据脱敏后的360分数生成报告。JSON仅包含summary、strengths、development、actions四个中文字符串。不要推断身份、修改分数或给出晋升结论。"},
+                {"role": "system", "content": "根据脱敏后的360分数生成报告。仅输出四个非空中文字符串组成的JSON。summary概述他评结果；strengths说明相对优势；development提出复盘方向；actions给出可观察的行为、时间和回顾方式。仅一个维度或全部同分时不判断相对高低，并列维度同等对待。不得推断身份、编造反馈或事例、修改分数或给出晋升结论。"},
                 {"role": "user", "content": json.dumps({"scores": {"overall": score["overall"], "dimensions": known},
                     "approved_reference": reference}, ensure_ascii=False)}
             ]}, timeout=30)
         response.raise_for_status()
-        content = ReportText.model_validate_json(response.json()["choices"][0]["message"]["content"])
-        return content.model_copy(update={"feedback": ""}), "ai"
+        fields = json.loads(response.json()["choices"][0]["message"]["content"])
+        if (not isinstance(fields, dict) or set(fields) != {"summary", "strengths", "development", "actions"}
+                or any(not isinstance(value, str) or not value.strip() for value in fields.values())):
+            return fallback, "template_fallback"
+        return ReportText.model_validate({key: value.strip() for key, value in fields.items()}), "ai"
     except (ValueError, KeyError, IndexError, OSError, TypeError, httpx.HTTPError):
         return fallback, "template_fallback"
