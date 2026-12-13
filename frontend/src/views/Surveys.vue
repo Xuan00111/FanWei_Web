@@ -100,7 +100,25 @@ async function submit(){
   if(missing>=0){fault.value=`第 ${missing+1} 题还没有填写，请完成必答题。`;jump(missing);return}
   if(window.confirm('提交后本次答卷不能再编辑。确认提交？')) await persist(true)
 }
-watch(()=>props.detail,id=>{if(id) void open(id)})
+function selectAssignment(){
+  if (props.page !== 'todo' || !props.detail) return
+  const projectId = new URLSearchParams(location.search).get('project')
+  const matches = workspace.value.assignments.filter(item =>
+    item.subject_id === props.detail && (!projectId || item.project_id === projectId))
+  if (matches.length === 1) {
+    assignment.value = matches[0]
+  } else {
+    fault.value = matches.length ? '该员工有多个测评项目，请选择对应的待办。' : '该指定任务已处理或当前账号无权查看。'
+  }
+}
+watch(()=>props.detail,id=>{
+  if (!workbench.value && id) void open(id)
+  if (workbench.value) {
+    assignment.value = null
+    fault.value = ''
+    selectAssignment()
+  }
+})
 onBeforeUnmount(()=>{
   clearTimeout(timer)
   if(change>saved&&survey.value?.writable) void persist(false)
@@ -108,7 +126,10 @@ onBeforeUnmount(()=>{
 onMounted(async()=>{
   try {
     tasks.value=await request<SurveyTask[]>('/tasks')
-    if(workbench.value) await refreshWorkspace()
+    if(workbench.value) {
+      await refreshWorkspace()
+      selectAssignment()
+    }
     else await open(props.detail||pending.value[0]?.id||tasks.value[0]?.id||'')
   }catch(error){fault.value=(error as Error).message}
   finally{loading.value=false}
@@ -132,6 +153,7 @@ onMounted(async()=>{
           <div><strong>{{item.name}}</strong><p class="dim">{{item.project}} · {{item.department}}<span v-if="item.review==='returned'"> · 已退回</span></p></div>
           <button class="btn sm primary" @click="assignment=item">指定评价人</button>
         </div>
+        <p v-if="assignment" class="dim">当前项目 · {{assignment.project}}</p>
         <RelationshipEditor v-if="assignment" :key="assignment.project_id+'/'+assignment.subject_id"
           :project="assignment.project_id" :subject="assignment.subject_id" :name="assignment.name" @updated="relationsUpdated"/>
       </section>
