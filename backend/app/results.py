@@ -1,7 +1,5 @@
-from collections import defaultdict
 import csv
 from io import StringIO
-from statistics import mean
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -15,7 +13,8 @@ from .assessment_workflow import issue_tasks
 from .delivery import release
 from .integrations import write_report
 from .models import Delivery, Participant, Project, QuestionBank, Report, Score, Task, User
-from .schemas import BatchInput, ReportText
+from .schemas import BatchInput, ReportText, ScoreWeights
+from .scoring import calculated
 
 router = APIRouter(tags=["results"])
 
@@ -50,38 +49,6 @@ def review_anomaly(project: str, task: str, decision: str, db: Session = Depends
     db.commit()
     return {"status": answer.disposition, "attempt": answer.attempt}
 
-def calculated(items, tasks, config):
-    scale = {item["id"]: item["dimension"] for item in items if item["kind"] == "scale"}
-    dimensions = {name: defaultdict(list) for name in scale.values()}
-    for task in tasks:
-        answers = defaultdict(list)
-        for question, dimension in scale.items():
-            value = task.answers.get(question)
-            if isinstance(value, int):
-                answers[dimension].append(value)
-        for dimension, values in answers.items():
-            dimensions[dimension][task.relation].append(mean(values))
-    result = {}
-    for dimension, groups in dimensions.items():
-        other = {key: values for key, values in groups.items() if key != "self"}
-        total = sum(map(len, other.values()))
-        numerator, denominator = 0, 0
-        for key, values in other.items():
-            weight = config["weights"].get(key, 0) if config["weights"] else len(values)
-            numerator += mean(values) * weight
-            denominator += weight
-        result[dimension] = {
-            "self": round(mean(groups["self"]), 2) if groups["self"] else None,
-            "other": round(numerator / denominator, 2) if total >= config["min_other_raters"] and denominator else None,
-            "groups": {key: round(mean(vals), 2) if len(vals) >= config["group_min"].get(key, 3) else None
-                for key, vals in other.items()},
-        }
-    weights = config["dimension_weights"]
-    values = [(value["other"], weights.get(name, 0) if weights else 1) for name, value in result.items() if value["other"] is not None]
-    divisor = sum(weight for _, weight in values)
-    return {"overall": round(sum(score * weight for score, weight in values) / divisor, 2) if divisor else None,
-        "dimensions": result, "valid_count": len(tasks)}
-
 @router.post("/projects/{project}/score")
 def calculate(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
     config = locked_project(db, project)
@@ -91,6 +58,26 @@ def calculate(project: str, db: Session = Depends(database), actor: User = Depen
         Task.project_id == project, Task.status == "submitted", Task.disposition == "pending"))
     if pending:
         raise HTTPException(409, "请先处理异常答卷")
+    count = refresh_scores(db, config)
+    audit(db, actor.id, "执行计分", project, str(count))
+    db.commit()
+    return {"calculated": count}
+
+
+@router.put("/projects/{project}/weights")
+def update_weights(project: str, payload: ScoreWeights, db: Session = Depends(database), actor: User = Depends(staff)):
+    config = locked_project(db, project)
+    config.rules = {**config.rules, "weights": payload.weights}
+    count = 0
+    if db.scalar(select(Score).where(Score.project_id == project).limit(1)):
+        count = refresh_scores(db, config)
+    audit(db, actor.id, "调整计分权重", project, str(payload.weights))
+    db.commit()
+    return {"weights": payload.weights, "calculated": count}
+
+
+def refresh_scores(db: Session, config: Project):
+    project = config.id
     items = db.get(QuestionBank, config.bank_id).items
     count = 0
     for participant in participants(db, project):
@@ -108,9 +95,7 @@ def calculate(project: str, db: Session = Depends(database), actor: User = Depen
         else:
             db.add(Score(project_id=project, subject_id=subject, result=output))
         count += 1
-    audit(db, actor.id, "执行计分", project, str(count))
-    db.commit()
-    return {"calculated": count}
+    return count
 
 @router.get("/projects/{project}/scores")
 def scores(project: str, db: Session = Depends(database), _: User = Depends(staff)):

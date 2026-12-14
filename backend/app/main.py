@@ -9,7 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm.exc import StaleDataError
 
-from . import assessment, auth, organization, results
+from . import assessment, auth, organization, results, talent, ninebox
+from .box_defaults import initialize_boxes
 from .config import settings
 from .db import Base, SessionLocal, engine
 from .delivery import cycle_once
@@ -34,6 +35,7 @@ async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)
     bootstrap = os.getenv("BOOTSTRAP_ADMIN_ID", "").strip()
     with SessionLocal.begin() as db:
+        initialize_boxes(db, settings.demo)
         if settings.demo:
             seed(db)
         elif bootstrap and not db.scalar(select(User.id).where(User.role == "admin")):
@@ -48,7 +50,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="360° 测评系统 API", version="0.1.0", lifespan=lifespan,
     docs_url="/api/docs" if settings.demo else None, openapi_url="/api/openapi.json" if settings.demo else None)
-for module in (auth, organization, assessment, results):
+for module in (auth, organization, assessment, results, talent, ninebox):
     app.include_router(module.router, prefix="/api")
 
 @app.get("/api/health")

@@ -15,17 +15,19 @@ export async function request<T>(url: string, method = 'GET', body?: unknown): P
   return response.json() as Promise<T>
 }
 
-export type Person = { id:string; name:string; role:string; department:string; manager_id?:string; active:boolean }
+export type Person = {employee_no?:string|null; level?:string|null;  id:string; name:string; role:string; department:string; manager_id?:string; active:boolean }
 export type Capabilities = {demo:boolean; sso:boolean}
 export type Participant = {id:string; name:string; department:string; review:string; manual_only:boolean}
-export type Project = {id:string; name:string; bank_id:string; status:string; start_at:string|null; end_at:string|null; open_at:string|null; send_mode:string; participants:Participant[]; notice_templates:Record<string,string>}
+export type Weights = {up:number; self:number; peer:number; down:number}
+export const defaultWeights:Weights = {up:30,self:25,peer:20,down:25}
+export type Project = {rules:{weights:Weights}; id:string; name:string; bank_id:string; status:string; start_at:string|null; end_at:string|null; open_at:string|null; send_mode:string; participants:Participant[]; notice_templates:Record<string,string>}
 export type Progress = Participant & {assigned:number; submitted:number}
 export type Question = {id:string; dimension:string; prompt:string; kind:'scale'|'text'; required:boolean; options:Record<string,string>; role_prompts:Record<string,string>}
 export type Bank = {id:string; name:string; version:number; items:Question[]}
 export type Task = {id:string; project:string; project_id:string; subject:string; relation:string; status:string; attempt:number}
 export type TaskDetail = Task & {items:Question[]; bank_version:number; answers:Record<string,string|number|null>}
-export type Dimension = {other:number|null; self:number|null; groups:Record<string,number|null>}
-export type Score = {overall:number|null; dimensions:Record<string,Dimension>; valid_count:number}
+export type Dimension = {weighted?:number|null; other:number|null; self:number|null; groups:Record<string,number|null>}
+export type Score = {other_overall?:number|null; weights?:Weights; overall:number|null; dimensions:Record<string,Dimension>; valid_count:number}
 export type ScoreRow = Score & {subject_id:string; subject:string}
 export type ReportContent = {summary:string; strengths:string; development:string; actions:string; feedback:string}
 export type Report = {id:string; project_id:string; project:string; subject_id:string; subject:string; department:string; version:number; status:string; source:string; content:ReportContent; score:Score; notification_status:string|null; manual_only:boolean; confirmed_at:string|null; published_at:string|null}

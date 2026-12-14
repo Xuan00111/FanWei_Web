@@ -36,11 +36,40 @@ class BankInput(BaseModel):
             raise ValueError("题目编号须唯一且至少包含一项量表题")
         return self
 
-class Rules(BaseModel):
-    group_min: dict[Literal["up", "peer", "down"], int] = Field(default_factory=lambda: {"up": 3, "peer": 3, "down": 3})
+DEFAULT_WEIGHTS = {"up": 30, "self": 25, "peer": 20, "down": 25}
+
+
+class ScoreWeights(BaseModel):
+    weights: dict[Relation, float] = Field(default_factory=DEFAULT_WEIGHTS.copy)
+
+    @model_validator(mode="after")
+    def check_weights(self):
+        if (self.weights.keys() != DEFAULT_WEIGHTS.keys()
+                or any(not 0 <= n <= 100 for n in self.weights.values())
+                or abs(sum(self.weights.values()) - 100) > 1e-8):
+            raise ValueError("上级、自评、平级、下属四项权重合计必须为 100%")
+        return self
+
+
+class Rules(ScoreWeights):
+    # Older clients sent {} for the default or three explicit relation weights.
+    # Keep an explicit three-way choice by adding a zero self weight.
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_weights(cls, data):
+        if not isinstance(data, dict) or not isinstance(data.get("weights"), dict):
+            return data
+        weights = data["weights"]
+        if not weights:
+            return {**data, "weights": DEFAULT_WEIGHTS.copy()}
+        if set(weights) == {"up", "peer", "down"}:
+            return {**data, "weights": {**weights, "self": 0}}
+        return data
+
+
+    group_min: dict[Literal["up", "peer", "down"], int] = Field(default_factory=lambda: {"up": 1, "peer": 1, "down": 1})
     relation_min: dict[Literal["up", "peer", "down"], int] = Field(default_factory=lambda: {"up": 0, "peer": 0, "down": 0})
-    min_other_raters: int = Field(default=3, ge=1, le=20)
-    weights: dict[Literal["up", "peer", "down"], float] = Field(default_factory=dict)
+    min_other_raters: int = Field(default=1, ge=1, le=20)
     dimension_weights: dict[str, float] = Field(default_factory=dict)
     min_seconds: int = Field(default=20, ge=0, le=600)
     uniform_ratio: float = Field(default=0.9, gt=0, le=1)
@@ -52,7 +81,7 @@ class Rules(BaseModel):
             raise ValueError("匿名门槛应为 1–20")
         if any(n < 0 or n > 20 for n in self.relation_min.values()):
             raise ValueError("最低分组人数应为 0–20")
-        if any(not 0 < n <= 100 for n in (*self.weights.values(), *self.dimension_weights.values())):
+        if any(not 0 < n <= 100 for n in self.dimension_weights.values()):
             raise ValueError("权重应大于 0 且不超过 100")
         return self
 
@@ -105,6 +134,8 @@ class BatchInput(BaseModel):
     report_ids: list[str] = Field(min_length=1, max_length=250)
 
 class RosterItem(BaseModel):
+    employee_no: str | None = Field(default=None, max_length=64)
+    level: str | None = Field(default=None, max_length=64)
     id: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=100)
     department: str = Field(min_length=1, max_length=100)

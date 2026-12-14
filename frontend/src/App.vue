@@ -5,18 +5,21 @@ import type { Capabilities, Person } from './api'
 import Assessments from './views/Assessments.vue'
 import Surveys from './views/Surveys.vue'
 import Reports from './views/Reports.vue'
+import Talent from './views/Talent.vue'
 import Administration from './views/Administration.vue'
 
 type Group = {name:string; links:Array<[string,string]>}
 const my: Group = {name:'我的测评',links:[['todo','我的待办'],['survey','问卷作答'],['mobile','移动端作答'],['my-eval','我的测评'],['my-report','我的报告'],['history','历史对比']]}
 const menus: Record<string,Group[]> = {
   employee:[my],
-  manager:[my,{name:'团队',links:[['assign-list','待指定评价人'],['team-report','下属报告'],['team-result','下属测评结果'],['compare','对比分析']]}],
+  manager:[my,{name:'团队',links:[['assign-list','待指定评价人'],['team-report','下属报告'],['team-result','下属测评结果'],['team-grid','团队九宫格'],['compare','对比分析']]}],
   hr:[{name:'测评组织',links:[['project','测评项目'],['rel-hr','评价关系'],['progress','进度看板'],['notify','通知与提醒']]},
     {name:'结果与报告',links:[['scoring','计分与结果'],['report-list','报告管理'],['team-result','部门／团队结果'],['compare','对比分析'],['history','历史对比']]},
+    {name:'数据与配置',links:[['import','数据导入'],['ninebox','九宫格配置']]},
     {name:'基础配置',links:[['model','能力模型'],['qbank','题本管理'],['org','组织与人员']]},
     {name:'系统',links:[['audit','审计日志'],['settings','系统设置']]}],
   admin:[{name:'系统管理',links:[['users','用户与权限'],['org','组织与人员'],['audit','审计日志'],['settings','系统设置']]},
+    {name:'数据与配置',links:[['import','数据导入'],['ninebox','九宫格配置']]},
     {name:'测评管理',links:[['project','测评项目'],['scoring','计分与结果'],['report-list','报告管理']]}],
 }
 const roles: Record<string,string> = {employee:'员工',manager:'高级管理者',hr:'测评管理员',admin:'超级管理员'}
@@ -113,6 +116,7 @@ onMounted(async () => {
         <Assessments v-if="assessmentPages.has(page)" :key="user.id+page" :page="page" :user="user"/>
         <Surveys v-else-if="surveyPages.has(page)" :key="user.id+page" :page="page" :detail="detail" @navigate="go"/>
         <Reports v-else-if="reportPages.has(page)" :key="user.id+page" :page="page" :detail="detail" :user="user"/>
+        <Talent v-else-if="['import','ninebox','team-grid'].includes(page)" :key="user.id+page" :page="page" :detail="detail"/>
         <Administration v-else :key="user.id+page" :page="page" :user="user" :capabilities="capabilities"/>
       </main>
     </div>

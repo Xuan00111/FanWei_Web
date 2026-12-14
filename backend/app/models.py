@@ -11,6 +11,13 @@ class User(Base):
     manager_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
     active: Mapped[bool] = mapped_column(default=True)
 
+class EmployeeProfile(Base):
+    __tablename__ = "employee_profiles"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    employee_no: Mapped[str | None] = mapped_column(String(64), unique=True)
+    level: Mapped[str | None] = mapped_column(String(64))
+
+
 class Login(Base):
     __tablename__ = "logins"
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)

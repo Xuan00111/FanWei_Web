@@ -112,7 +112,8 @@ def create_project(payload: WorkspaceProjectInput, db: Session = Depends(databas
     ids = list(dict.fromkeys(payload.participants))
     if any(not get_or_404(db, User, id).active for id in ids):
         raise HTTPException(400, "评估对象必须为在职人员")
-    project = Project(name=payload.name, bank_id=payload.bank_id, rules=payload.rules.model_dump(),
+    year = datetime.now(timezone(timedelta(hours=8))).year
+    project = Project(name=payload.name, bank_id=payload.bank_id, rules={**payload.rules.model_dump(), "year": year},
         start_at=to_timestamp(payload.start_at), end_at=to_timestamp(payload.end_at), notice_templates=payload.templates.model_dump())
     db.add(project)
     db.flush()

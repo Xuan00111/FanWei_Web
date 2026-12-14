@@ -146,9 +146,9 @@ function compareChange(id:string){
   </template>
   <section v-if="page==='compare'||page==='history'||page==='team-result'" class="card">
     <template v-if="page==='team-result'">
-      <h3>团队整体结果</h3><label>车间／部门 <select v-model="department"><option value="">全部授权部门</option><option v-for="dep in departments" :key="dep">{{dep}}</option></select></label>
-      <div class="toolbar"><span>已发布报告 {{filteredTeam.length}} 份</span><span>他评均分 {{teamScore}}</span><button class="btn" :disabled="!filteredTeam.length" @click="printReports(filteredTeam)">打印团队报告</button></div>
-      <table class="tbl"><thead><tr><th>被评人</th><th>部门</th><th>测评项目</th><th>他评综合分</th></tr></thead><tbody><tr v-for="r in filteredTeam" :key="r.id"><td>{{r.subject}}</td><td>{{r.department}}</td><td>{{r.project}}</td><td>{{fmt(r.score.overall)}}</td></tr></tbody></table>
+      <div class="toolbar"><h3>团队整体结果</h3><a class="btn" :href="(user.role==='manager'?'#team-grid':'#ninebox')+'/'+(project?.id||'')">查看九宫格</a></div><label>车间／部门 <select v-model="department"><option value="">全部授权部门</option><option v-for="dep in departments" :key="dep">{{dep}}</option></select></label>
+      <div class="toolbar"><span>已发布报告 {{filteredTeam.length}} 份</span><span>综合分均值 {{teamScore}}</span><button class="btn" :disabled="!filteredTeam.length" @click="printReports(filteredTeam)">打印团队报告</button></div>
+      <table class="tbl"><thead><tr><th>被评人</th><th>部门</th><th>测评项目</th><th>综合分</th></tr></thead><tbody><tr v-for="r in filteredTeam" :key="r.id"><td>{{r.subject}}</td><td>{{r.department}}</td><td>{{r.project}}</td><td>{{fmt(r.score.overall)}}</td></tr></tbody></table>
     </template>
     <template v-else-if="page==='compare'">
       <h3>横向对比</h3><div class="toolbar"><label>对比类型 <select v-model="comparisonMode"><option value="people">个人对比</option><option value="teams">车间／部门对比</option></select></label></div>
@@ -191,9 +191,9 @@ function compareChange(id:string){
   </section>
   <article v-if="focus" class="card report-view">
     <h3>{{focus.subject}} · 360° 个人报告 <span class="tag blue">V{{focus.version}}</span></h3>
-    <p>{{focus.project}}　他评综合分 <strong>{{fmt(focus.score.overall)}}</strong></p>
+    <p>{{focus.project}}　综合分 <strong>{{fmt(focus.score.overall)}}</strong></p>
     <div class="comparison"><Radar :series="[{label:'他评',scores:focus.score.dimensions}]"/>
-      <table class="tbl"><thead><tr><th>维度</th><th>自评</th><th>他评</th></tr></thead><tbody><tr v-for="(score,name) in focus.score.dimensions" :key="name"><td>{{name}}</td><td>{{fmt(score.self)}}</td><td>{{fmt(score.other)}}</td></tr></tbody></table></div>
+      <table class="tbl"><thead><tr><th>维度</th><th>自评</th><th>他评</th><th>加权分</th></tr></thead><tbody><tr v-for="(score,name) in focus.score.dimensions" :key="name"><td>{{name}}</td><td>{{fmt(score.self)}}</td><td>{{fmt(score.other)}}</td><td>{{fmt(score.weighted??null)}}</td></tr></tbody></table></div>
     <template v-if="management&&draft&&focus.status!=='published'">
       <div class="field-grid"><label v-for="(label,key) in textLabels" :key="key">{{label}}<textarea v-model="draft[key]" rows="3"></textarea></label></div>
       <div class="toolbar">
@@ -215,7 +215,7 @@ function compareChange(id:string){
     </article>
     <article v-else v-for="r in printItems" :key="r.id" class="print-page">
     <div class="print-watermark">内部保密</div><h1>{{r.subject}} · 360° 个人报告</h1><p>{{r.project}}　V{{r.version}}　综合分 {{fmt(r.score.overall)}}</p>
-    <table class="tbl"><thead><tr><th>能力维度</th><th>自评</th><th>他评</th></tr></thead><tbody><tr v-for="(dim,name) in r.score.dimensions" :key="name"><td>{{name}}</td><td>{{fmt(dim.self)}}</td><td>{{fmt(dim.other)}}</td></tr></tbody></table>
+    <table class="tbl"><thead><tr><th>能力维度</th><th>自评</th><th>他评</th><th>加权分</th></tr></thead><tbody><tr v-for="(dim,name) in r.score.dimensions" :key="name"><td>{{name}}</td><td>{{fmt(dim.self)}}</td><td>{{fmt(dim.other)}}</td><td>{{fmt(dim.weighted??null)}}</td></tr></tbody></table>
     <div v-for="(text,key) in r.content" :key="key"><h2>{{textLabels[key]}}</h2><p>{{text || '暂无已审核的反馈摘要'}}</p></div>
   </article></div>
 </template>

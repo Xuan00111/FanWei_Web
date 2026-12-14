@@ -9,7 +9,7 @@ const series=computed(()=>props.reports.map((report, index)=>({
 const y=(value:number)=>158-(value-1)*32
 </script>
 <template>
-  <svg v-if="series.length" class="trend-chart" viewBox="0 0 620 185" role="img" aria-label="历史他评得分趋势">
+  <svg v-if="series.length" class="trend-chart" viewBox="0 0 620 185" role="img" aria-label="历史得分趋势">
     <template v-for="number in 5" :key="number">
       <line x1="44" x2="586" :y1="y(number)" :y2="y(number)" stroke="#dce4eb"/>
       <text x="32" :y="y(number)+4" fill="#506478" text-anchor="end" font-size="12">{{number}}</text>

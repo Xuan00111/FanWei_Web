@@ -67,11 +67,11 @@ onMounted(()=>void run(refresh))
   <template v-else-if="page==='org'||page==='users'">
     <section v-if="page==='org'&&user.role==='admin'" class="card">
       <h3>花名册同步</h3><button class="btn primary" :disabled="busy" @click="importRoster(true)">从配置接口同步</button>
-      <details><summary>导入花名册 JSON</summary><textarea v-model="roster" rows="5" placeholder='[{"id":"E01","name":"示例","department":"生产部","manager_id":null}]'></textarea><button class="btn" :disabled="busy||!roster.trim()" @click="importRoster(false)">导入人员</button></details>
+      <details><summary>导入花名册 JSON</summary><textarea v-model="roster" rows="5" placeholder='[{"id":"E01","employee_no":"001","level":"主管","name":"示例","department":"生产部","manager_id":null}]'></textarea><button class="btn" :disabled="busy||!roster.trim()" @click="importRoster(false)">导入人员</button></details>
     </section>
     <section class="card"><h3>人员名册</h3><label>部门 <select v-model="department"><option value="">全部</option><option v-for="name in [...new Set(people.map(p=>p.department))]" :key="name">{{name}}</option></select></label>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>人员</th><th>编号</th><th>部门</th><th>直属上级</th><th>角色</th><th>状态</th></tr></thead><tbody>
-        <tr v-for="p in visiblePeople" :key="p.id"><td>{{p.name}}</td><td>{{p.id}}</td><td>{{p.department}}</td><td>{{people.find(x=>x.id===p.manager_id)?.name||'—'}}</td>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>人员</th><th>OA ID</th><th>工号</th><th>职级</th><th>部门</th><th>直属上级</th><th>角色</th><th>状态</th></tr></thead><tbody>
+        <tr v-for="p in visiblePeople" :key="p.id"><td>{{p.name}}</td><td>{{p.id}}</td><td>{{p.employee_no||'—'}}</td><td>{{p.level||'—'}}</td><td>{{p.department}}</td><td>{{people.find(x=>x.id===p.manager_id)?.name||'—'}}</td>
           <td><select v-if="page==='users'" :value="p.role" :disabled="p.id===user.id" :aria-label="p.name+'角色'" @change="role(p.id,$event)"><option v-for="(label,key) in roles" :key="key" :value="key">{{label}}</option></select><span v-else>{{roles[p.role]}}</span></td><td>{{p.active?'在职':'停用'}}</td></tr>
       </tbody></table></div>
     </section>

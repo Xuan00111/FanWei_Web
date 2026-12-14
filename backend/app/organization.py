@@ -11,14 +11,16 @@ from .auth import admin, public_user, staff
 from .common import audit, get_or_404
 from .db import database
 from .integrations import fetch_roster
-from .models import Audit, Delivery, User
+from .models import Audit, Delivery, EmployeeProfile, User
 from .schemas import Role, RosterItem
 
 router = APIRouter(tags=["organization"])
 
 @router.get("/people")
 def list_people(db: Session = Depends(database), _: User = Depends(staff)):
-    return [public_user(user) for user in db.scalars(select(User).order_by(User.department, User.name))]
+    rows = db.execute(select(User, EmployeeProfile).outerjoin(EmployeeProfile).order_by(User.department, User.name))
+    return [{**public_user(user), "employee_no": profile.employee_no if profile else None,
+             "level": profile.level if profile else None} for user, profile in rows]
 
 @router.get("/assignable")
 def assignable(db: Session = Depends(database), _: User = Depends(staff)):
@@ -59,8 +61,18 @@ def import_people(db: Session, rows: list[RosterItem], actor: User):
         if account.id != actor.id:
             account.active = row.active
     db.flush()
+    profiles = {p.user_id: p for p in db.scalars(select(EmployeeProfile))}
     for row in rows:
         existing[row.id].manager_id = row.manager_id
+        if not row.model_fields_set.intersection({"employee_no", "level"}):
+            continue
+        profile = profiles.get(row.id)
+        if profile is None:
+            profile = EmployeeProfile(user_id=row.id)
+            db.add(profile)
+        for field in ("employee_no", "level"):
+            if field in row.model_fields_set:
+                setattr(profile, field, (getattr(row, field) or "").strip() or None)
     audit(db, actor.id, "同步组织", "roster", str(len(rows)))
     db.commit()
     return {"imported": len(rows)}

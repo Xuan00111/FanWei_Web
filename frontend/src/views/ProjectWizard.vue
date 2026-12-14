@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { relationName, request } from '../api'
+import WeightFields from './WeightFields.vue'
+import { defaultWeights, relationName, request } from '../api'
 import type { Bank, Person } from '../api'
 import type { AssessmentProject } from './assessmentTypes'
 
@@ -10,8 +11,8 @@ const steps=['基本信息','人员与评价规则','通知与确认']
 const dataGroups=['up','peer','down'] as const
 const step=ref(0), query=ref(''), error=ref(''), busy=ref(false)
 const form=ref({name:'',purpose:'',bank_id:props.banks[0]?.id||'',participants:[] as string[],start:'',end:'',
-  min_other_raters:3,relation_min:{up:1,peer:3,down:3},group_min:{up:3,peer:3,down:3},
-  automatic:true,min_seconds:20,uniform_ratio:.9,missing_ratio:.5,weighted:false,weights:{up:40,peer:30,down:30},
+  min_other_raters:1,relation_min:{up:1,peer:3,down:3},group_min:{up:1,peer:1,down:1},
+  automatic:true,min_seconds:20,uniform_ratio:.9,missing_ratio:.5,weights:{...defaultWeights},
   task:'请按时完成 360° 测评任务。',reminder:'你的 360° 测评答卷尚未完成，请在截止日前提交。'})
 const available=computed(()=>props.people.filter(p=>p.active && [p.name,p.department,p.id].some(t=>t.toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase()))))
 const selected=computed(()=>props.people.filter(p=>form.value.participants.includes(p.id)))
@@ -29,6 +30,9 @@ async function advance(){
   if(step.value===1&&!f.participants.length){
     error.value='请至少选中一名被评人。';return
   }
+  if(step.value===1 && Math.abs(Object.values(f.weights).reduce((a,b)=>a+b,0)-100)>1e-8){
+    error.value='四项权重合计必须等于 100%';return
+  }
   if(step.value<2){step.value++;return}
   if(busy.value) return
   busy.value=true
@@ -37,7 +41,7 @@ async function advance(){
       name:f.name,purpose:f.purpose,bank_id:f.bank_id,participants:f.participants,start_at:date(f.start),end_at:date(f.end),
       automatic_relationships:f.automatic,templates:{task:f.task,reminder:f.reminder},
       rules:{min_other_raters:f.min_other_raters,min_seconds:f.min_seconds,uniform_ratio:f.uniform_ratio,
-        missing_ratio:f.missing_ratio,group_min:f.group_min,relation_min:f.relation_min,weights:f.weighted?f.weights:{}},
+        missing_ratio:f.missing_ratio,group_min:f.group_min,relation_min:f.relation_min,weights:f.weights},
     })
     emit('created',result)
   }catch(failure){error.value=(failure as Error).message}
@@ -66,15 +70,15 @@ async function advance(){
         <label>最低他评人数<input type="number" min="1" max="20" v-model.number="form.min_other_raters" required></label>
         <label>达标关系的处理<select v-model="form.automatic"><option :value="true">提交即生效，未达标走豁免审核</option><option :value="false">均由 HR 审核</option></select></label>
       </div>
-      <table class="tbl"><thead><tr><th>评价关系</th><th>最低人数</th><th>匿名展示门槛</th><th v-if="form.weighted">组权重</th></tr></thead>
+      <table class="tbl"><thead><tr><th>评价关系</th><th>最低人数</th><th>最低有效样本</th></tr></thead>
         <tbody><tr v-for="key in dataGroups" :key="key"><td>{{relationName[key]}}</td>
           <td><input type="number" min="0" max="20" v-model.number="form.relation_min[key]" :aria-label="relationName[key]+'最低人数'" required></td>
-          <td><input type="number" min="1" max="20" v-model.number="form.group_min[key]" :aria-label="relationName[key]+'匿名展示门槛'" required></td>
-          <td v-if="form.weighted"><input type="number" min="1" max="100" v-model.number="form.weights[key]" :aria-label="relationName[key]+'组权重'" required></td>
+          <td><input type="number" min="1" max="20" v-model.number="form.group_min[key]" :aria-label="relationName[key]+'最低有效样本'" required></td>
         </tr></tbody>
       </table>
-      <details><summary>异常监测与权重</summary>
-        <label><input type="checkbox" v-model="form.weighted"> 按自定义组权重计分</label>
+      <p class="dim">默认每组 1 份有效答卷即可计分。若平级或下属需要多人匿名，请提高对应组的最低有效样本。</p>
+      <WeightFields v-model="form.weights"/>
+      <details><summary>异常监测</summary>
         <div class="field-grid">
           <label>最短作答秒数<input type="number" min="0" max="600" v-model.number="form.min_seconds"></label>
           <label>重复分值异常比例<input type="number" min=".01" max="1" step=".01" v-model.number="form.uniform_ratio"></label>

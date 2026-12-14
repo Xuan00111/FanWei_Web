@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WeightFields from './WeightFields.vue'
+import { defaultWeights } from '../api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { request, stateName, relationName } from '../api'
 import type { Bank, Person, ScoreRow } from '../api'
@@ -35,6 +37,17 @@ const filteredPeople=computed(()=>project.value?.participants.filter(item=>{
 const countReady=computed(()=>workload.value.filter(row=>row.review==='approved').length)
 const percentage=computed(()=>totals.value.assigned?Math.round(totals.value.submitted*100/totals.value.assigned):0)
 const showDate=(value:string|null)=>value?new Date(value).toLocaleString('zh-CN',{hour12:false}):'未设置'
+const weights=ref({...defaultWeights})
+watch(project, p=>{weights.value=p?.rules.weights?.self!=null?{...p.rules.weights}:{...defaultWeights}}, {immediate:true})
+function saveWeights(){
+  const id=projectId.value
+  return run(async()=>{
+    const data=await request<{calculated:number}>(`/projects/${id}/weights`,'PUT',{weights:weights.value})
+    await loadProjects()
+    await current()
+    notice.value='已保存计分规则，更新 '+data.calculated+' 人。已生成的报告保留原版本。'
+  })
+}
 let loadToken=0
 async function run(operation:()=>Promise<void>){
   if(busy.value) return
@@ -168,6 +181,11 @@ onMounted(()=>void run(async()=>{
   </header>
   <div v-if="fault" class="alert warn" role="alert">{{fault}}</div><div v-if="notice" class="alert ok" role="status">{{notice}}</div>
   <div class="toolbar"><label>测评项目 <select v-model="projectId" aria-label="测评项目"><option value="">请选择</option><option v-for="p in projects" :key="p.id" :value="p.id">{{p.name}}</option></select></label></div>
+  <form v-if="project && !creating && ['project','scoring'].includes(page)" class="card" @submit.prevent="saveWeights">
+    <WeightFields v-model="weights"/>
+    <p v-if="project.rules.weights?.self==null" class="alert warn">旧版项目。保存或重算将采用四组权重，历史报告保持原样。</p>
+    <button class="btn" :disabled="busy">保存计分规则并更新已有得分</button>
+  </form>
   <template v-if="page==='project'">
     <ProjectWizard v-if="creating" :people="people" :banks="banks" @created="onCreated" @cancel="creating=false"/>
     <section v-if="project" class="card"><h3>项目详情 <span class="tag blue">{{status(project.status)}}</span></h3>
@@ -224,14 +242,14 @@ onMounted(()=>void run(async()=>{
     </tbody></table></div></section>
   </template>
   <template v-else-if="page==='scoring'">
-    <section v-if="project" class="card"><h3>计分操作</h3><div class="toolbar"><button v-if="project.status==='active'" class="btn" @click="projectAction('close')">关闭问卷回收</button><button class="btn primary" :disabled="busy||project.status!=='closed'" @click="projectAction('score')">执行计分</button><a class="btn" :href="'/api/projects/'+project.id+'/answers.csv'">导出匿名答卷 CSV</a></div></section>
+    <section v-if="project" class="card"><h3>计分操作</h3><div class="toolbar"><button v-if="project.status==='active'" class="btn" :disabled="busy" @click="projectAction('close')">关闭问卷回收</button><button class="btn primary" :disabled="busy||project.status!=='closed'" @click="projectAction('score')">执行计分</button><a class="btn" :href="'/api/projects/'+project.id+'/answers.csv'">导出匿名答卷 CSV</a></div></section>
     <section class="card"><h3>异常答卷</h3><p v-if="!anomalies.length" class="dim">暂无异常答卷</p>
       <div v-for="item in anomalies" class="anomaly" :key="item.id"><p><strong>{{item.subject}}</strong> · {{relationName[item.relation]}} · {{item.flags.join('、')}} · {{status(item.disposition)}}</p>
         <div class="toolbar"><button class="btn sm" @click="inspecting=inspecting===item.id?'':item.id">查看匿名答卷</button><button class="btn sm" @click="resolve(item,'valid')">判定有效</button><button class="btn sm" @click="resolve(item,'excluded')">剔除</button><button class="btn sm" :disabled="project?.status!=='active'" @click="resolve(item,'resend')">重发问卷</button></div>
         <pre v-if="inspecting===item.id">{{JSON.stringify(item.answers,null,2)}}</pre>
       </div>
     </section>
-    <section class="card"><h3>计分结果</h3><table class="tbl"><thead><tr><th>被评人</th><th>他评综合分</th><th>有效答卷</th></tr></thead><tbody><tr v-for="s in scores" :key="s.subject_id"><td>{{s.subject}}</td><td>{{s.overall??'样本不足'}}</td><td>{{s.valid_count}}</td></tr></tbody></table></section>
+    <section class="card"><h3>计分结果</h3><table class="tbl"><thead><tr><th>被评人</th><th>他评均分</th><th>综合分</th><th>有效答卷</th></tr></thead><tbody><tr v-for="s in scores" :key="s.subject_id"><td>{{s.subject}}</td><td>{{s.other_overall??'—'}}</td><td>{{s.overall??'样本不足'}}{{s.weights?'':'（旧版）'}}</td><td>{{s.valid_count}}</td></tr></tbody></table></section>
   </template>
 </template>
 <style scoped>

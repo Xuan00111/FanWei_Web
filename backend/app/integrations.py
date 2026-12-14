@@ -54,10 +54,11 @@ def link_to(page: str, key: str, *, project: str | None = None) -> str:
     return f"{settings.public_url.rstrip('/')}/?{urlencode(params)}"
 
 def write_report(score: dict) -> tuple[ReportText, str]:
-    known = [(name, data["other"]) for name, data in score["dimensions"].items() if data["other"] is not None]
+    known = [(name, data.get("weighted", data["other"])) for name, data in score["dimensions"].items()
+             if data.get("weighted", data["other"]) is not None]
     known.sort(key=lambda item: item[1], reverse=True)
     fallback = ReportText(
-        summary=f"本轮他评综合得分为 {score['overall'] if score['overall'] is not None else '样本不足'}。自评单独呈现。",
+        summary=f"本轮综合得分为 {score['overall'] if score['overall'] is not None else '样本不足'}。",
         strengths=f"本轮相对优势维度为{known[0][0]}。" if known else "当前样本不足，暂不判断优势维度。",
         development=f"可优先复盘{known[-1][0]}相关行为，并结合实际工作事例讨论。" if known else "可在补齐评估信息后确认发展重点。",
         actions="建议与直属上级约定一项可观察的行为目标，并在下一次回顾时检查进展。",
