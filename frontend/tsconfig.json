@@ -1,1 +1,1 @@
-{"compilerOptions":{"noEmit":true,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","strict":true,"skipLibCheck":true,"types":["vite/client"],"lib":["ES2022","DOM","DOM.Iterable"]},"include":["src/**/*.ts","src/**/*.vue","vite.config.ts"]}
+{"compilerOptions":{"noEmit":true,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","strict":true,"skipLibCheck":true,"types":["vite/client"],"lib":["ES2022","DOM","DOM.Iterable"]},"include":["src/**/*.ts","vite.config.ts"]}

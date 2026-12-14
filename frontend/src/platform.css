@@ -1,0 +1,42 @@
+/* Scope additions to the connected pages, keeping the prototype untouched. */
+.connected .logout { background: transparent; border: 0; color: inherit; cursor: pointer; margin-left: 12px }
+.connected .tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap }
+.connected .tools input { max-width: 100% }
+.connected .card { overflow-wrap: anywhere }
+.connected .narrative { white-space: pre-wrap }
+.connected textarea { display: block; width: 100%; min-height: 88px; margin: 10px 0 }
+.connected fieldset { min-width: 0; margin-top: 20px }
+.connected fieldset label { display: inline-block; padding: 9px 15px 9px 0 }
+.connected .matrix { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px }
+.connected .matrix .card { min-height: 95px; margin: 0 }
+.connected .phone { width: 100%; height: 100dvh; border: none; border-radius: 0 }
+.connected .phone .ph-head { display: flex; align-items: center; gap: 10px }
+.connected .phone .ph-head a { color: white }
+.connected .phone .tabbar { overflow-x: auto; flex-shrink: 0; padding-bottom: env(safe-area-inset-bottom) }
+.connected .phone .tabbar a { flex: 1; padding: 14px; white-space: nowrap; text-align: center }
+.connected .phone .tabbar a.on { background: var(--brand-3); font-weight: bold }
+.connected .phone fieldset label { display: block; padding: 12px 0 }
+#app.platform .login-wrap { padding: 20px 10px }
+#app.platform .login-card { max-width: 100%; padding: 26px }
+@media (max-width: 720px) {
+  .connected .layout { display: block }
+  .connected .sidebar { display: flex; overflow: auto; white-space: nowrap; width: 100% }
+  .connected .sidebar a { padding: 8px 10px }
+  .connected .topbar .logo, .connected .sidebar .grp { display: none }
+  .connected .main { padding: 14px }
+  .connected .matrix .card { padding: 8px }
+}
+
+.connected .phone .tools { margin-bottom: 16px }
+.connected .phone .btn { min-height: 44px }
+.connected .phone fieldset label { border: 1px solid var(--line); padding: 10px; margin: 6px 0; border-radius: var(--radius) }
+.connected .phone label:has(input:checked) { background: var(--brand-3); color: var(--brand) }
+.connected .phone fieldset[hidden] { display: none }
+@media (max-width: 430px) {
+  .mshell .phone, .mshell .phone-note { max-width: 100%; min-width: 0 }
+}
+
+.project-form { display: grid; gap: 14px; padding-top: 15px; justify-items: start }
+.project-form fieldset { max-height: 240px; overflow: auto }
+.project-form input, .project-form select { max-width: 100% }
+.connected summary { color: var(--brand); cursor: pointer }

@@ -1,6 +1,11 @@
 # 360° 人才测评平台
 
-本仓库包含 360° 人才测评平台的前后端源码、部署配置和技术文档。前端沿用 360 交互原型的配色、布局、角色菜单及工作流。参见[功能对照](docs/功能与验收/功能对照.md)了解当前实现范围。
+当前使用乙方 12 月 14 日提供的原生 HTML、CSS 和 JavaScript 原型，保留 FastAPI、OA 接入和数据库。联调页复用原型组件与样式，完整演示交互在原型预览中。两种模式数据相互隔离。详见[新版交接与验收](docs/开发与交付/乙方原型换版交接.md)。
+
+| 模式 | 电脑 | 手机 | 数据去向 |
+| --- | --- | --- | --- |
+| 联调 | [工作台](http://127.0.0.1:5173/) | [移动端](http://127.0.0.1:5173/mobile.html) | 同源 `/api`，权限由后端判断 |
+| 原型预览 | [电脑原型](http://127.0.0.1:5173/?preview=1) | [手机原型](http://127.0.0.1:5173/mobile.html?preview=1) | 仅 `DEMO_MODE=true` 可进入。使用乙方样例，操作不写入业务库 |
 
 ## 本地启动（Windows PowerShell）
 
@@ -29,10 +34,11 @@ npm.cmd run dev
 
 | 目录或文件 | 用途 |
 | --- | --- |
-| `frontend/src/App.vue` | 登录、角色菜单、工作台和深链接 |
-| `frontend/src/views/` | 测评组织、作答、报告与对比、配置与审计 |
-| `frontend/src/api.ts` | API 请求及共享的数据类型 |
-| `frontend/src/styles/` | 原型样式基线及响应式平台补充 |
+| `frontend/index.html`、`frontend/mobile.html` | 双入口，由 `src/main.js` 根据后端配置引导 |
+| `frontend/public/js/`、`frontend/public/css/` | 乙方原型源码与公共组件 |
+| `frontend/src/platform.js`、`organization.js` | 登录、角色菜单、待办跳转、组织、审计 |
+| `frontend/src/api.ts` | 统一请求、共享数据类型和状态名称 |
+| `frontend/src/projects.js`、`assessment.js`、`scoring.js`、`reports.js`、`performance.js` | 项目、答卷、异常、计分、报告、绩效与九宫格 |
 | `backend/app/assessment.py` | 项目、题本、评价关系、问卷、回收与进度 |
 | `backend/app/results.py` | 异常答卷、计分、报告、审核与发送 |
 | `backend/app/delivery.py` | 自动开放调度、OA 投递队列、幂等与失败处理 |
@@ -56,4 +62,4 @@ Compose 默认绑定服务器本地的 `8080`，A 在公网上线时使用经批
 
 ## 验证
 
-前端使用 `npm.cmd exec vue-tsc -- --noEmit` 及 `npm.cmd run build`。后端从 `backend` 运行 `python -m unittest discover -s tests`，回归脚本使用临时 SQLite 库。
+前端使用 Node 22.18+，执行 `npm.cmd run typecheck`、`npm.cmd test` 和 `npm.cmd run test:e2e`（含构建，可设置 `$env:PLAYWRIGHT_CHANNEL="chrome"`）。后端从 `backend` 运行 `python -m unittest discover -s tests`，回归脚本使用临时 SQLite 库。

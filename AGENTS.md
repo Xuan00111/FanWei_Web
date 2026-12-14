@@ -12,4 +12,4 @@
 1. 从最新主分支建立个人分支，按功能提交 PR，由团队评审合并。乙方新版先核对来源、版本和差异，按文件合并。
 2. 改动共享模型、输入校验或前端类型时，在 PR 附字段样例、兼容性和必要的迁移说明。涉及他人模块时标明受影响的入口和验证方法。
 3. 样例使用虚构账号。密钥、真实花名册、答卷和服务器配置保存在受控环境中。
-4. 在 backend 执行 `python -m unittest discover -s tests`。在 frontend 执行 `npm exec vue-tsc -- --noEmit` 和 `npm run build`。PR 分别记录本地结果和真实 OA 联调进度。
+4. 在 backend 执行 `python -m unittest discover -s tests`。在 frontend 执行 `npm run typecheck`、`npm test` 和 `npm run test:e2e`（含构建）。PR 分别记录本地结果和真实 OA 联调进度。

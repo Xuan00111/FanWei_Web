@@ -1,4 +1,4 @@
-import type { Report, ReportContent } from '../api'
+import type { Report, ReportContent } from './api'
 
 export const textLabels: Record<keyof ReportContent, string> = {
   summary: '总体解读', strengths: '优势', development: '待发展项',

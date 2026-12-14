@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyReportAction, average, contentChanged, difference, latestPublished, latestReports, spread } from '../src/reports/reportLogic.ts'
+import { applyReportAction, average, contentChanged, difference, latestPublished, latestReports, spread } from '../src/reportLogic.ts'
 import type { Report, ReportContent } from '../src/api.ts'
 
 const content: ReportContent = { summary: '原解读', strengths: '优势', development: '发展项', actions: '建议', feedback: '' }

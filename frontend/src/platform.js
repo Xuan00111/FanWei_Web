@@ -1,0 +1,113 @@
+import { request, stateName } from './api.ts'
+import { createLeaveGuards } from './navigationGuard.ts'
+import { organization } from './organization.js'
+import { assessment } from './assessment.js'
+import { scoring } from './scoring.js'
+import { reports } from './reports.js'
+
+const { esc, on, toast, pageHead, table, alert } = window.App
+const root = document.getElementById('app')
+const roles = { employee: '员工', manager: '高级管理者', hr: '测评管理员', admin: '超级管理员' }
+const guards = createLeaveGuards()
+
+function action(name, handler) {
+  on(name, async (value, el) => {
+    if (el.disabled) return
+    el.disabled = true
+    try {
+      await handler(value, el)
+    } catch (error) {
+      if (error.status === 401) location.reload()
+      else toast(error.message, 'err')
+    } finally {
+      el.disabled = false
+    }
+  })
+}
+
+export async function login(flags, mobile, query) {
+  root.className = 'platform'
+  const demo = flags.demo === true
+  const accounts = demo ? await request('/auth/demo-users') : []
+  const target = new URLSearchParams()
+  for (const key of ['page', 'id', 'project']) {
+    if (query.has(key)) target.set(key, query.get(key))
+  }
+  root.innerHTML = `<div class="login-wrap"><div class="login-card">
+    <div class="brand-top">${window.logoHtml(34, false)}</div>
+    <h2>360人才测评系统${mobile ? ' · 移动端' : ''}</h2>
+    <div class="sub">企业内部管理者发展诊断平台</div>
+    ${flags.sso ? '<div class="alert info">通过泛微 OA 单点登录，系统会自动识别你的身份。</div><button class="btn primary" data-act="sso">通过泛微OA登录</button>'
+      : alert('info', '泛微 OA 单点登录尚未配置，请联系平台管理员。')}
+    ${demo ? `<div class="roles"><p>联调账号 · 操作将保存到演示数据库</p>
+      <div class="acct-list">${accounts.map(u => `<button class="acct" data-act="demo" data-arg="${esc(u.id)}">
+        <b>${esc(u.name)}</b><span>${esc(u.department)}</span><em>${esc(roles[u.role])}</em></button>`).join('')}</div>
+      <p><a href="?preview=1">乙方原型预览（仅模拟，不保存）</a></p></div>` : ''}
+    <a href="${mobile ? '/' : '/mobile.html'}?${esc(target)}">切换至${mobile ? '电脑' : '移动'}端</a>
+  </div></div>`
+  if (flags.sso) action('sso', () => {
+    if (mobile) sessionStorage.setItem('oa-mobile', '1')
+    else sessionStorage.removeItem('oa-mobile')
+    location.assign('/api/auth/sso/start?' + target)
+  })
+  if (demo) action('demo', async id => {
+    await request('/auth/demo/' + encodeURIComponent(id), 'POST')
+    location.reload()
+  })
+}
+
+export async function workspace(user, flags, mobile, query) {
+  const staff = ['admin', 'hr'].includes(user.role)
+  const menu = { tasks: '我的测评任务', reports: '测评报告' }
+  if (staff) Object.assign(menu, { projects: '项目管理', scores: '异常与计分', talent: '人才盘点',
+    people: '组织与权限', deliveries: '消息投递', audit: '操作日志' })
+  const label = { ...menu, survey: '问卷作答', 'my-report': '报告详情',
+    todo: '指定评价人', 'rel-hr': '关系审核' }
+  const page = query.get('page') || 'tasks'
+  const id = query.get('id') || ''
+  const project = query.get('project') || ''
+  const nav = Object.entries(menu).map(([key, title]) =>
+    `<a href="?page=${key}" class="${page === key ? 'on' : ''}">${title}</a>`).join('')
+  const who = `${esc(user.name)} · ${esc(roles[user.role])} <button class="logout" data-act="exit">退出</button>`
+  const preview = flags.demo ? '<a class="demo-flag" href="?preview=1">联调中 · 查看原型</a>' : ''
+  const brand = window.logoHtml(26, true)
+  root.className = 'connected'
+  root.innerHTML = mobile ? `<div class="phone"><div class="ph-head">${who} ${preview}</div>
+    <main class="ph-body"></main><nav class="tabbar">${nav}</nav></div>` :
+    `<div class="topbar"><div class="logo">${brand}<span class="sys-name">360人才测评系统</span></div>
+    <div class="right">${preview}<div class="me">${who}</div></div></div>
+    <div class="layout"><nav class="sidebar"><div class="grp">工作台</div>${nav}</nav><main class="main"></main></div>`
+  const main = root.querySelector('main')
+  main.textContent = '正在读取数据…'
+  function beforeLeave(event) {
+    if (!guards.allow()) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+  }
+  window.addEventListener('beforeunload', beforeLeave)
+  action('exit', async () => {
+    if (!guards.allow() && !confirm('尚有未保存的作答，确定退出？')) return
+    await request('/auth/logout', 'POST')
+    window.removeEventListener('beforeunload', beforeLeave)
+    location.replace(location.pathname)
+  })
+  const ctx = {
+    user, staff, roles, page, id, project, main, action, guards, mobile,
+    status: value => esc(stateName[value] || value),
+    grid: (headers, rows) => table(headers.map(label => ({ label })), rows),
+    link: (title, page, id = '', project = '') =>
+      `<a href="?${esc(new URLSearchParams({ page, id, project }))}">${esc(title)}</a>`,
+  }
+  const views = { tasks: assessment, survey: assessment, todo: assessment,
+    reports, 'my-report': reports }
+  if (staff) Object.assign(views, { 'rel-hr': assessment, projects: assessment,
+    scores: scoring, talent: reports, people: organization, deliveries: organization, audit: organization })
+  try {
+    if (!Object.hasOwn(views, page)) throw new Error('当前账号无权访问此页面或链接已失效。')
+    main.innerHTML = pageHead(label[page]) + await views[page](ctx)
+  } catch (error) {
+    if (error.status === 401) return location.replace(location.pathname)
+    main.innerHTML = alert('err', esc(error.message)) + '<a href="?page=tasks">返回工作台</a>'
+  }
+}
