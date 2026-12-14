@@ -1,0 +1,28 @@
+.connected .b-panel { margin: 16px 0; padding: 20px; min-width: 0 }
+.connected .b-panel summary { cursor: pointer; font-weight: 600; line-height: 1.7 }
+.connected .b-panel h3 { margin: 20px 0 8px; font-size: 16px }
+.connected .b-panel .tools, .connected .b-panel p { margin: 12px 0 }
+.connected .b-panel :is(input:not([type=checkbox]), select, textarea) {
+  max-width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit
+}
+.connected .b-panel textarea { display: block; width: 100%; min-height: 72px }
+.connected .b-fields, .connected .b-roster {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr)); gap: 12px; margin: 12px 0
+}
+.connected .b-roster { max-height: 225px; overflow: auto; background: #f6f8fb; padding: 12px; border-radius: 8px }
+.connected .b-fields :is(input,select) { display: block; margin-top: 6px; width: 100% }
+.connected .b-question { padding: 12px 0; border-bottom: 1px solid var(--line) }
+.connected #bankItems { max-height: 55vh; overflow: auto; margin-bottom: 16px }
+.connected .b-panel [hidden], .connected .b-panel[hidden], .connected #bConfirm[hidden] { display: none }
+.connected .b-panel .b-metric { font-size: 22px; font-weight: 600; color: #24589e }
+.connected .b-panel progress { accent-color: #24589e; width: min(100%, 260px) }
+.connected .b-question summary { font-weight: normal }
+.connected .b-panel .alert { display: block; padding: 10px; margin-bottom: 10px }
+.connected .b-panel .danger { color: #a72d23; background-color: #fff0ed }
+.connected .b-panel .warn { background-color: #fff6d9; color: #784900 }
+.connected .b-panel :is(select, input, textarea):focus { outline: 2px solid #5183d1 }
+.connected .b-panel .b-number { min-width: 32px; margin: 3px; padding: 4px; border: 1px solid var(--line); border-radius: 4px; cursor: pointer }
+.connected .b-panel .b-number.done { background: #e4f5ed; color: #126445 }
+.connected .b-survey label:has(input:checked) { color: #1759a2; font-weight: 600 }
+.connected .b-survey textarea { width: 100%; min-height: 90px }
+.connected .b-panel .tools > * { max-width: 100% }

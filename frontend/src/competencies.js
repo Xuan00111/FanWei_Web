@@ -1,0 +1,98 @@
+import { request } from './api.ts'
+
+const fields = {category:'能力维度',code:'能力项编码',name:'能力项名称',description:'能力描述',low:'1 分行为',middle:'3 分行为',high:'5 分行为'}
+
+export function competencies({ main, action, guards }, readQuestions, applyModel) {
+  const { esc, btn, toast } = window.App
+  const find = s => main.querySelector(s)
+  let models = []
+  let dirty = false
+  guards.register(() => !dirty)
+  main.addEventListener('input', e => {
+    if (e.target.closest('#bModelItems') || e.target.id === 'bModelName') dirty = true
+  })
+  function row(item = {}) {
+    return `<details class="b-question" ${item.code ? '' : 'open'}><summary>${esc(item.category)} / ${esc(item.name || '新能力项')} · ${esc(item.code)}</summary>
+      <div class="b-fields">${Object.entries(fields).map(([k,name]) => `<label>${name}
+        <input name="${k}" value="${esc(item[k])}" ${['category','name','code'].includes(k) ? 'required' : ''}></label>`).join('')}</div>
+      <label><input type="checkbox" name="active" ${item.active === false ? '' : 'checked'}> 启用此能力项</label>
+      ${btn('从新版中移除','removeCompetency')}</details>`
+  }
+  function render(items) {
+    if (dirty && !confirm('替换当前尚未保存的模型编辑内容？')) return false
+    find('#bModelItems').innerHTML = items.map(row).join('')
+    dirty = true
+    return true
+  }
+  function selected() {
+    const model = models.find(m => m.id === find('#bModels').value)
+    if (!model) throw new Error('请加载并选择模型版本')
+    return model
+  }
+  async function load() {
+    models = await request('/competency-models')
+    find('#bModels').innerHTML = models.map(m => `<option value="${esc(m.id)}">${esc(m.name)} · V${m.version}</option>`).join('') ||
+      '<option value="">暂无模型</option>'
+  }
+  action('loadModels', load)
+  action('editModel', () => {
+    const model = selected()
+    if (render(model.items)) {
+      find('#bModelName').value = model.name
+      dirty = false
+    }
+  })
+  action('useModel', () => applyModel(selected()))
+  action('removeCompetency', (_, el) => { el.closest('details').remove(); dirty = true })
+  action('addCompetency', () => {
+    find('#bModelItems').insertAdjacentHTML('beforeend',row())
+    dirty = true
+  })
+  action('buildModel', () => {
+    const grouped = new Map()
+    for (const q of readQuestions()) {
+      if (q.kind !== 'scale') continue
+      const key = JSON.stringify([q.category,q.dimension])
+      if (!grouped.has(key)) grouped.set(key, { category:q.category, name:q.dimension,
+        code:q.competency_code || 'C' + String(grouped.size+1).padStart(2,'0'), description:q.benchmark })
+    }
+    if (!grouped.size) throw new Error('请先读取题本或复制已有题本')
+    render([...grouped.values()])
+  })
+  action('importModelSheet', async () => {
+    const file = find('#bModelFile').files[0]
+    if (!file) throw new Error('请先选择能力模型表')
+    const { readSheets } = await import('./workbook.js')
+    const sheets = await readSheets(file)
+    const rows = sheets?.find(s => s.rows.some(r => r[0] === '能力维度'))?.rows
+    const index = rows?.findIndex(r => r[0] === '能力维度')
+    if (!rows || rows[index][1] !== '能力项编码' || rows[index][2] !== '能力项名称') throw new Error('请核对能力模型表头')
+    const items = rows.slice(index+1).map((r,i) => {
+      if (!r.some(Boolean)) return null
+      const item = Object.fromEntries(Object.keys(fields).map((k,col) => [k,String(r[col] ?? '').trim()]))
+      if (!item.category || !item.code || !item.name) throw new Error('第 ' + (i+index+2) + ' 行缺少维度、编码或名称')
+      return item
+    }).filter(Boolean)
+    render(items)
+  })
+  action('saveModel', async () => {
+    const items = [...main.querySelectorAll('#bModelItems details')].map(group =>
+      Object.fromEntries([...group.querySelectorAll('input')].map(el => [el.name,el.type === 'checkbox' ? el.checked : el.value.trim()])))
+    const name = find('#bModelName').value.trim()
+    if (!name || !items.length) throw new Error('请填写模型名称并添加能力项')
+    const result = await request('/competency-models','POST',{name,items})
+    dirty = false
+    await load()
+    find('#bModels').value = result.id
+    toast('已保存能力模型 V' + result.version)
+  })
+  return `<details class="card b-panel"><summary>能力模型 · 维护与绑定</summary>
+    <p>可先在题本管理中读取 Excel，再从题本提取一级维度和二级能力项。自动生成的编码可在保存前修改。修改已有模型会生成新版本。</p>
+    <div class="tools">${btn('加载模型列表','loadModels')}<select id="bModels"></select>
+    ${btn('查看并编辑','editModel')}${btn('绑定到当前题本','useModel')}</div>
+    <div class="tools">${btn('从当前题本提取','buildModel')}${btn('新增能力项','addCompetency')}</div>
+    <details><summary>从能力模型表导入</summary><p>按能力维度、能力项编码、能力项名称、能力描述、1 / 3 / 5 分行为共七列排列。</p>
+    <input type="file" accept=".xlsx,.xls,.csv" id="bModelFile">${btn('读取能力表','importModelSheet')}</details>
+    <div class="tools"><label>模型名称 <input id="bModelName" maxlength="100"></label>${btn('保存模型新版本','saveModel',null,'primary')}</div>
+    <div id="bModelItems"></div></details>`
+}
