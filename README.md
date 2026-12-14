@@ -7,7 +7,7 @@
 | 联调 | [工作台](http://127.0.0.1:5173/) | [移动端](http://127.0.0.1:5173/mobile.html) | 同源 `/api`，权限由后端判断 |
 | 原型预览 | [电脑原型](http://127.0.0.1:5173/?preview=1) | [手机原型](http://127.0.0.1:5173/mobile.html?preview=1) | 仅 `DEMO_MODE=true` 可进入。使用乙方样例，操作不写入业务库 |
 
-**[B、C 组接口总览](docs/接口文档/README.md)** · [B 组测评与交卷](docs/接口文档/B组测评/README.md) · [C 组异常与计分](docs/接口文档/C组计分/README.md)
+**[B、C、D 组接口总览](docs/接口文档/README.md)** · [B 组测评与交卷](docs/接口文档/B组测评/README.md) · [C 组异常与计分](docs/接口文档/C组计分/README.md) · [D 组报告与联调](docs/接口文档/D组报告/README.md)
 
 ## 本地启动（Windows PowerShell）
 
