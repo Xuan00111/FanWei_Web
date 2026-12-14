@@ -24,9 +24,9 @@ export async function reports(ctx) {
     action('reportAction', async (op, el) => {
       if (!confirm(`确认对${r.subject}的第 ${r.version} 版报告执行「${el.textContent}」？`)) return
       if (op === 'send') {
-        const [result] = await request('/projects/' + encodeURIComponent(r.project_id) + '/send', 'POST', { report_ids: [id] })
+        const [result] = await request('/projects/' + encodeURIComponent(r.project_id) + '/send', 'POST', { report_ids: [id], revisions: { [id]: r.revision } }, { idempotencyKey: 'send-' + id + '-' + r.revision })
         if (result.status !== 'queued') throw new Error(result.status === 'not_open' ? '尚未到开放时间' : '报告状态已变化，请刷新')
-      } else await request(path + '/' + op, 'POST')
+      } else await request(path + '/' + op + '?revision=' + r.revision, 'POST')
       location.reload()
     })
   }

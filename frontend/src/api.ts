@@ -1,4 +1,7 @@
 export class RequestError extends Error {
+  code?: string
+  requestId?: string
+  details?: unknown[]
   status: number
   kind: 'http' | 'timeout' | 'network'
   constructor(message: string, status = 0, kind: 'http' | 'timeout' | 'network' = 'http') {
@@ -9,11 +12,14 @@ export class RequestError extends Error {
   }
 }
 
-export async function request<T>(url: string, method = 'GET', body?: unknown, config: {timeoutMs?: number} = {}): Promise<T> {
+export async function request<T>(url: string, method = 'GET', body?: unknown, config: {timeoutMs?: number; idempotencyKey?: string} = {}): Promise<T> {
   const options: RequestInit = { method, credentials: 'same-origin' }
   if (body !== undefined) {
     options.headers = { 'Content-Type': 'application/json' }
     options.body = JSON.stringify(body)
+  }
+  if (config.idempotencyKey) {
+    options.headers = { ...options.headers, 'Idempotency-Key': config.idempotencyKey }
   }
   const controller = config.timeoutMs ? new AbortController() : null
   if (controller) options.signal = controller.signal
@@ -25,7 +31,11 @@ export async function request<T>(url: string, method = 'GET', body?: unknown, co
       const message = Array.isArray(value.detail)
         ? value.detail.map((issue: {msg: string}) => issue.msg).join('；')
         : value.detail
-      throw new RequestError(typeof message === 'string' ? message : `请求失败（${response.status}）`, response.status)
+      const error = new RequestError(typeof message === 'string' ? message : `请求失败（${response.status}）`, response.status)
+      error.code = value.code
+      error.requestId = value.request_id
+      error.details = value.details
+      throw error
     }
     return await response.json() as T
   } catch (error) {
@@ -37,7 +47,23 @@ export async function request<T>(url: string, method = 'GET', body?: unknown, co
   }
 }
 
-export type Person = {employee_no?:string|null; level?:string|null;  id:string; name:string; role:string; department:string; manager_id?:string; active:boolean }
+export type Person = {department_id?:string; position?:string|null; employee_no?:string|null; level?:string|null;  id:string; name:string; role:string; department:string; manager_id?:string; active:boolean }
+export type CurrentUser = Person & {
+  user_id: string
+  roles: string[]
+  permissions: string[]
+  scope: { assignment: 'all' | 'direct' | 'none'; cross_department: 'disabled' | 'synthetic_only' }
+  synced_at: string | null
+  org_snapshot_id: string | null
+}
+export type Page<T> = {items:T[]; total:number; next_cursor:number|null}
+export type Candidate = {user_id:string; display_name:string; department_name:string; selectable:boolean; reason_code:string|null}
+export type Department = {id:string; name:string; parent_id:string|null}
+
+export function getCandidates(project:string, subject:string, params:URLSearchParams) {
+  return request<Page<Candidate>>('/projects/' + encodeURIComponent(project) + '/relations/' +
+    encodeURIComponent(subject) + '/candidates?' + params)
+}
 export type Capabilities = {demo:boolean; sso:boolean}
 export type Participant = {id:string; name:string; department:string; review:string; manual_only:boolean}
 export type Weights = {up:number; self:number; peer:number; down:number}
@@ -52,6 +78,6 @@ export type Dimension = {weighted?:number|null; other:number|null; self:number|n
 export type Score = {other_overall?:number|null; weights?:Weights; overall:number|null; dimensions:Record<string,Dimension>; valid_count:number}
 export type ScoreRow = Score & {subject_id:string; subject:string}
 export type ReportContent = {summary:string; strengths:string; development:string; actions:string; feedback:string}
-export type Report = {id:string; project_id:string; project:string; subject_id:string; subject:string; department:string; version:number; status:string; source:string; content:ReportContent; score:Score; notification_status:string|null; manual_only:boolean; confirmed_at:string|null; published_at:string|null}
+export type Report = {id:string; revision:number; project_id:string; project:string; subject_id:string; subject:string; department:string; version:number; status:string; source:string; content:ReportContent; score:Score; notification_status:string|null; manual_only:boolean; confirmed_at:string|null; published_at:string|null}
 export const relationName: Record<string,string> = {self:'自评',up:'上级评价',peer:'平级评价',down:'下属评价'}
-export const stateName: Record<string,string> = {draft:'草稿',review:'待审核',customer:'待客户确认',confirmed:'待发送',published:'已发布',returned:'已退回',approved:'已审核',active:'作答中',closed:'已关闭',pending:'待处理',submitted:'已提交',valid:'有效',excluded:'已剔除',queued:'待通知',sent:'已通知',simulated:'演示通知',failed:'通知失败',sending:'通知中'}
+export const stateName: Record<string,string> = {draft:'草稿',review:'待审核',customer:'待客户确认',confirmed:'待发送',published:'已发布',returned:'已退回',approved:'已审核',active:'作答中',closed:'已关闭',pending:'待处理',submitted:'已提交',valid:'有效',excluded:'已剔除',queued:'待通知',skipped:'已跳过',sent:'已通知',simulated:'演示通知',failed:'通知失败',sending:'通知中'}

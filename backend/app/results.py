@@ -1,18 +1,20 @@
 import csv
 from io import StringIO
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .auth import current_user, staff
+from .config import settings
 from .common import audit, get_or_404, is_staff, locked_project, manages, participants
-from .db import database, timestamp
+from .db import database, timestamp, identifier
 from .assessment_workflow import issue_tasks
 from .delivery import release
 from .integrations import write_report
 from .models import Delivery, Participant, Project, QuestionBank, Report, Score, Task, User
+from .receipts import Operation, RetryKey
 from .schemas import BatchInput, ReportText, ScoreWeights
 from .scoring import calculated
 
@@ -26,8 +28,11 @@ def anomalies(project: str, db: Session = Depends(database), _: User = Depends(s
         for t in db.scalars(select(Task).where(Task.project_id == project, Task.status == "submitted")) if t.flags]
 
 @router.post("/projects/{project}/anomalies/{task}/{decision}")
-def review_anomaly(project: str, task: str, decision: str, db: Session = Depends(database), actor: User = Depends(staff)):
+def review_anomaly(project: str, task: str, decision: str, key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(staff)):
     row = locked_project(db, project)
+    op = Operation(db, actor, key, "review_anomaly", project, task, decision)
+    if op.previous is not None:
+        return op.previous
     answer = get_or_404(db, Task, task)
     if answer.project_id != project or answer.status != "submitted" or not answer.flags or decision not in {"valid", "excluded", "resend"}:
         raise HTTPException(409, "不能处置当前答卷")
@@ -46,8 +51,7 @@ def review_anomaly(project: str, task: str, decision: str, db: Session = Depends
     else:
         answer.disposition = decision
     audit(db, actor.id, "处置异常答卷", task, decision)
-    db.commit()
-    return {"status": answer.disposition, "attempt": answer.attempt}
+    return op.commit({"status": answer.disposition, "attempt": answer.attempt})
 
 @router.post("/projects/{project}/score")
 def calculate(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
@@ -109,7 +113,7 @@ def report_view(db, row):
     job = db.get(Delivery, f"report:{row.id}")
     participant = db.get(Participant, (row.project_id, row.subject_id))
     return {"id": row.id, "project_id": row.project_id, "project": project.name, "subject_id": row.subject_id,
-        "subject": person.name, "department": person.department, "version": row.version,
+        "subject": person.name, "department": person.department, "version": row.version, "revision": row.revision,
         "status": row.status, "source": row.source, "content": row.content, "score": row.score,
         "confirmed_at": row.confirmed_at, "published_at": row.published_at, "notification_status": job.status if job else None,
         "manual_only": participant.manual_only if participant else False}
@@ -139,9 +143,14 @@ def report_detail(report: str, db: Session = Depends(database), actor: User = De
 def generate_report(project: str, subject: str, db: Session = Depends(database), actor: User = Depends(staff)):
     score = get_or_404(db, Score, (project, subject))
     snapshot = score.result
+    if db.scalar(select(Report.id).where(Report.project_id == project, Report.subject_id == subject,
+                                        Report.status.notin_(("published", "superseded")))):
+        raise HTTPException(409, "已有未发送版本，请继续编辑当前报告")
     db.rollback()
     content, source = write_report(snapshot)
     locked_project(db, project)
+    if get_or_404(db, Score, (project, subject)).result != snapshot:
+        raise HTTPException(409, "生成期间计分结果已变化，请重新生成")
     rows = list(db.scalars(select(Report).where(Report.project_id == project, Report.subject_id == subject)
         .order_by(Report.version.desc())))
     if rows and rows[0].status not in {"published", "superseded"}:
@@ -154,10 +163,23 @@ def generate_report(project: str, subject: str, db: Session = Depends(database),
     db.commit()
     return report_view(db, row)
 
-@router.put("/reports/{report}")
-def edit_report(report: str, content: ReportText, db: Session = Depends(database), actor: User = Depends(staff)):
+def editable_report(db, report, revision):
     row = get_or_404(db, Report, report)
     locked_project(db, row.project_id)
+    db.refresh(row)
+    if revision is None and not settings.demo:
+        raise HTTPException(428, "请先读取最新报告并携带 revision")
+    if revision is not None and revision != row.revision:
+        raise HTTPException(409, "此报告已被更新，请重新读取后再操作")
+    return row
+
+
+@router.put("/reports/{report}")
+def edit_report(report: str, content: ReportText, revision: int = Query(..., ge=1),
+                db: Session = Depends(database), actor: User = Depends(staff)):
+    row = editable_report(db, report, revision)
+    if not all(getattr(content, key).strip() for key in ("summary", "strengths", "development", "actions")):
+        raise HTTPException(422, "报告必填内容不能为空白")
     if row.status in {"published", "superseded"}:
         raise HTTPException(409, "已发布版本保留，修改需生成新版本")
     row.content, row.status = content.model_dump(), "draft"
@@ -167,9 +189,9 @@ def edit_report(report: str, content: ReportText, db: Session = Depends(database
     return report_view(db, row)
 
 @router.post("/reports/{report}/{action}")
-def report_action(report: str, action: str, db: Session = Depends(database), actor: User = Depends(staff)):
-    row = get_or_404(db, Report, report)
-    locked_project(db, row.project_id)
+def report_action(report: str, action: str, revision: int | None = Query(None, ge=1),
+                  db: Session = Depends(database), actor: User = Depends(staff)):
+    row = editable_report(db, report, revision)
     allowed = {"review": {"draft": "review"}, "approve": {"review": "customer"},
         "confirm": {"customer": "confirmed"}, "return": {"review": "draft", "customer": "draft", "confirmed": "draft"}}
     new = allowed.get(action, {}).get(row.status)
@@ -178,20 +200,28 @@ def report_action(report: str, action: str, db: Session = Depends(database), act
     row.status = new
     row.confirmed_by = actor.id if new == "confirmed" else None
     row.confirmed_at = timestamp() if new == "confirmed" else None
-    audit(db, actor.id, "报告状态变更", report, action)
+    audit(db, actor.id, "报告状态变更", report, f"{action} · V{row.version} · revision={row.revision}")
     db.commit()
     return report_view(db, row)
 
 @router.post("/projects/{project}/send")
-def send_reports(project: str, payload: BatchInput, db: Session = Depends(database), actor: User = Depends(staff)):
+def send_reports(project: str, payload: BatchInput, key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(staff)):
     config = locked_project(db, project)
+    op = Operation(db, actor, key, "send_reports", project, payload.model_dump())
+    if op.previous is not None:
+        return op.previous
+    batch_id = identifier()
     outcomes = []
     for id in dict.fromkeys(payload.report_ids):
         row = db.get(Report, id)
-        status = release(db, config, row, actor.id, "manual") if row and row.project_id == project else "unknown"
+        if not row or row.project_id != project:
+            status = "unknown"
+        elif row.status != "published" and (id in payload.revisions or not settings.demo) and payload.revisions.get(id) != row.revision:
+            status = "revision_conflict"
+        else:
+            status = release(db, config, row, actor.id, "manual", batch_id)
         outcomes.append({"id": id, "status": status})
-    db.commit()
-    return outcomes
+    return op.commit(outcomes)
 
 @router.post("/reports/{report}/record-download")
 def download_report(report: str, db: Session = Depends(database), actor: User = Depends(current_user)):

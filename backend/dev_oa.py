@@ -10,7 +10,8 @@ app = FastAPI(title="测评平台 · 本地 OA 模拟服务")
 
 class Event(BaseModel):
     event: Literal["task_create", "task_complete", "task_cancel", "task_reminder",
-                   "relation_assignment", "relation_exemption_review", "report_release"]
+                   "relation_assignment", "relation_exemption_review", "report_release",
+                   "relation_assignment_complete", "relation_exemption_review_complete", "anomaly_review"]
     recipient_id: str = Field(min_length=1, max_length=64)
     idempotency_key: str = Field(min_length=1, max_length=180)
     payload: dict

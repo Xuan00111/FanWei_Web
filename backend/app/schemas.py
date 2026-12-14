@@ -131,9 +131,13 @@ class ReportText(BaseModel):
     feedback: str = Field(default="", max_length=4000)
 
 class BatchInput(BaseModel):
+    revisions: dict[str, int] = Field(default_factory=dict, max_length=250)
     report_ids: list[str] = Field(min_length=1, max_length=250)
 
 class RosterItem(BaseModel):
+    department_id: str | None = Field(default=None, min_length=1, max_length=64)
+    parent_department_id: str | None = Field(default=None, min_length=1, max_length=64)
+    position: str | None = Field(default=None, max_length=100)
     employee_no: str | None = Field(default=None, max_length=64)
     level: str | None = Field(default=None, max_length=64)
     id: str = Field(min_length=1, max_length=64)

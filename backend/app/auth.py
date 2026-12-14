@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import database, timestamp
+from .directory import identity
 from .models import Login, User
 
 router = APIRouter(prefix="/auth", tags=["identity"])
@@ -74,8 +75,8 @@ def demo_login(user_id: str, response: Response, db: Session = Depends(database)
     return public_user(user)
 
 @router.get("/me")
-def me(user: User = Depends(current_user)):
-    return public_user(user)
+def me(user: User = Depends(current_user), db: Session = Depends(database)):
+    return {**public_user(user), **identity(db, user)}
 
 @router.post("/logout")
 def logout(request: Request, response: Response, db: Session = Depends(database), user: User = Depends(current_user)):
@@ -101,6 +102,10 @@ def notice_query(page: str, item: str, project: str = "") -> str:
     """Only round-trip known internal destinations. Each API still checks access."""
     if page in {"survey", "my-report"}:
         return urlencode({"page": page, "id": item}) if re.fullmatch(r"[0-9a-f]{32}", item) else ""
+    if page == "scores":
+        if not re.fullmatch(r"[0-9a-f]{32}", item) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", project):
+            return ""
+        return urlencode({"page": page, "id": item, "project": project})
     if page not in {"todo", "rel-hr"} or not 1 <= len(item) <= 64:
         return ""
     params = {"page": page, "id": item}

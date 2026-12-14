@@ -1,0 +1,109 @@
+{
+  "hr": {
+    "id": "hr-demo",
+    "name": "陈敏",
+    "department": "人力资源部",
+    "role": "hr",
+    "manager_id": null,
+    "active": true,
+    "user_id": "hr-demo",
+    "roles": [
+      "hr"
+    ],
+    "permissions": [
+      "tasks.own",
+      "reports.read",
+      "relations.assign",
+      "people.read",
+      "projects.manage",
+      "relations.review",
+      "scores.manage",
+      "reports.edit",
+      "reports.review",
+      "reports.confirm",
+      "reports.send",
+      "deliveries.retry"
+    ],
+    "department_id": "flat-70ed02f876354325df9c213a",
+    "position": null,
+    "scope": {
+      "assignment": "all",
+      "cross_department": "synthetic_only"
+    },
+    "org_snapshot_id": "example-v1",
+    "synced_at": "2026-12-14T00:00:00+00:00"
+  },
+  "manager": {
+    "id": "manager-demo",
+    "name": "李文",
+    "department": "生产管理部",
+    "role": "manager",
+    "manager_id": null,
+    "active": true,
+    "user_id": "manager-demo",
+    "roles": [
+      "manager"
+    ],
+    "permissions": [
+      "tasks.own",
+      "reports.read",
+      "relations.assign"
+    ],
+    "department_id": "flat-a07249282353af20552b6b20",
+    "position": null,
+    "scope": {
+      "assignment": "direct",
+      "cross_department": "synthetic_only"
+    },
+    "org_snapshot_id": "example-v1",
+    "synced_at": "2026-12-14T00:00:00+00:00"
+  },
+  "rater": {
+    "id": "rater-demo",
+    "name": "王佳",
+    "department": "生产一车间",
+    "role": "employee",
+    "manager_id": "subject-one",
+    "active": true,
+    "user_id": "rater-demo",
+    "roles": [
+      "employee"
+    ],
+    "permissions": [
+      "tasks.own",
+      "reports.read"
+    ],
+    "department_id": "flat-9ef9eabc2600c47f6f487cfd",
+    "position": null,
+    "scope": {
+      "assignment": "none",
+      "cross_department": "synthetic_only"
+    },
+    "org_snapshot_id": "example-v1",
+    "synced_at": "2026-12-14T00:00:00+00:00"
+  },
+  "subject": {
+    "id": "subject-one",
+    "name": "周明",
+    "department": "生产管理部",
+    "role": "employee",
+    "manager_id": "manager-demo",
+    "active": true,
+    "user_id": "subject-one",
+    "roles": [
+      "employee"
+    ],
+    "permissions": [
+      "tasks.own",
+      "reports.read"
+    ],
+    "department_id": "flat-a07249282353af20552b6b20",
+    "position": null,
+    "scope": {
+      "assignment": "none",
+      "cross_department": "synthetic_only"
+    },
+    "org_snapshot_id": "example-v1",
+    "synced_at": "2026-12-14T00:00:00+00:00"
+  }
+}

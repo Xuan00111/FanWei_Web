@@ -2,6 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import EmployeeProfile, Participant, Project, QuestionBank, Task, User
+from .directory import record_import
 from .schemas import Question, Rules
 
 def seed(db: Session):
@@ -22,6 +23,7 @@ def seed(db: Session):
     db.flush()
     for index, (uid, _) in enumerate(subjects, 1):
         db.add(EmployeeProfile(user_id=uid, employee_no=f"00{index}", level=["主管", "经理", "组长"][index-1]))
+    record_import(db, list(db.scalars(select(User))), synthetic=True)
     items = [
         Question(id="q1", dimension="战略理解", prompt="能将业务方向转化为清晰的团队目标。",
             role_prompts={"self": "我能将业务方向转化为清晰的团队目标。"}),
