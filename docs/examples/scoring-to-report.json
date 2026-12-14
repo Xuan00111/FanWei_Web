@@ -1,0 +1,29 @@
+[
+  {
+    "subject_id": "subject-a", "subject": "甲", "overall": 4,
+    "dimensions": {
+      "战略理解": {"self":4,"other":4,"groups":{"up":null,"peer":null,"down":null}},
+      "协同沟通": {"self":5,"other":4,"groups":{}},
+      "团队发展": {"self":4,"other":4,"groups":{}}
+    },
+    "valid_count": 4
+  },
+  {
+    "subject_id": "subject-b", "subject": "乙", "overall": 2,
+    "dimensions": {
+      "战略理解": {"self":3,"other":2,"groups":{}},
+      "协同沟通": {"self":3,"other":2,"groups":{}},
+      "团队发展": {"self":3,"other":null,"groups":{"up":null,"peer":null,"down":null}}
+    },
+    "valid_count": 4
+  },
+  {
+    "subject_id": "subject-c", "subject": "丙", "overall": null,
+    "dimensions": {
+      "战略理解": {"self":3,"other":null,"groups":{}},
+      "协同沟通": {"self":3,"other":null,"groups":{}},
+      "团队发展": {"self":3,"other":null,"groups":{}}
+    },
+    "valid_count": 1
+  }
+]

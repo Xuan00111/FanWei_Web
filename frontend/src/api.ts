@@ -1,18 +1,40 @@
-export async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+export class RequestError extends Error {
+  status: number
+  kind: 'http' | 'timeout' | 'network'
+  constructor(message: string, status = 0, kind: 'http' | 'timeout' | 'network' = 'http') {
+    super(message)
+    this.name = 'RequestError'
+    this.status = status
+    this.kind = kind
+  }
+}
+
+export async function request<T>(url: string, method = 'GET', body?: unknown, config: {timeoutMs?: number} = {}): Promise<T> {
   const options: RequestInit = { method, credentials: 'same-origin' }
   if (body !== undefined) {
     options.headers = { 'Content-Type': 'application/json' }
     options.body = JSON.stringify(body)
   }
-  const response = await fetch('/api' + url, options)
-  if (!response.ok) {
-    const value = await response.json().catch(() => ({}))
-    const message = Array.isArray(value.detail)
-      ? value.detail.map((issue: {msg: string}) => issue.msg).join('；')
-      : value.detail
-    throw new Error(message || `请求失败（${response.status}）`)
+  const controller = config.timeoutMs ? new AbortController() : null
+  if (controller) options.signal = controller.signal
+  const timer = controller ? setTimeout(() => controller.abort(), config.timeoutMs) : null
+  try {
+    const response = await fetch('/api' + url, options)
+    if (!response.ok) {
+      const value = await response.json().catch(() => ({}))
+      const message = Array.isArray(value.detail)
+        ? value.detail.map((issue: {msg: string}) => issue.msg).join('；')
+        : value.detail
+      throw new RequestError(typeof message === 'string' ? message : `请求失败（${response.status}）`, response.status)
+    }
+    return await response.json() as T
+  } catch (error) {
+    if (error instanceof RequestError) throw error
+    if (controller?.signal.aborted) throw new RequestError('请求超时，请重新读取状态后再操作。', 0, 'timeout')
+    throw new RequestError('网络或响应异常，请检查连接后重新读取状态。', 0, 'network')
+  } finally {
+    if (timer !== null) clearTimeout(timer)
   }
-  return response.json() as Promise<T>
 }
 
 export type Person = {employee_no?:string|null; level?:string|null;  id:string; name:string; role:string; department:string; manager_id?:string; active:boolean }

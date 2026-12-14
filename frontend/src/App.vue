@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { request } from './api'
 import type { Capabilities, Person } from './api'
 import Assessments from './views/Assessments.vue'
@@ -7,6 +7,7 @@ import Surveys from './views/Surveys.vue'
 import Reports from './views/Reports.vue'
 import Talent from './views/Talent.vue'
 import Administration from './views/Administration.vue'
+import { createLeaveGuards, leaveGuardKey } from './navigationGuard'
 
 type Group = {name:string; links:Array<[string,string]>}
 const my: Group = {name:'我的测评',links:[['todo','我的待办'],['survey','问卷作答'],['mobile','移动端作答'],['my-eval','我的测评'],['my-report','我的报告'],['history','历史对比']]}
@@ -31,6 +32,13 @@ const surveyPages = new Set(['todo','survey','mobile','my-eval'])
 const reportPages = new Set(['report-list','my-report','team-report','team-result','compare','history'])
 const deepLinks = new Set(['survey','my-report'])
 const ssoLink = computed(()=>'/api/auth/sso/start'+location.search)
+const leaveGuards = createLeaveGuards()
+provide(leaveGuardKey, leaveGuards.register)
+const identityBusy = ref(false)
+let acceptedUrl = location.href
+let acceptedIndex = Number.isInteger(history.state?.fanweiIndex) ? history.state.fanweiIndex as number : 0
+let restoringLocation = false
+history.replaceState({...history.state, fanweiIndex: acceptedIndex}, '', location.href)
 function readLocation() {
   const query = new URLSearchParams(location.search)
   const [route,id] = location.hash.slice(1).split('/')
@@ -41,11 +49,34 @@ function readLocation() {
   const allowed = permitted.includes(wanted) || deepLinks.has(wanted) || (staff && wanted === 'rel-hr')
   page.value = allowed ? wanted : (permitted[0] ?? '')
   detail.value = id ? decodeURIComponent(id) : query.get('id') ?? ''
+  acceptedUrl = location.href
+  acceptedIndex = history.state?.fanweiIndex ?? acceptedIndex
 }
-function go(route:string, id='') {
-  history.pushState(null, '', `/${route ? '#' : ''}${route}${id ? '/' + encodeURIComponent(id) : ''}`)
+function commitNavigation(route:string, id='') {
+  history.pushState({fanweiIndex: acceptedIndex + 1}, '', `/${route ? '#' : ''}${route}${id ? '/' + encodeURIComponent(id) : ''}`)
   readLocation()
   window.scrollTo(0,0)
+}
+function go(route:string, id='') {
+  if(identityBusy.value || restoringLocation || (route===page.value && id===detail.value)) return
+  if(leaveGuards.allow()) commitNavigation(route,id)
+}
+function locationChanged() {
+  if(restoringLocation) {
+    if(location.href===acceptedUrl) restoringLocation=false
+    return
+  }
+  if(location.href===acceptedUrl) return
+  const nextIndex=history.state?.fanweiIndex
+  if(identityBusy.value || !leaveGuards.allow()) {
+    if(Number.isInteger(nextIndex) && nextIndex!==acceptedIndex) {
+      restoringLocation=true
+      history.go(acceptedIndex-nextIndex)
+    } else history.replaceState({fanweiIndex:acceptedIndex},'',acceptedUrl)
+    return
+  }
+  if(!Number.isInteger(nextIndex)) history.replaceState({...history.state,fanweiIndex:acceptedIndex+1},'',location.href)
+  readLocation()
 }
 async function login(id:string) {
   try {
@@ -55,13 +86,24 @@ async function login(id:string) {
   } catch (error) { fault.value=(error as Error).message }
 }
 async function changeUser(event:Event) {
-  await request('/auth/logout','POST')
-  history.replaceState(null,'','/')
-  await login((event.target as HTMLSelectElement).value)
+  const input=event.target as HTMLSelectElement, id=input.value
+  input.value=user.value?.id||''
+  if(identityBusy.value || !leaveGuards.allow()) return
+  identityBusy.value=true
+  try {
+    await request('/auth/logout','POST')
+    user.value=null
+    history.replaceState({fanweiIndex:acceptedIndex},'','/')
+    await login(id)
+  } catch(error) { fault.value=(error as Error).message }
+  finally { identityBusy.value=false }
 }
 async function logout() {
-  try { await request('/auth/logout','POST'); user.value=null; go('') }
+  if(identityBusy.value || !leaveGuards.allow()) return
+  identityBusy.value=true
+  try { await request('/auth/logout','POST'); user.value=null; commitNavigation('') }
   catch (error) { fault.value=(error as Error).message }
+  finally { identityBusy.value=false }
 }
 onMounted(async () => {
   try {
@@ -71,8 +113,12 @@ onMounted(async () => {
     readLocation()
   } catch (error) { fault.value=(error as Error).message }
   finally { loading.value=false }
-  window.addEventListener('popstate',readLocation)
-  window.addEventListener('hashchange',readLocation)
+  window.addEventListener('popstate',locationChanged)
+  window.addEventListener('hashchange',locationChanged)
+})
+onBeforeUnmount(()=>{
+  window.removeEventListener('popstate',locationChanged)
+  window.removeEventListener('hashchange',locationChanged)
 })
 </script>
 
@@ -99,9 +145,9 @@ onMounted(async () => {
     <header class="topbar">
       <div class="logo">360° 人才测评系统 <span v-if="capabilities.demo">演示环境</span></div>
       <div class="right">
-        <label v-if="capabilities.demo" class="demo-switch">切换身份 <select :value="user.id" @change="changeUser"><option v-for="account in demoUsers" :key="account.id" :value="account.id">{{ account.name }} · {{ roles[account.role] }}</option></select></label>
+        <label v-if="capabilities.demo" class="demo-switch">切换身份 <select :value="user.id" :disabled="identityBusy" @change="changeUser"><option v-for="account in demoUsers" :key="account.id" :value="account.id">{{ account.name }} · {{ roles[account.role] }}</option></select></label>
         <span class="me">{{ user.name }} · {{ roles[user.role] }}</span>
-        <button class="btn sm" @click="logout">退出</button>
+        <button class="btn sm" :disabled="identityBusy" @click="logout">退出</button>
       </div>
     </header>
     <div class="layout">

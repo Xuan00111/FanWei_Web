@@ -1,0 +1,52 @@
+{
+  "description": "仅含虚构人员与模拟分数，供 D 报告模块联调；不作为正式计分或匿名规则。",
+  "user": {"id":"hr-demo","name":"示例 HR","role":"hr","department":"人力资源部","active":true},
+  "people": [
+    {"id":"hr-demo","name":"示例 HR","role":"hr","department":"人力资源部","active":true},
+    {"id":"subject-a","name":"甲","role":"employee","department":"生产部","active":true}
+  ],
+  "projects": [
+    {"id":"p1","name":"第一轮测评","bank_id":"bank-v1","status":"closed","start_at":null,"end_at":null,"open_at":null,"send_mode":"manual","notice_templates":{},"participants":[{"id":"subject-a","name":"甲","department":"生产部","review":"approved","manual_only":false},{"id":"subject-b","name":"乙","department":"生产部","review":"approved","manual_only":false},{"id":"subject-c","name":"丙","department":"生产部","review":"approved","manual_only":false}]},
+    {"id":"p2","name":"第二轮测评","bank_id":"bank-v2","status":"closed","start_at":null,"end_at":null,"open_at":null,"send_mode":"manual","notice_templates":{},"participants":[{"id":"subject-a","name":"甲","department":"生产部","review":"approved","manual_only":false}]}
+  ],
+  "reports": [
+    {
+      "id":"old-a","project_id":"p1","project":"第一轮测评","subject_id":"subject-a","subject":"甲","department":"生产部","version":1,"status":"published","source":"template",
+      "content":{"summary":"历史版本示例。","strengths":"相对优势为协同沟通。","development":"结合工作情境复盘。","actions":"每周复盘一次。","feedback":"经人工复核的匿名摘要：建议及时说明任务背景。"},
+      "score":{"overall":5,"dimensions":{"战略理解":{"self":4,"other":5,"groups":{"up":null,"peer":null,"down":null}},"协同沟通":{"self":5,"other":5,"groups":{}},"团队发展":{"self":4,"other":5,"groups":{}}},"valid_count":4},
+      "notification_status":"sent","manual_only":false,"confirmed_at":"2026-12-01T01:00:00Z","published_at":"2026-12-01T02:00:00Z"
+    },
+    {
+      "id":"current-a","project_id":"p1","project":"第一轮测评","subject_id":"subject-a","subject":"甲","department":"生产部","version":2,"status":"published","source":"ai",
+      "content":{"summary":"本轮他评综合分为 4.00。三个维度的他评分数相同，协同沟通的自评比他评高 1.00 分。","strengths":"三个维度的他评均为 4.00 分，暂不区分相对优势。","development":"可从协同沟通入手，回顾最近一次任务交接，核对双方对任务背景和交付标准的理解。","actions":"未来四周，每周选一次任务交接，先说明目标和验收标准，再请对方复述。月底与直属上级复盘四次记录，找出仍需澄清的信息。","feedback":"经人工复核的匿名摘要：建议及时说明任务背景。"},
+      "score":{"overall":4,"dimensions":{"战略理解":{"self":4,"other":4,"groups":{"up":null,"peer":null,"down":null}},"协同沟通":{"self":5,"other":4,"groups":{}},"团队发展":{"self":4,"other":4,"groups":{}}},"valid_count":4},
+      "notification_status":"sent","manual_only":false,"confirmed_at":"2026-12-05T01:00:00Z","published_at":"2026-12-05T02:00:00Z"
+    },
+    {
+      "id":"draft-a","project_id":"p1","project":"第一轮测评","subject_id":"subject-a","subject":"甲","department":"生产部","version":3,"status":"draft","source":"template_fallback",
+      "content":{"summary":"待修订的总体解读。","strengths":"协同沟通表现稳定。","development":"关注反馈的具体程度。","actions":"每周提供一次具体行为反馈。","feedback":""},
+      "score":{"overall":4,"dimensions":{"战略理解":{"self":4,"other":4,"groups":{"up":null,"peer":null,"down":null}},"协同沟通":{"self":5,"other":4,"groups":{}},"团队发展":{"self":4,"other":4,"groups":{}}},"valid_count":4},
+      "notification_status":null,"manual_only":false,"confirmed_at":null,"published_at":null
+    },
+    {
+      "id":"current-b","project_id":"p1","project":"第一轮测评","subject_id":"subject-b","subject":"乙","department":"生产部","version":1,"status":"published","source":"template",
+      "content":{"summary":"部分维度样本不足，缺失值不当作零分。","strengths":"应结合已知维度讨论。","development":"补充可观察的工作事例。","actions":"约定一项行为目标。","feedback":""},
+      "score":{"overall":2,"dimensions":{"战略理解":{"self":3,"other":2,"groups":{}},"协同沟通":{"self":3,"other":2,"groups":{}},"团队发展":{"self":3,"other":null,"groups":{"up":null,"peer":null,"down":null}}},"valid_count":4},
+      "notification_status":"failed","manual_only":false,"confirmed_at":"2026-12-05T01:00:00Z","published_at":"2026-12-05T02:00:00Z"
+    },
+    {
+      "id":"insufficient-c","project_id":"p1","project":"第一轮测评","subject_id":"subject-c","subject":"丙","department":"生产部","version":1,"status":"published","source":"template",
+      "content":{"summary":"样本不足，暂不判断能力高低。","strengths":"当前不判断优势。","development":"补齐有效评估信息后再讨论。","actions":"先核实样本状态。","feedback":""},
+      "score":{"overall":null,"dimensions":{"战略理解":{"self":3,"other":null,"groups":{}},"协同沟通":{"self":3,"other":null,"groups":{}},"团队发展":{"self":3,"other":null,"groups":{}}},"valid_count":1},
+      "notification_status":"queued","manual_only":false,"confirmed_at":"2026-12-05T01:00:00Z","published_at":"2026-12-05T02:00:00Z"
+    },
+    {
+      "id":"next-a","project_id":"p2","project":"第二轮测评","subject_id":"subject-a","subject":"甲","department":"生产部","version":1,"status":"published","source":"template",
+      "content":{"summary":"另一项目示例，题本不同，不直接计算跨项目增减。","strengths":"需按本项目口径讨论。","development":"结合实际事例复盘。","actions":"确认适合本轮的行为目标。","feedback":""},
+      "score":{"overall":1,"dimensions":{"战略理解":{"self":2,"other":1,"groups":{}},"协同沟通":{"self":2,"other":1,"groups":{}},"团队发展":{"self":2,"other":1,"groups":{}}},"valid_count":4},
+      "notification_status":"sent","manual_only":false,"confirmed_at":"2026-12-12T01:00:00Z","published_at":"2026-12-12T02:00:00Z"
+    }
+  ],
+  "ai_input_example": {"scores":{"overall":4,"dimensions":[["战略理解",4],["协同沟通",4],["团队发展",4]]},"approved_reference":"仅使用已批准的解释说明。"},
+  "proposed_metadata_not_implemented": ["bank_version","rule_version","score_snapshot_id","calculated_at","dimension_sample_status","reviewed_anonymous_feedback","comparability_key"]
+}
