@@ -2,21 +2,40 @@
 
 from collections import Counter
 
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .db import Base
+from .db import Base, identifier, timestamp
 from .delivery import enqueue
 from .integrations import link_to
 from .models import Project, Task, User
 
 GROUPS = ("up", "peer", "down", "self")
 
+class CompetencyModel(Base):
+    __tablename__ = "assessment_competency_models"
+    __table_args__ = (UniqueConstraint("name", "version"),)
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    name: Mapped[str]
+    version: Mapped[int]
+    items: Mapped[list] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(default=timestamp)
+
 class ProjectSetup(Base):
     __tablename__ = "assessment_project_setup"
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
     purpose: Mapped[str]
     automatic_relationships: Mapped[bool]
+
+class ReplacedAttempt(Base):
+    """Keep the void attempt separate from C's same-rater resend archive."""
+    __tablename__ = "assessment_replaced_attempts"
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), primary_key=True)
+    attempt: Mapped[int] = mapped_column(primary_key=True)
+    previous_rater: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    replacement: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    archived_at: Mapped[str] = mapped_column(default=timestamp)
 
 class ReminderSchedule(Base):
     __tablename__ = "assessment_reminder_schedule"

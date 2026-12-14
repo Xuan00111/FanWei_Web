@@ -102,6 +102,7 @@ class ReportReleaseWorkflow(unittest.TestCase):
             two = call("POST", "/banks", bank_input, 201)
             self.assertEqual((one["version"], two["version"]), (1, 2))
             project_id = project["id"]
+            call("POST", f"/projects/{project_id}/publish")
             rel_url = f"/projects/{project_id}/relations/subject-one"
             assignments = [{"rater_id": person, "relation": relation} for person, relation in (
                 ("subject-one", "self"), ("manager-demo", "up"), ("peer-demo", "peer"), ("rater-demo", "down"))]
