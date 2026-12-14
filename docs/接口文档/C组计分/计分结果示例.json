@@ -1,0 +1,152 @@
+[
+  {
+    "subject_id": "subject-one",
+    "subject": "周明",
+    "overall": 4.02,
+    "items": {
+      "q1": 4.05,
+      "q2": 3.8,
+      "q3": 4.2
+    },
+    "dimensions": {
+      "战略理解": {
+        "other": 4.0,
+        "self": 4.0,
+        "weighted": 4.05,
+        "groups": {
+          "up": 5.0,
+          "peer": 4.0,
+          "down": 3.0
+        }
+      },
+      "协同沟通": {
+        "other": 3.67,
+        "self": 4.0,
+        "weighted": 3.8,
+        "groups": {
+          "up": 4.0,
+          "peer": 3.0,
+          "down": 4.0
+        }
+      },
+      "团队发展": {
+        "other": 4.0,
+        "self": 5.0,
+        "weighted": 4.2,
+        "groups": {
+          "up": 3.0,
+          "peer": 4.0,
+          "down": 5.0
+        }
+      }
+    },
+    "other_overall": 3.89,
+    "valid_count": 4,
+    "weights": {
+      "up": 30,
+      "self": 25,
+      "peer": 20,
+      "down": 25
+    }
+  },
+  {
+    "subject_id": "subject-three",
+    "subject": "程安",
+    "overall": 4.02,
+    "items": {
+      "q1": 4.3,
+      "q2": 3.8,
+      "q3": 3.95
+    },
+    "dimensions": {
+      "战略理解": {
+        "other": 4.33,
+        "self": 4.0,
+        "weighted": 4.3,
+        "groups": {
+          "up": 5.0,
+          "peer": 4.0,
+          "down": 4.0
+        }
+      },
+      "协同沟通": {
+        "other": 3.67,
+        "self": 4.0,
+        "weighted": 3.8,
+        "groups": {
+          "up": 4.0,
+          "peer": 3.0,
+          "down": 4.0
+        }
+      },
+      "团队发展": {
+        "other": 3.67,
+        "self": 5.0,
+        "weighted": 3.95,
+        "groups": {
+          "up": 3.0,
+          "peer": 4.0,
+          "down": 4.0
+        }
+      }
+    },
+    "other_overall": 3.89,
+    "valid_count": 4,
+    "weights": {
+      "up": 30,
+      "self": 25,
+      "peer": 20,
+      "down": 25
+    }
+  },
+  {
+    "subject_id": "subject-two",
+    "subject": "林悦",
+    "overall": 3.02,
+    "items": {
+      "q1": 3.3,
+      "q2": 2.8,
+      "q3": 2.95
+    },
+    "dimensions": {
+      "战略理解": {
+        "other": 3.33,
+        "self": 3.0,
+        "weighted": 3.3,
+        "groups": {
+          "up": 4.0,
+          "peer": 3.0,
+          "down": 3.0
+        }
+      },
+      "协同沟通": {
+        "other": 2.67,
+        "self": 3.0,
+        "weighted": 2.8,
+        "groups": {
+          "up": 3.0,
+          "peer": 2.0,
+          "down": 3.0
+        }
+      },
+      "团队发展": {
+        "other": 2.67,
+        "self": 4.0,
+        "weighted": 2.95,
+        "groups": {
+          "up": 2.0,
+          "peer": 3.0,
+          "down": 3.0
+        }
+      }
+    },
+    "other_overall": 2.89,
+    "valid_count": 4,
+    "weights": {
+      "up": 30,
+      "self": 25,
+      "peer": 20,
+      "down": 25
+    }
+  }
+]

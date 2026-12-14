@@ -7,6 +7,8 @@
 | 联调 | [工作台](http://127.0.0.1:5173/) | [移动端](http://127.0.0.1:5173/mobile.html) | 同源 `/api`，权限由后端判断 |
 | 原型预览 | [电脑原型](http://127.0.0.1:5173/?preview=1) | [手机原型](http://127.0.0.1:5173/mobile.html?preview=1) | 仅 `DEMO_MODE=true` 可进入。使用乙方样例，操作不写入业务库 |
 
+**[B、C 组接口总览](docs/接口文档/README.md)** · [B 组测评与交卷](docs/接口文档/B组测评/README.md) · [C 组异常与计分](docs/接口文档/C组计分/README.md)
+
 ## 本地启动（Windows PowerShell）
 
 已安装前后端依赖后，在仓库根目录用后端虚拟环境的 Python 运行 `python tools/run_demo.py`，可同时启动网页、独立临时数据库和本机模拟 OA。演示结束按 Ctrl+C，重启会重置数据。详见 [A 组 OA 联调与验收](docs/功能与验收/A组OA联调与验收.md)。
@@ -46,7 +48,7 @@ npm.cmd run dev
 | `backend/app/integrations.py` | 泛微适配边界、模型 API 及模板降级 |
 | `backend/app/models.py`、`schemas.py` | 持久化模型、输入验证与外部数据结构 |
 | `compose.yaml`、`.env.example` | PostgreSQL、API、Nginx 整体部署 |
-| [功能对照](docs/功能与验收/功能对照.md)、[B组测评流程与验看](docs/功能与验收/B组测评流程与验看.md) | 功能与验收 |
+| [功能对照](docs/功能与验收/功能对照.md)、[B组换版前流程与验收](docs/接口文档/B组测评/换版前流程与验收.md) | 功能与验收 |
 | [四人优化分工与接口约定](docs/开发与交付/四人优化分工与接口约定.md)、[接口与部署](docs/开发与交付/接口与部署.md) | 开发与交付 |
 | [项目资料](docs/项目资料/README.md) | 需求评审、会议纪要、排期与分工、产品原型和泛微对接资料 |
 
