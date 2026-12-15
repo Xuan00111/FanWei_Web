@@ -1,39 +1,134 @@
 import { performance } from './performance.js'
 import { request } from './api.ts'
-import { textLabels } from './reportLogic.ts'
+import { textLabels, latestReports, latestPublished, difference, contentChanged, applyReportAction } from './reportLogic.ts'
+import './reports.css'
+
+const call = (path, method, body) => request(path, method, body, { timeoutMs: 15000 })
+const fmt = n => Number.isFinite(n) ? n.toFixed(2) : '—'
+const transitions = {
+  draft: ['提交审核', 'review'], review: ['审核通过', 'approve'],
+  customer: ['确认客户已同意', 'confirm'], confirmed: ['开放报告并通知', 'send']
+}
+
+async function listReports({ main, project, staff, grid, status, link }) {
+  const { esc } = window.App
+  const all = await call('/reports' + (project ? '?project=' + encodeURIComponent(project) : ''))
+  const visible = staff ? all : all.filter(r => r.status === 'published')
+  const latest = staff ? latestReports(visible) : latestPublished(visible)
+  const options = entries => Array.from(entries, ([key, label]) =>
+    `<option value="${esc(key)}">${esc(label)}</option>`).join('')
+  function rows(pid = '', query = '', state = '', history = false) {
+    const filtered = (history ? visible : latest).filter(r =>
+      (!pid || r.project_id === pid) && (!state || r.status === state) &&
+      [r.subject, r.department].some(t => (t || '').includes(query)))
+    if (!filtered.length) return '<p>暂无符合条件的报告</p>'
+    return grid(['测评项目','被评人','部门','版本','报告状态', ...(staff ? ['生成来源','通知'] : []),'操作'],
+      filtered.map(r => [esc(r.project), esc(r.subject), esc(r.department), 'V' + esc(r.version), status(r.status),
+        ...(staff ? [esc(({ai:'AI',template:'模板',template_fallback:'降级模板'})[r.source] || '—'), status(r.notification_status || '—')] : []),
+        link('查看报告', 'my-report', r.id)]))
+  }
+  main.addEventListener('input', () => {
+    const field = name => main.querySelector('[name=' + name + ']')
+    main.querySelector('#reportRows').innerHTML = rows(field('pid').value, field('search').value.trim(),
+      field('state').value, field('history').checked)
+  })
+  return `<div class="card"><div class="tools">
+    <select name="pid" aria-label="测评项目"><option value="">全部项目</option>${options(new Map(visible.map(r=>[r.project_id,r.project])))}</select>
+    <input name="search" placeholder="姓名或部门" aria-label="姓名或部门">
+    <select name="state" aria-label="报告状态"><option value="">全部状态</option>${options(new Map(visible.map(r=>[r.status,status(r.status)])))}</select>
+    <label><input type="checkbox" name="history"> 显示历史版本</label></div>
+    <div id="reportRows" class="report-scroll">${rows()}</div></div>`
+}
+
+function scores(score, grid) {
+  const { CH, esc } = window.App
+  const dims = Object.entries(score.dimensions || {})
+  const weighted = !!score.weights || 'other_overall' in score
+  const summary = weighted ? [['四组加权综合分',score.overall],['他评均分',score.other_overall]] : [['他评综合分',score.overall]]
+  const metrics = summary.map(([title,n]) => `<div>${title}<b>${fmt(n)}</b></div>`).join('')
+  const table = grid(['能力维度','自评','他评',...(weighted ? ['加权分'] : []),'自评 − 他评'], dims.map(([name,d])=>{
+    const delta = difference(d.self,d.other)
+    return [esc(name),fmt(d.self),fmt(d.other),...(weighted ? [fmt(d.weighted)] : []),
+      (delta > 0 ? '+' : '') + fmt(delta)]
+  }))
+  let radar = ''
+  if (dims.length >= 3 && dims.length <= 12) {
+    const labels = dims.map(([name]) => name.length > 6 ? name.slice(0,5)+'…' : name)
+    const series = [{name:'自评',color:'#14796c',data:dims.map(([,d])=>d.self)},
+      {name:'他评',color:'#335fc4',data:dims.map(([,d])=>d.other)}].filter(s=>s.data.some(Number.isFinite))
+    if (series.length) radar = `<div class="report-radar">${CH.radar(labels,series,360)}${CH.legend(series)}</div>`
+  }
+  return {metrics, details: dims.length ? `<div class="report-dims">${radar}<div class="report-scroll">${table}</div></div>` : '暂无维度数据'}
+}
 
 export async function reports(ctx) {
+  if (ctx.page === 'talent') return talent(ctx)
+  if (ctx.page === 'reports') return listReports(ctx)
   const { esc, btn } = window.App
-  const { page, id, staff, action, project, grid, link, status } = ctx
-  if (page === 'talent') return talent(ctx)
-  if (page === 'reports') {
-    const list = await request('/reports' + (project ? '?project=' + encodeURIComponent(project) : ''))
-    return grid(['测评项目', '被评人', '版本', '报告状态', '操作'], list.map(r => [
-      esc(r.project), esc(r.subject), esc(r.version), status(r.status), link('查看报告', 'my-report', r.id)
-    ]))
-  }
-  const path = '/reports/' + encodeURIComponent(id)
-  const r = await request(path)
-  const transitions = { draft: ['提交审核', 'review'], review: ['审核通过', 'approve'],
-    customer: ['确认客户已同意', 'confirm'], confirmed: ['开放报告并通知', 'send'] }
-  const next = transitions[r.status]
+  const { id, staff, main, action, guards, grid, status, link } = ctx
+  let r = await call('/reports/' + encodeURIComponent(id))
+  const {metrics,details} = scores(r.score, grid)
+  const next = staff && transitions[r.status]
+  let busy = false
+  const draft = () => Object.fromEntries(Object.keys(textLabels).map(k=>[k,main.querySelector('#report-'+k).value]))
+  const dirty = () => next && contentChanged(r,draft())
+  const text = key => next ?
+    `<label>${textLabels[key]}<textarea id="report-${key}" rows="4" maxlength="4000">${esc(r.content[key] || '')}</textarea></label>` :
+    `<p class="narrative">${esc(r.content[key] || '—')}</p>`
   let tools = ''
-  if (staff && next) {
-    tools = btn(next[0], 'reportAction', next[1], 'primary')
-    if (r.status !== 'draft') tools += btn('退回草稿', 'reportAction', 'return')
+  if (next) {
+    guards.register(()=>!busy && !dirty())
+    tools = btn('保存修订','reportAction','save') + btn(next[0],'reportAction',next[1],'primary')
+    if (r.status !== 'draft') tools += btn('退回草稿','reportAction','return')
     action('reportAction', async (op, el) => {
-      if (!confirm(`确认对${r.subject}的第 ${r.version} 版报告执行「${el.textContent}」？`)) return
-      if (op === 'send') {
-        const [result] = await request('/projects/' + encodeURIComponent(r.project_id) + '/send', 'POST', { report_ids: [id] })
-        if (result.status !== 'queued') throw new Error(result.status === 'not_open' ? '尚未到开放时间' : '报告状态已变化，请刷新')
-      } else await request(path + '/' + op, 'POST')
-      location.reload()
+      if (busy) return
+      const content = draft()
+      for (const key of ['summary','strengths','development','actions']) {
+        if (!content[key].trim()) throw new Error('请填写' + textLabels[key])
+      }
+      if (op === 'send' && dirty()) throw new Error('请先保存修订并重新审核')
+      if (op === 'save' && !dirty()) return
+      const reset = dirty() && r.status !== 'draft'
+      if (!confirm(reset ? '修订后将退回草稿，需重新审核。确认保存？' :
+        `确认对${r.subject}的第 ${r.version} 版报告执行「${el.textContent}」？`)) return
+      busy = true
+      const fields = main.querySelectorAll('textarea')
+      fields.forEach(field=>field.readOnly=true)
+      try {
+        if (op === 'send') {
+          const [result] = await call('/projects/' + encodeURIComponent(r.project_id) + '/send','POST',{report_ids:[id]})
+          if (result.status !== 'queued') throw new Error(result.status === 'not_open' ? '尚未到开放时间' : '报告状态已变化，请刷新')
+        } else {
+          await applyReportAction(r,content,op,call,saved=>{ r = saved })
+        }
+        busy = false
+        location.reload()
+      } catch (error) {
+        busy = false
+        fields.forEach(field=>field.readOnly=false)
+        if (error.status === 409 || error.status === 0 || error.status >= 500) {
+          main.querySelector('#reportTools').innerHTML = '请先复制未保存的修订，再刷新核对报告状态。' + link('重新读取状态','my-report',id)
+        }
+        throw error
+      }
     })
   }
-  return `<div class="card"><h3>${esc(r.project)} · ${esc(r.subject)}</h3>
-    <p>第 ${esc(r.version)} 版 · ${status(r.status)} · 四组加权分 ${esc(r.score.overall ?? '—')} · 他评均分 ${esc(r.score.other_overall ?? '—')}</p>
-    ${tools}</div>` + Object.entries(textLabels).map(([key, name]) =>
-    `<div class="card"><h3>${name}</h3><p class="narrative">${esc(r.content[key] || '—')}</p></div>`).join('')
+  action('reportVersions', async () => {
+    const list = await call('/reports?project=' + encodeURIComponent(r.project_id))
+    main.querySelector('#reportVersions').innerHTML = list.filter(v=>v.project_id===r.project_id &&
+      v.subject_id===r.subject_id && (staff || v.status==='published')).sort((a,b)=>b.version-a.version)
+      .map(v=>v.id===id ? '当前 V'+esc(v.version) : link('V'+v.version,'my-report',v.id)).join(' · ')
+  })
+  return `<article class="d-report"><div class="card"><h3>${esc(r.project)} · ${esc(r.subject)}</h3>
+    <div class="tools">${esc(r.department)} · V${esc(r.version)} · ${status(r.status)}
+    ${staff ? ' · 通知：'+status(r.notification_status || '—') : ''}
+    <span id="reportVersions">${btn('查看版本','reportVersions')}</span></div></div>
+    <section class="card"><h3>一、总体结果</h3><div class="report-metrics">${metrics}</div>${text('summary')}</section>
+    <section class="card"><h3>二、能力项明细</h3>${details}</section>
+    <section class="card"><h3>三、优势与待发展</h3>${next?'':'<b>优势</b>'}${text('strengths')}${next?'':'<b>待发展项</b>'}${text('development')}</section>
+    <section class="card"><h3>四、开放题反馈</h3>${text('feedback')}</section>
+    <section class="card"><h3>五、发展建议</h3>${text('actions')}</section>
+    <div id="reportTools" class="tools">${tools}</div></article>`
 }
 
 async function talent(ctx) {
