@@ -80,7 +80,7 @@ def pending_reminder(db, recipient, payload):
     attempts = payload.get("attempts", {})
     tasks = db.scalars(select(Task).where(Task.id.in_(payload["task_ids"]), Task.project_id == project.id,
                                            Task.rater_id == recipient, Task.status == "pending").order_by(Task.id))
-    ids = [t.id for t in tasks if t.attempt == attempts.get(t.id, 1)]
+    ids = [t.id for t in tasks if t.attempt == attempts.get(t.id, payload.get("attempt", 1))]
     if not ids:
         return None
     return {**payload, "task_ids": ids, "task_id": ids[0], "url": link_to("survey", ids[0])}

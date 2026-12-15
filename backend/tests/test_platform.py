@@ -149,3 +149,37 @@ class PlatformTests(TestCase):
         self.assertEqual(self.call("GET", path)["status"], "published")
         self.call("GET", "/integrations/status", status=403)
         self.call("GET", "/deliveries", status=403)
+
+    def test_resend_rejects_legacy_autosave_and_suppresses_old_reminder(self):
+        from app.delivery import pending_reminder
+        from app.models import Task
+        self.login("rater-demo")
+        task = next(t for t in self.call("GET", "/tasks") if t["status"] == "pending")
+        key = task["id"]
+        with self.sessions.begin() as db:
+            db.get(Task, key).attempt = 2
+            reminder = {"task_ids": [key], "project_id": task["project_id"], "attempt": 1}
+            self.assertIsNone(pending_reminder(db, "rater-demo", reminder))
+            reminder["attempt"] = 2
+            self.assertEqual(pending_reminder(db, "rater-demo", reminder)["task_id"], key)
+        path = "/tasks/" + key
+        self.call("PUT", path + "/answers", {"answers": {"q1": 3}}, 409)
+        revision = self.call("GET", path)["revision"]
+        self.call("PUT", path + "/answers", {"answers": {"q1": 3}, "revision": revision, "attempt": 2})
+
+    def test_prod_requires_version_on_reports_and_ignores_missing_send_revision(self):
+        self.login("hr-demo")
+        project = "/projects/demo-project"
+        self.call("POST", project + "/close")
+        self.call("POST", project + "/score")
+        r = self.call("POST", project + "/reports/subject-one", status=201)
+        path = "/reports/" + r["id"]
+        with patch("app.results.settings", replace(settings, demo=False)):
+            self.call("POST", path + "/review", status=428)
+            for action in ("review", "approve", "confirm"):
+                r = self.call("POST", f"{path}/{action}?revision={r['revision']}")
+            payload = {"report_ids": [r["id"]]}
+            self.assertEqual(self.call("POST", project + "/send", payload)[0]["status"], "revision_conflict")
+            self.assertEqual(self.call("GET", path)["status"], "confirmed")
+            payload["revisions"] = {r["id"]: r["revision"]}
+            self.assertEqual(self.call("POST", project + "/send", payload)[0]["status"], "queued")

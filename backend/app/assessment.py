@@ -301,8 +301,8 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
         raise HTTPException(400, "请先补齐上级评价人")
     setup = db.get(ProjectSetup, project)
     automatic = setup is not None and setup.automatic_relationships
-    if submit and config.status == "draft":
-        raise HTTPException(409, "请由 HR 先发布测评项目")
+    if submit and (config.status == "draft" or (config.end_at and config.end_at <= timestamp())):
+        raise HTTPException(409, "请先发布项目并确认尚未截止")
     if any(not get_or_404(db, User, id).active for id in ids):
         raise HTTPException(400, "仅可选择在职人员")
     for task in group_tasks(db, project, subject):
@@ -343,7 +343,8 @@ def review_relationships(project: str, subject: str, decision: str, key: RetryKe
     op = Operation(db, actor, key, "review_relationships", project, subject, decision)
     if op.previous is not None:
         return op.previous
-    if row.review != "review" or config.status != "active" or decision not in ("approve", "reject"):
+    if (row.review != "review" or config.status != "active" or (config.end_at and config.end_at <= timestamp())
+            or decision not in ("approve", "reject")):
         raise HTTPException(409, "当前关系不允许此审核操作")
     row.review = "approved" if decision == "approve" else "returned"
     if decision == "approve":
@@ -587,6 +588,8 @@ def record_answers(task: str, payload: WorkspaceAnswerInput, key: RetryKey = Non
     op = Operation(db, actor, key, "record_answers", task, payload.model_dump())
     if op.previous is not None:
         return op.previous
+    if row.attempt > 1 and payload.revision is None:
+        raise HTTPException(409, "重发后需携带本轮答卷版本，请重新打开问卷")
     if payload.attempt is not None and payload.attempt != row.attempt:
         raise HTTPException(409, "任务轮次已变，请重新打开问卷")
     if row.status == "submitted":

@@ -166,7 +166,7 @@ def candidates(db, project, subject, actor, keyword="", relation=None):
         if u.id not in allowed:
             continue
         valid = relation is None or (relation == "self") == (u.id == subject)
-        results.append({"id": u.id, "name": u.name, "department": u.department,
+        results.append({"id": u.id, "name": u.name, "department": u.department, "active": u.active,
                         "user_id": u.id, "display_name": u.name, "department_name": u.department,
                         "selectable": valid, "reason_code": None if valid else "SELF_MISMATCH"})
     return results
