@@ -55,3 +55,25 @@ test('先修订后送审，再修改需退回草稿',async({page})=>{
   await expect(page.getByText('提交审核')).toBeVisible()
   expect(writes).toEqual(['PUT /reports/v2','POST /reports/v2/review','PUT /reports/v2'])
 })
+
+test('按项目设置手动例外，批量开放仅提交选中的已确认版本',async({page})=>{
+  await setup(page,'hr','confirmed')
+  const config={name:'春季',send_mode:'manual',participants:[{id:'a',name:'甲',department:'研发'}]}
+  const bodies:unknown[]=[]
+  await page.route('**/api/projects/p**',async route=>{
+    const req=route.request()
+    if(req.method()!=='GET') bodies.push(req.postDataJSON())
+    await route.fulfill({json:req.url().endsWith('/send')?[{id:'v2',status:'queued'}]:config})
+  })
+  await page.goto('/?page=reports')
+  await page.getByText('发送管理').click()
+  await page.getByText('报告发送设置').click()
+  await page.getByLabel('发送模式').selectOption('auto')
+  await page.locator('[name=exception]').check()
+  await page.getByText('保存发送设置').click()
+  await expect(page.getByText('发送设置已保存')).toBeVisible()
+  await page.getByText(/批量开放/).click()
+  await page.locator('[name=recipient]').check()
+  await page.getByText('开放选中报告').click()
+  await expect.poll(()=>bodies).toEqual([{mode:'auto',manual_people:['a'],open_at:null},{report_ids:['v2']}])
+})

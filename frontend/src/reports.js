@@ -1,3 +1,4 @@
+import { deliveryPanel } from './reportDelivery.js'
 import { performance } from './performance.js'
 import { request } from './api.ts'
 import { textLabels, latestReports, latestPublished, difference, contentChanged, applyReportAction } from './reportLogic.ts'
@@ -10,11 +11,13 @@ const transitions = {
   customer: ['确认客户已同意', 'confirm'], confirmed: ['开放报告并通知', 'send']
 }
 
-async function listReports({ main, project, staff, grid, status, link }) {
+async function listReports(ctx) {
+  const { main, project, staff, grid, status, link } = ctx
   const { esc } = window.App
   const all = await call('/reports' + (project ? '?project=' + encodeURIComponent(project) : ''))
   const visible = staff ? all : all.filter(r => r.status === 'published')
   const latest = staff ? latestReports(visible) : latestPublished(visible)
+  const panel = staff && project ? await deliveryPanel(ctx,latest) : ''
   const options = entries => Array.from(entries, ([key, label]) =>
     `<option value="${esc(key)}">${esc(label)}</option>`).join('')
   function rows(pid = '', query = '', state = '', history = false) {
@@ -25,14 +28,15 @@ async function listReports({ main, project, staff, grid, status, link }) {
     return grid(['测评项目','被评人','部门','版本','报告状态', ...(staff ? ['生成来源','通知'] : []),'操作'],
       filtered.map(r => [esc(r.project), esc(r.subject), esc(r.department), 'V' + esc(r.version), status(r.status),
         ...(staff ? [esc(({ai:'AI',template:'模板',template_fallback:'降级模板'})[r.source] || '—'), status(r.notification_status || '—')] : []),
-        link('查看报告', 'my-report', r.id)]))
+        link('查看报告', 'my-report', r.id) + (staff && !project ? ' · '+link('发送管理','reports','',r.project_id) : '')]))
   }
-  main.addEventListener('input', () => {
+  main.addEventListener('input', event => {
+    if (event.target.closest('#deliveryPanel')) return
     const field = name => main.querySelector('[name=' + name + ']')
     main.querySelector('#reportRows').innerHTML = rows(field('pid').value, field('search').value.trim(),
       field('state').value, field('history').checked)
   })
-  return `<div class="card"><div class="tools">
+  return `${panel}<div class="card"><div class="tools">
     <select name="pid" aria-label="测评项目"><option value="">全部项目</option>${options(new Map(visible.map(r=>[r.project_id,r.project])))}</select>
     <input name="search" placeholder="姓名或部门" aria-label="姓名或部门">
     <select name="state" aria-label="报告状态"><option value="">全部状态</option>${options(new Map(visible.map(r=>[r.status,status(r.status)])))}</select>
