@@ -59,3 +59,13 @@ export async function applyReportAction(
   if (action !== 'save') current = await request(endpoint('/' + action), 'POST')
   return { report: current, requiresReview: false }
 }
+
+export function reportReleasePayload(reports: ReadonlyArray<Pick<Report, 'id' | 'revision'>>) {
+  if (!reports.length || reports.some(r => !Number.isSafeInteger(r.revision) || r.revision < 1)) {
+    throw new Error('报告修订号缺失，请刷新后重新确认要开放的版本')
+  }
+  return {
+    report_ids: reports.map(r => r.id),
+    revisions: Object.fromEntries(reports.map(r => [r.id, r.revision])),
+  }
+}

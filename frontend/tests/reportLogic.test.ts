@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyReportAction, average, contentChanged, difference, latestPublished, latestReports, spread } from '../src/reportLogic.ts'
+import { applyReportAction, average, contentChanged, difference, latestPublished, latestReports, reportReleasePayload, spread } from '../src/reportLogic.ts'
 import type { Report, ReportContent } from '../src/api.ts'
 
 const content: ReportContent = { summary: '原解读', strengths: '优势', development: '发展项', actions: '建议', feedback: '' }
@@ -77,4 +77,12 @@ test('保存失败不能提交审核；保存后审核失败仍保留服务端�
   }, value => { saved = value }), /审核失败/)
   assert.ok(saved)
   assert.equal(contentChanged(saved!, draft), false)
+})
+
+test('开放报告逐份绑定页面上看到的修订号；不猜测缺失版本', () => {
+  assert.deepEqual(reportReleasePayload([{ id: 'a', revision: 7 }, { id: 'b', revision: 2 }]), {
+    report_ids: ['a', 'b'], revisions: { a: 7, b: 2 },
+  })
+  assert.throws(() => reportReleasePayload([{ id: 'a', revision: 0 }]), /修订号/)
+  assert.throws(() => reportReleasePayload([]), /修订号/)
 })
