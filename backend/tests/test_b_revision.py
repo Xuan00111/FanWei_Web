@@ -95,6 +95,11 @@ class AssessmentRevision(unittest.TestCase):
         self.login("hr-demo")
         self.assertEqual(self.call("POST", self.base + "/remind"), {"queued": 6, "skipped": 0})
         self.assertEqual(self.call("POST", self.base + "/remind")["skipped"], 6)
+        self.login("peer-demo")
+        reminded = [t for t in self.call("GET","/tasks") if t["project_id"] == self.pid]
+        self.assertEqual(len(reminded), 2)
+        self.assertTrue(all(t["reminder"]["created_at"] for t in reminded))
+        self.login("hr-demo")
         with SessionLocal.begin() as db:
             jobs = list(db.scalars(select(Delivery).where(Delivery.id.startswith("answer-remind:" + self.pid))))
             self.assertTrue(all(j.payload["task_ids"] == [j.payload["task_id"]] for j in jobs))
@@ -108,6 +113,7 @@ class AssessmentRevision(unittest.TestCase):
         self.login("peer-demo")
         detail = self.call("GET", path)
         self.assertEqual((detail["attempt"], detail["answers"]), (2, {"B-00": 2}))
+        self.assertTrue(all(not t.get("reminder") for t in self.call("GET","/tasks") if t["project_id"] == self.pid))
         self.login("hr-demo")
         self.call("POST", self.base + "/close")
         self.call("PATCH", self.base + "/deadline", {"end_at": date(7)}, 409)
