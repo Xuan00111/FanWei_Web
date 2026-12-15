@@ -23,3 +23,19 @@ test('拒绝无法确定唯一工作表的输入', () => {
   assert.throws(() => parseTemplate([sheet,sheet]))
   assert.throws(() => parseTemplate([]))
 })
+
+import { checkPilot, pilotList, frequencyLabels, dimensionSummary } from '../src/bankTemplate.js'
+
+test('一期逐题对照，85 题中混入一题备选即显示缺项与多项', () => {
+  const options = Object.fromEntries(frequencyLabels.map((v:string,i:number) => [i+1,v]))
+  const sample = pilotList.map((q:object) => ({ ...q, options, required:true, kind:'scale' }))
+  assert.equal(sample.length,85)
+  assert.deepEqual(checkPilot(sample),[])
+  assert.match(dimensionSummary(sample),/推动执行 11 题/)
+  sample[0] = {...sample[0],id:'C-11-01',dimension:'合规守则'}
+  assert.deepEqual(checkPilot(sample),['清单外题号 C-11-01','缺少题号 C-01-01'])
+  sample[1] = {...sample[1],dimension:'测试',options:{1:'符合'}}
+  const warnings = checkPilot(sample).join(' ')
+  assert.match(warnings,/应归入系统化思考/)
+  assert.match(warnings,/五级频率/)
+})

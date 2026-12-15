@@ -79,5 +79,43 @@ test('移动端首个漏答、空文本、自动暂存与二次交卷', async ({
   await page.getByText('提交答卷').click()
   await page.getByText('确认交卷').click()
   await expect.poll(() => calls.length).toBe(2)
-  expect(calls[1].body).toEqual({answers:{a:2,b:'模拟'},revision:5,submit:true})
+  expect(calls[1].body).toEqual({answers:{a:2,b:'模拟'},revision:5,attempt:2,submit:true})
+})
+
+test('已交深链只显示回执，不渲染任何历史答题内容', async ({page}) => {
+  await mock(page,'employee',{'/tasks/t':{status:'submitted',writable:false,receipt_id:'complete:t:1',
+    items:[{id:'a',prompt:'历史题干'}],answers:{a:'历史答案'}}})
+  await page.goto('/?page=survey&id=t')
+  await expect(page.locator('main')).toContainText('complete:t:1')
+  await expect(page.locator('main')).not.toContainText('历史')
+  await expect(page.locator('main fieldset')).toHaveCount(0)
+})
+
+test('HR 看板区分当前待办和已交，退回仍能催答', async ({page}) => {
+  await mock(page,'hr',{
+    '/projects/p':{status:'active',name:'演练'},
+    '/projects/p/relationship-status':[], '/projects/p/reminder-schedule':{days_before:[]},
+    '/projects/p/progress':[{id:'s',name:'示例',review:'approved',groups:{},assigned:10,submitted:7,
+      ever_submitted:8,valid:6,under_review:1,refill:1,excluded:0,outstanding:3}]
+  })
+  await page.goto('/?page=projects&project=p')
+  await expect(page.locator('.b-metric').first()).toContainText('80.00%')
+  await expect(page.locator('.b-metric').last()).toContainText('60.00%')
+  await expect(page.locator('main')).toContainText('待补交 3')
+  await expect(page.getByText('催答卷',{exact:true})).toBeVisible()
+})
+
+test('只在本人退回任务显示原因与管理员意见，说明页不启动计时', async ({page}) => {
+  const calls = await mock(page,'employee',{'/tasks/t':{
+    project:'模拟',subject:'对象',relation:'peer',status:'pending',writable:true,attempt:2,
+    return_flags:['重复分值'],return_comment:'请检查说明 <b>第二项</b>',
+    items:[{id:'q2',prompt:'第二项',kind:'scale',options:{1:'几乎从不',5:'几乎总是'}}]
+  }})
+  await page.goto('/mobile.html?page=survey&id=t')
+  await expect(page.locator('main')).toContainText('仅显示指定重填')
+  await expect(page.locator('main')).toContainText('重复分值')
+  await expect(page.locator('main')).toContainText('5 · 几乎总是')
+  await expect(page.locator('main b')).toHaveCount(0)
+  await expect(page.getByText('开始作答')).toBeVisible()
+  expect(calls).toHaveLength(0)
 })
