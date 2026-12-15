@@ -3,6 +3,9 @@ from collections.abc import Generator
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from anyio import CapacityLimiter
+from anyio.lowlevel import RunVar
+from fastapi import Depends
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -32,6 +35,20 @@ SessionLocal = sessionmaker(engine, expire_on_commit=False)
 class Base(DeclarativeBase):
     pass
 
-def database() -> Generator[Session, None, None]:
+# Queue before entering the sync thread pool. Leave three of the default
+# 15 connections available to delivery and roster workers.
+_request_slots = RunVar("database_request_slots")
+
+
+async def request_slot():
+    slots = _request_slots.get(None)
+    if slots is None:
+        slots = CapacityLimiter(12)
+        _request_slots.set(slots)
+    async with slots:
+        yield
+
+
+def database(_slot=Depends(request_slot)) -> Generator[Session, None, None]:
     with SessionLocal() as db:
         yield db

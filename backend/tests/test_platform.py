@@ -1,5 +1,8 @@
 """A/B/D integration checks. No network, no persistent database."""
 from dataclasses import replace
+from datetime import datetime, timezone
+
+import httpx
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -12,6 +15,8 @@ from test_workflow import app
 from app.config import settings
 from app.db import Base
 from app.models import Delivery
+from app.roster_sync import daily_sync
+from app.schemas import RosterItem
 from app.seed import seed
 
 
@@ -183,3 +188,56 @@ class PlatformTests(TestCase):
             self.assertEqual(self.call("GET", path)["status"], "confirmed")
             payload["revisions"] = {r["id"]: r["revision"]}
             self.assertEqual(self.call("POST", project + "/send", payload)[0]["status"], "queued")
+
+    def test_daily_sync_shanghai_day_and_failed_fetch(self):
+        self.login("admin-demo")
+        local = replace(settings, oa_daily_sync=True, oa_roster_url="https://example.invalid")
+        before = datetime(2026, 12, 14, 15, 59, tzinfo=timezone.utc)
+        midnight = before.replace(hour=16, minute=0)
+        with patch("app.roster_sync.SessionLocal", self.sessions), patch("app.roster_sync.settings", local), \
+                patch("app.roster_sync.fetch_roster") as fetch:
+            fetch.return_value = [RosterItem(id="test1", name="甲", department="研发")]
+            daily_sync(before)
+            daily_sync(before)
+            fetch.side_effect = httpx.ReadTimeout("do-not-return")
+            daily_sync(midnight)
+            daily_sync(midnight)
+            self.assertEqual(fetch.call_count, 2)
+        rows = self.call("GET", "/organization/batches")
+        self.assertEqual([r["status"] for r in rows], ["failed", "success"])
+        self.assertNotIn("do-not-return", str(rows))
+        self.assertEqual(rows[0]["id"], "daily-2026-12-15")
+        self.assertTrue(self.call("GET", "/people?keyword=test1")[0]["active"])
+        self.assertEqual(len(self.call("GET", "/audit?actor=system:roster&action=失败")), 1)
+
+    def test_import_change_list_and_staff_access(self):
+        self.login("admin-demo")
+        path = "/organization/import"
+        a = dict(id="x", name="甲", department="研发", employee_no="01234")
+        b = dict(id="y", name="乙", department="研发")
+        self.call("POST", path, [a,b])
+        self.call("POST", path, [dict(a, position="顾问"), dict(b, active=False)])
+        item = self.call("GET", "/organization/batches?limit=1")[0]
+        self.assertEqual(item["counts"]["disabled"], 1)
+        url = "/organization/batches/" + item["id"]
+        self.login("hr-demo")
+        detail = self.call("GET", url + "?limit=1")
+        self.assertEqual(detail["items"], [{"user_id": "x", "fields": ["position"], "kind": "changed"}])
+        self.assertEqual(detail["next_cursor"], 1)
+        self.assertNotIn("01234", str(detail))
+        self.call("POST", path, [a], 403)
+        self.login("rater-demo")
+        self.call("GET", url, status=403)
+        self.call("GET", "/audit", status=403)
+
+    def test_inactive_not_reactivated_by_omitted_field_and_failed_batch_rolls_back(self):
+        self.login("admin-demo")
+        row = dict(id="x", name="甲", department="研发")
+        self.call("POST", "/organization/import", [dict(row, active=False)])
+        self.call("POST", "/organization/import", [row])
+        self.call("POST", "/organization/import", [dict(row, active=True, department_id="Q",
+                                                           parent_department_id="Q")], 400)
+        self.assertFalse(self.call("GET", "/people?keyword=甲")[0]["active"])
+        self.assertEqual(self.call("GET", "/organization/batches")[0]["status"], "failed")
+        self.call("POST", "/organization/import", [dict(row, id="admin-demo", active=False)], 400)
+        self.assertEqual(self.call("GET", "/auth/me")["role"], "admin")

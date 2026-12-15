@@ -64,3 +64,27 @@ test('报告从后端读取并转义文本', async ({ page }) => {
   await expect(page.locator('main strong')).toHaveCount(0)
   await expect(page.locator('[data-act=reportAction]')).toHaveCount(0)
 })
+
+test('组织批次展示变更字段，审计支持按操作和批次查找', async ({page}) => {
+  const batch = {id:'b1', status:'success', source:'daily', imported:2, started_at:'2026-12-14T16:00:00Z',
+    counts:{changed:1,unchanged:1}}
+  await mock(page, {'/auth/capabilities':{}, '/auth/me':{id:'h',name:'经办人',role:'hr'},
+    '/people':[], '/integrations/status':{roster_configured:true,roster_daily:true},
+    '/organization/batches':[batch], '/organization/batches/b1':{...batch,total:1,next_cursor:null,
+      items:[{user_id:'worker-1',kind:'changed',fields:['manager_id']}]},
+    '/audit':[{id:1,actor:'system:roster',action:'同步组织',reference:'b1',detail:'<b>模拟批次</b>'}]})
+  await page.goto('/?page=people')
+  await expect(page.getByText(/自动同步 · 已启用/)).toBeVisible()
+  await expect(page.getByText('导入花名册')).toHaveCount(0)
+  await page.getByText('查看差异').click()
+  await expect(page.locator('tr').filter({hasText:'worker-1'})).toContainText('直属上级')
+  await page.goto('/?page=audit')
+  await page.getByLabel('操作关键词').fill('同步')
+  await page.getByLabel('对象或批次 ID').fill('b1')
+  const next = page.waitForRequest(r=>r.url().includes('/api/audit?'))
+  await page.getByRole('button',{name:'查询'}).click()
+  const params = new URL((await next).url()).searchParams
+  expect(params.get('reference')).toBe('b1')
+  expect(params.get('action')).toBe('同步')
+  await expect(page.getByText('<b>模拟批次</b>')).toBeVisible()
+})
