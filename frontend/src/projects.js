@@ -1,40 +1,215 @@
-import { request } from './api.ts'
+import { request, relationName, defaultWeights } from './api.ts'
+import { bankEditor } from './bankEditor.js'
+import './assessment.css'
 
-export async function projects({ grid, status, link, action, main }) {
+const enc = encodeURIComponent
+const dateText = date => date ? new Date(date).toLocaleString('zh-CN', { hour12: false }) : '未设置'
+const localTime = value => {
+  if (!value) return ''
+  const date = new Date(value)
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0,16)
+}
+const toISO = value => value ? new Date(value).toISOString() : null
+const templates = (current = {}) => ['task','reminder'].map((k,i) =>
+  `<label>${['发卷通知','催办通知'][i]}<textarea name="${k}" maxlength="500">${window.App.esc(current[k])}</textarea></label>`).join('')
+const notices = (form, current = {}) => ({ ...current, task: form.get('task'), reminder: form.get('reminder') })
+
+export async function projects(ctx) {
+  const { grid, status, link, action, main } = ctx
   const { esc, btn } = window.App
   const [list, banks, roster] = await Promise.all([request('/projects'), request('/banks'), request('/assignable')])
-  action('createProject', async () => {
-    const form = main.querySelector('form')
-    if (!form.reportValidity()) return
-    const data = new FormData(form)
-    const participants = data.getAll('participants')
-    if (!participants.length) throw new Error('请至少选择一位被评人')
-    await request('/projects', 'POST', {
-      name: data.get('name').trim(), bank_id: data.get('bank'), participants,
-      end_at: data.get('end') ? new Date(data.get('end')).toISOString() : null,
-      rules: { relation_min: { up: 1, peer: Number(data.get('peer')), down: Number(data.get('down')) } }
+  const find = selector => main.querySelector(selector)
+  const project = id => list.find(p => p.id === id)
+  const version = id => banks.find(b => b.id === id)
+  const departments = [...new Set(roster.map(u => u.department))]
+  let editing
+  function form(p = {}, copy = false) {
+    const rules = p.rules || {}
+    const number = (name, title, value, min, max, step = 1) => `<label>${title}
+      <input type="number" required name="${name}" value="${esc(value)}" min="${min}" max="${max}" step="${step}"></label>`
+    const chosen = new Set(copy ? [] : p.participants?.map(u => u.id))
+    return `<form id="bProject" data-source="${esc(p.id)}"><h3>1　项目与题本</h3><div class="b-fields">
+      <label>项目名称<input required maxlength="150" name="name" value="${esc(p.name || '')}${copy ? ' 副本' : ''}"></label>
+      <label>题本版本<select name="bank" required><option value="">请选择题本</option>${banks.map(b =>
+        `<option value="${esc(b.id)}" ${p.bank_id === b.id ? 'selected' : ''}>${esc(b.name)} · V${b.version} · ${b.items.length} 题${b.unified ? '' : '（旧规则）'}</option>`).join('')}</select></label>
+      <label>开始时间<input name="start" type="datetime-local" value="${copy ? '' : localTime(p.start_at)}"></label>
+      <label>截止时间<input required name="end" type="datetime-local" value="${copy ? '' : localTime(p.end_at)}"></label></div>
+      <label>测评目的<textarea maxlength="1500" name="purpose">${esc(p.purpose)}</textarea></label>
+      <h3>2　被评人</h3><div class="tools"><input type="search" placeholder="姓名、部门或编号" id="bSearch">
+      <select id="bDept"><option value="">全部部门</option>${departments.map(d => `<option>${esc(d)}</option>`).join('')}</select>
+      ${btn('选中筛选结果','selectPeople','yes','', ' type="button"')}${btn('移除筛选结果','selectPeople','no','', ' type="button"')}
+      <b id="bCount">已选 ${chosen.size} 人</b></div>
+      <div class="b-roster">${roster.map(u => `<label><input type="checkbox" name="person" value="${esc(u.id)}" ${chosen.has(u.id) ? 'checked' : ''}>
+        ${esc(u.name)} · ${esc(u.department)} · ${esc(u.id)}</label>`).join('')}</div>
+      <h3>3　人数与评分规则</h3><p>自评和直属上级各 1 人。主管手选其余人员，人数不足时须提交豁免。</p>
+      <div class="b-fields">${number('peer','平级最少人数',rules.relation_min?.peer ?? 3,0,20)}
+      ${number('down','下属最少人数',rules.relation_min?.down ?? 3,0,20)}
+      ${number('minOther','他评最少人数',rules.min_other_raters ?? 1,1,20)}
+      ${number('max','总人数上限（含自评）',rules.max_raters ?? 12,2,25)}
+      ${Object.entries(relationName).map(([k,v]) => number(k+'Weight', v+'权重 %', rules.weights?.[k] ?? defaultWeights[k],0,100,0.01)).join('')}</div>
+      <label><input type="checkbox" name="auto" ${p.automatic_relationships === false ? '' : 'checked'}> 达标直接发卷，仅缺额送审（取消则全部送审）</label>
+      <h3>4　异常判定与通知</h3><div class="b-fields">
+      ${rules.seconds_per_question == null && p.id ? number('seconds','全卷最少秒数',rules.min_seconds ?? 20,0,600) : number('per','每题最少秒数',rules.seconds_per_question ?? 3,0,60)}
+      ${number('ratio','同分占比达到 %（至少 5 题）',Number(((rules.uniform_ratio ?? 0.95)*100).toFixed(2)),0.01,100,0.01)}</div>
+      <label><input type="checkbox" name="feedback" ${rules.flag_empty_feedback ? 'checked' : ''}> 标记开放题仅填符号、无、没有、暂无或不知道</label>
+      <div class="b-fields">${templates(p.notice_templates)}</div></form>${btn('保存项目草稿','createProject',null,'primary')}`
+  }
+  function filter() {
+    const keyword = find('#bSearch').value.trim().toLowerCase()
+    const dept = find('#bDept').value
+    let count = 0
+    main.querySelectorAll('.b-roster label').forEach((el,i) => {
+      el.hidden = !el.textContent.toLowerCase().includes(keyword) || !!dept && roster[i].department !== dept
+      if (el.querySelector('input').checked) count++
     })
+    find('#bCount').textContent = '已选 ' + count + ' 人'
+  }
+  main.addEventListener('submit', event => event.preventDefault())
+  main.addEventListener('input', e => {
+    if (e.target.matches('#bSearch,#bDept,[name=person]')) filter()
+  })
+  action('selectPeople', choice => {
+    main.querySelectorAll('.b-roster label:not([hidden]) input').forEach(el => { el.checked = choice === 'yes' })
+    filter()
+  })
+  for (const name of ['editProject','copyProject','newProject']) action(name, id => {
+    const p = project(id)
+    editing = name === 'editProject' ? p : null
+    const el = find('#bDraft')
+    el.innerHTML = form(p, name === 'copyProject')
+    el.hidden = false
+    el.scrollIntoView({ block: 'start' })
+  })
+  action('createProject', async () => {
+    const el = find('#bProject')
+    if (!el.reportValidity()) return
+    const data = new FormData(el)
+    const n = name => Number(data.get(name))
+    const participants = data.getAll('person')
+    if (!participants.length) throw new Error('请至少选择一位被评人')
+    const weights = Object.fromEntries(Object.keys(relationName).map(k => [k, n(k+'Weight')]))
+    if (Math.abs(Object.values(weights).reduce((a,b) => a+b,0) - 100) > 1e-8) throw new Error('四组权重合计须为 100%')
+    const source = editing || project(el.dataset.source)
+    const body = {
+      name: data.get('name').trim(), bank_id: data.get('bank'), participants, purpose: data.get('purpose'),
+      start_at: toISO(data.get('start')), end_at: toISO(data.get('end')), automatic_relationships: data.has('auto'),
+      templates: notices(data, source?.notice_templates),
+      rules: { ...source?.rules, weights, min_other_raters: n('minOther'), max_raters: n('max'),
+        relation_min: { up: 1, peer: n('peer'), down: n('down') }, uniform_ratio: n('ratio')/100,
+        ...(data.has('per') ? { seconds_per_question: n('per') } : { min_seconds: n('seconds') }),
+        flag_empty_feedback: data.has('feedback') }
+    }
+    await request(editing ? '/projects/' + enc(editing.id) : '/projects', editing ? 'PATCH' : 'POST', body)
     location.reload()
   })
   action('publish', async id => {
-    const item = list.find(p => p.id === id)
-    if (!confirm(`确认发布「${item.name}」并向主管发送指定评价人待办？`)) return
-    await request('/projects/' + encodeURIComponent(id) + '/publish', 'POST')
+    const p = project(id)
+    const bank = version(p.bank_id)
+    const plan = await request('/projects/' + enc(id) + '/precheck', 'POST')
+    const preview = '预计排队 ' + plan.expected + ' 条指定待办' + (plan.needs_hr.length ? '，缺少有效主管：' + plan.needs_hr.join('、') : '')
+    if (!confirm(`发布「${p.name}」？\n${bank.name} V${bank.version} · ${bank.items.length} 题 · ${p.participants.length} 人\n${dateText(p.start_at)} 至 ${dateText(p.end_at)}\n${p.automatic_relationships ? '达标直发，缺额送审' : '全部送审'}。发布后题本锁定并通知主管。\n${preview}`)) return
+    const result = await request('/projects/' + enc(id) + '/publish', 'POST')
+    window.alert(`已排队 ${result.queued} 条指定待办` + (result.needs_hr.length ? '\n以下人员缺少有效主管，请核对组织关系：' + result.needs_hr.join('、') : ''))
     location.reload()
   })
-  return `<details class="card"><summary>新建项目</summary><form class="project-form">
-    <label>项目名称 <input required maxlength="150" name="name"></label>
-    <label>题本版本 <select name="bank" required>${banks.map(b =>
-      `<option value="${esc(b.id)}">${esc(b.name)} · V${esc(b.version)}</option>`).join('')}</select></label>
-    <label>截止时间 <input name="end" type="datetime-local"></label>
-    <label>平级最少人数 <input name="peer" type="number" min="0" max="20" value="3" required></label>
-    <label>下属最少人数 <input name="down" type="number" min="0" max="20" value="3" required></label>
-    <fieldset><legend>被评人</legend>${roster.map(u =>
-      `<label><input type="checkbox" value="${esc(u.id)}" name="participants"> ${esc(u.name)} · ${esc(u.department)}</label>`
-    ).join('')}</fieldset>${btn('保存项目草稿', 'createProject', null, 'primary')}</form></details>` +
-    grid(['项目', '被评人数', '状态', '截止时间', '操作'], list.map(p => [
-      esc(p.name), p.participants.length, status(p.status), esc(p.end_at || '—'),
-      (p.status === 'draft' ? btn('发布项目', 'publish', p.id) : '') +
-      [link('测评进度', 'projects', '', p.id), link('计分', 'scores', '', p.id), link('报告', 'reports', '', p.id)].join(' · ')
+  return bankEditor(ctx,banks) + `<div class="tools">${btn('新建项目','newProject',null,'primary')}</div>
+    <section id="bDraft" class="card b-panel" hidden></section>` +
+    grid(['项目 / 题本','被评人数','状态','截止时间','操作'], list.map(p => [
+      esc(p.name) + '<br>' + esc(version(p.bank_id)?.name) + ' · V' + version(p.bank_id)?.version, p.participants.length,
+      status(p.status), dateText(p.end_at),
+      (p.status === 'draft' ? btn('续编','editProject',p.id) + btn('发布项目','publish',p.id) : '') +
+      btn('复制配置','copyProject',p.id) +
+      [link('测评进度','projects','',p.id), link(p.pending_anomalies ? '待审异常 ' + p.pending_anomalies : '计分','scores','',p.id), link('报告','reports','',p.id)].join(' · ')
     ]))
+}
+
+export async function progress({ project, main, grid, link, action, status }) {
+  const { esc, btn, toast } = window.App
+  const base = '/projects/' + enc(project)
+  const [p, people, schedule, relations] = await Promise.all(['','/progress','/reminder-schedule','/relationship-status'].map(path => request(base + path)))
+  const active = p.status === 'active'
+  const find = s => main.querySelector(s)
+  const assigned = people.reduce((n,u) => n + u.assigned, 0)
+  const submitted = people.reduce((n,u) => n + u.submitted, 0)
+  const groups = new Map(relations.map(r => [r.subject_id,r]))
+  function rows(keyword = '', filter = '') {
+    return grid(['被评人 / 部门','指定人','关系','已交 / 发放','操作'],people.filter(u =>
+      (u.name + ' ' + u.department).includes(keyword) && (!filter || (filter === 'missing' ?
+        u.submitted < u.assigned : u.review === filter))).map(u => [
+      esc(u.name) + ' · ' + esc(u.department), esc(groups.get(u.id)?.manager || '待核对'),
+      status(u.review), `${u.submitted} / ${u.assigned}`,
+      link('评价关系','rel-hr',u.id,project) +
+      (u.assigned ? btn('回收明细','showProgress',u.id) : '') +
+      (active && ['draft','returned'].includes(u.review) ? btn('催指定','remindManager',u.id) : '') +
+      (active && u.submitted < u.assigned ? btn('催答卷','remindSubject',u.id) : '')
+    ]))
+  }
+  main.addEventListener('input', e => {
+    if (e.target.matches('#bFilter,#bState')) find('#bRows').innerHTML = rows(find('#bFilter').value.trim(),find('#bState').value)
+  })
+  action('showProgress', async id => {
+    const tasks = await request(base + '/progress/' + enc(id))
+    const el = find('#bDetails')
+    el.innerHTML = `<h3>${esc(people.find(u => u.id === id).name)} · 回收明细</h3>` +
+      grid(['评价人','关系','进度','操作'], tasks.map(t => [
+        esc(t.name), esc(relationName[t.relation]), t.status === 'submitted' ? '已交' : t.started ? '填写中' : '未开始',
+        active && t.status === 'pending' ? btn('单项催办','remindTask',t.id) : '—'
+      ]))
+    el.scrollIntoView({ block: 'center' })
+  })
+  async function remind(path) {
+    if (!confirm('仅催办未完成事项，同一条任务 24 小时内不重复通知。确认继续？')) return
+    const result = await request(base + path,'POST')
+    toast(`已排队 ${result.queued} 项，跳过 ${result.skipped || 0} 项`)
+  }
+  action('remindAll', () => remind('/remind'))
+  action('remindSubject', id => remind('/remind?subject=' + enc(id)))
+  action('remindTask', id => remind('/remind?task_id=' + enc(id)))
+  action('remindManager', id => remind('/relations/' + enc(id) + '/reminders/queue'))
+  action('extend', async () => {
+    const end_at = toISO(find('#bEnd').value)
+    if (!end_at || !confirm('确认延期至 ' + dateText(end_at) + '？自然到期的未交任务将重新发放。')) return
+    const reason = window.prompt('请填写延期原因')
+    if (!reason?.trim()) return
+    const result = await request(base + '/deadline','PATCH',{ end_at, reason })
+    window.alert('已延期，重新排队 ' + result.queued + ' 项')
+    location.reload()
+  })
+  action('saveTemplates', async () => {
+    await request(base + '/templates','PUT',notices(new FormData(find('#bTemplate')),p.notice_templates))
+    toast('已更新后续通知模板')
+  })
+  action('saveSchedule', async () => {
+    const days_before = find('#bDays').value.split(/[,，\s]+/).filter(Boolean).map(Number)
+    if (days_before.some(n => !Number.isInteger(n) || n < 1 || n > 30)) throw new Error('请输入 1–30 之间的整数')
+    const result = await request(base + '/reminder-schedule','PUT',{ days_before })
+    find('#bDays').value = result.days_before.join(',')
+    toast('已更新自动提醒')
+  })
+  action('exportBasic', async () => {
+    const scores = await request(base + '/scores')
+    if (!scores.length) throw new Error('还没有计分结果，请先在异常与计分中完成计分')
+    const dims = [...new Set(scores.flatMap(s => Object.keys(s.dimensions)))]
+    const lines = [['被评人','被评人编号','题本ID','四组加权分','他评均分','有效份数', ...dims],
+      ...scores.map(s => [s.subject,s.subject_id,p.bank_id,s.overall,s.other_overall,s.valid_count,...dims.map(d => s.dimensions[d]?.weighted)])]
+    const cell = value => '"' + String(value ?? '').replace(/^\s*[=+@-]/, "'$&").replaceAll('"','""') + '"'
+    const a = document.createElement('a')
+    a.download = p.name + '-基础分值.csv'
+    a.href = URL.createObjectURL(new Blob(['\ufeff',lines.map(line => line.map(cell).join(',')).join('\r\n')],{ type:'text/csv;charset=utf-8' }))
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href),1000)
+  })
+  return `<section class="card b-panel"><div class="tools">${link('返回项目','projects')}<b>${esc(p.name)}</b>${status(p.status)}
+    ${link('异常与计分（待审 ' + (p.pending_anomalies || 0) + '）','scores','',project)}${btn('导出基础分值','exportBasic')}</div>
+    <div class="tools"><span class="b-metric">${submitted} / ${assigned} 已交</span>
+    <progress value="${submitted}" max="${assigned || 1}"></progress>共 ${people.length} 位被评人 · 截止 ${dateText(p.end_at)}
+    ${active ? btn('催办全部未交','remindAll',null,'primary') : ''}</div>
+    ${p.status !== 'closed' ? `<details><summary>通知模板、自动提醒与延期</summary>
+      <form class="b-fields" id="bTemplate">${templates(p.notice_templates)}</form>${btn('保存通知模板','saveTemplates')}
+      <div class="tools"><label>截止前天数（逗号分隔，留空停用）<input id="bDays" placeholder="7,2" value="${esc(schedule.days_before.join(','))}"></label>
+      ${btn('保存自动提醒','saveSchedule')}</div>${active && p.end_at ? `<div class="tools"><label>新截止时间<input id="bEnd" type="datetime-local" value="${localTime(p.end_at)}"></label>${btn('延期','extend')}</div>` : ''}</details>` : ''}
+    <div class="tools"><input type="search" id="bFilter" placeholder="搜索被评人或部门"><select id="bState">
+    <option value="">全部状态</option><option value="draft">待指定</option><option value="review">待审核</option>
+    <option value="returned">已退回</option><option value="missing">有未交答卷</option></select></div>
+    <div id="bDetails"></div><div id="bRows">${rows()}</div></section>`
 }

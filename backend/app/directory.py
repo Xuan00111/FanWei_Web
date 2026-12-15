@@ -90,7 +90,7 @@ def identity(db, user):
         permissions += ["organization.import", "people.role"]
     return {"user_id": user.id, "roles": [user.role], "permissions": permissions,
             "department_id": directory_id(user, entry), "position": entry.position if entry else None,
-            "scope": {"assignment": "all" if is_staff(user) else "direct" if user.role == "manager" else "none",
+            "scope": {"assignment": "direct" if is_staff(user) or user.role == "manager" else "none",
                       "cross_department": "synthetic_only" if settings.demo and entry and entry.synthetic else "disabled"},
             "org_snapshot_id": sync.revision if sync else None, "synced_at": sync.synced_at if sync else None}
 

@@ -1,0 +1,138 @@
+import { parseTemplate } from './bankTemplate.js'
+import { competencies } from './competencies.js'
+import { request } from './api.ts'
+
+const anchors = { 1: '几乎从不', 2: '很少', 3: '有时', 4: '经常', 5: '几乎总是' }
+
+export function bankEditor({ main, action, guards }, banks) {
+  const { esc, btn } = window.App
+  const find = selector => main.querySelector(selector)
+  let items = []
+  let dirty = false
+  guards.register(() => !dirty)
+  function applyModel(model) {
+    sync()
+    const bindings = items.map(q => model.items.find(item => item.active && item.category === q.category && item.name === q.dimension))
+    const missing = items.filter((q,i) => q.include && q.kind === 'scale' && !bindings[i])
+    if (!items.length || missing.length) throw new Error('请先载入题本并核对维度，未匹配题号 ' + missing.slice(0,5).map(q => q.id).join('、'))
+    items.forEach((q,i) => {
+      q.model_id = bindings[i] ? model.id : ''
+      q.competency_code = bindings[i]?.code || ''
+    })
+    redraw(-1)
+    window.App.toast('已绑定 ' + model.name + ' V' + model.version + '，请保存题本新版本')
+  }
+  function render() {
+    const form = find('#bankItems')
+    form.innerHTML = items.map((q, index) => {
+      const field = (key, label, max) => `<label>${label}<input name="${key}" maxlength="${max}"
+        value="${esc(q[key] || '')}" ${['id','dimension','prompt'].includes(key) ? 'required' : ''}></label>`
+      return `<details class="b-question" data-index="${index}"><summary>${index + 1}. ${esc(q.id)} · ${esc(q.competency_code || '')} ${esc(q.dimension)} · ${esc(q.prompt || '待填写')}</summary>
+        <div class="b-fields">${field('id','题号',64)}${field('category','一级维度',100)}${field('dimension','二级维度',100)}
+        ${field('subdimension','子维度',100)}${field('definition','子维度定义',1500)}${field('benchmark','达标参照',1500)}</div>
+        <label>题目陈述<textarea name="prompt" maxlength="600" required>${esc(q.prompt)}</textarea></label>
+        <div class="b-fields">${q.kind === 'text' ? `<label>字数上限<input type="number" name="max_chars" min="1" max="2000" required value="${q.max_chars || 2000}"></label>` :
+          Object.keys(anchors).map(n => `<label>${n} 分<input required name="${n}" maxlength="100" value="${esc(q.options[n] || '')}"></label>`).join('')}</div>
+        <div class="tools">${btn('上移','bankUp',index)}${btn('下移','bankDown',index)}${btn('移除','bankRemove',index)}</div></details>`
+    }).join('')
+    const dimensions = [...new Set(items.map(q => q.dimension))]
+    find('#bankGroups').innerHTML = `<strong>${items.length} 题 · ${dimensions.length} 个二级维度</strong>　勾选要保存的维度
+      <div class="tools">${dimensions.map(d => `<label><input type="checkbox" checked value="${esc(d)}"> ${esc(d || '待填写')}（${items.filter(q => q.dimension === d).length}）</label>`).join('')}</div>`
+    dirty = true
+  }
+  function focus(index) {
+    const el = find(`[data-index="${index}"]`)
+    if (el) {
+      el.open = true
+      el.scrollIntoView({ block: 'center' })
+    }
+  }
+  function sync() {
+    const checked = new Set([...main.querySelectorAll('#bankGroups input:checked')].map(el => el.value))
+    main.querySelectorAll('#bankItems details').forEach((detail, i) => {
+      const q = items[i]
+      q.include = checked.has(q.dimension)
+      for (const el of detail.querySelectorAll('input,textarea')) {
+        if (el.name in anchors) q.options[el.name] = el.value.trim()
+        else q[el.name] = el.type === 'number' ? Number(el.value) : el.value.trim()
+      }
+    })
+  }
+  function redraw(index) {
+    render()
+    for (const el of main.querySelectorAll('#bankGroups input'))
+      el.checked = items.some(q => q.dimension === el.value && q.include !== false)
+    focus(index)
+  }
+  for (const [name, delta] of [['bankUp', -1], ['bankDown', 1], ['bankRemove', 0]]) {
+    action(name, value => {
+      const i = Number(value)
+      if (i + delta < 0 || i + delta >= items.length) return
+      sync()
+      const removed = items.splice(i, 1)[0]
+      if (delta) items.splice(i + delta, 0, removed)
+      redraw(i + delta)
+    })
+  }
+  action('addItem', kind => {
+    sync()
+    items.push({ id: '', dimension: '', kind, prompt: '', options: { ...anchors }, required: true })
+    redraw(items.length - 1)
+  })
+  action('readBank', async () => {
+    const file = find('#bankFile').files[0]
+    if (!file) throw new Error('请先选择题本')
+    if (dirty && !confirm('重新读取将替换当前编辑内容，确认继续？')) return
+    const { readSheets } = await import('./workbook.js')
+    const { items: rows, warnings, errors } = parseTemplate(await readSheets(file))
+    find('#bankNotes').innerHTML = errors.length ? `<div class="alert danger">${errors.map(esc).join('<br>')}</div>` :
+      warnings.map(w => `<label class="alert warn"><input type="checkbox" required> ${esc(w)} 我已核对</label>`).join('')
+    items = errors.length ? [] : rows
+    find('#bankName').value = file.name.replace(/\.[^.]+$/, '').slice(0,100)
+    render()
+    dirty = !!items.length
+  })
+  action('copyBank', () => {
+    const bank = banks.find(b => b.id === find('#bankSource').value)
+    if (!bank) throw new Error('请选择已有题本版本')
+    if (dirty && !confirm('放弃当前编辑内容并载入所选版本？')) return
+    find('#bankNotes').textContent = '按通用题干复制，统一为五级量表、全部必答，原版本保留。'
+    find('#bankName').value = bank.name
+    items = structuredClone(bank.items).map(q => ({ ...q, options: { ...anchors, ...q.options }, required: true, role_prompts: {} }))
+    render()
+  })
+  action('saveBank', async () => {
+    if (find('#bankNotes .danger')) throw new Error('请修复模板后重新读取')
+    if (find('#bankNotes input:not(:checked)')) throw new Error('请先确认题数差异')
+    sync()
+    const name = find('#bankName').value.trim()
+    const selected = items.filter(q => q.include)
+    if (!name || !selected.some(q => q.kind === 'scale')) throw new Error('请填写题本名称，并至少选择一道量表题')
+    for (const [i, q] of items.entries()) {
+      if (!q.include) continue
+      const invalid = find(`[data-index="${i}"] :invalid`)
+      if (invalid || !q.prompt || !q.dimension || !/^[a-zA-Z0-9_-]+$/.test(q.id)) {
+        focus(i)
+        invalid?.reportValidity()
+        throw new Error(`请核对第 ${i + 1} 题的题号、维度、题干和选项`)
+      }
+    }
+    if (!confirm(`保存「${name}」为新版本，共 ${selected.length} 题，全部必答。已发布项目不受影响。`)) return
+    const saved = await request('/banks', 'POST', { name, unified: true, items: selected.map(({include, ...q}) => q) })
+    dirty = false
+    window.alert(`已保存 ${saved.name} · V${saved.version}`)
+    location.reload()
+  })
+  const models = competencies({ main, action, guards }, () => {
+    sync()
+    return items.filter(q => q.include)
+  }, applyModel)
+  return models + `<details class="card b-panel"><summary>题本管理 · 导入、预览与新版本</summary>
+    <p>表头按题号、一级维度、二级维度、子维度、子维度定义、题目陈述、1–5 分锚点排列。请勿上传已填写的答卷。</p>
+    <div class="tools"><input id="bankFile" type="file" accept=".xlsx,.xls,.csv">${btn('读取题本','readBank')}
+    <select id="bankSource"><option value="">已有版本</option>${banks.map(b => `<option value="${esc(b.id)}">${esc(b.name)} · V${b.version}</option>`).join('')}</select>
+    ${btn('复制并编辑','copyBank')}</div><div id="bankNotes"></div>
+    <div class="tools"><label>题本名称 <input id="bankName" maxlength="100"></label>${btn('添加量表题','addItem','scale')}
+    ${btn('添加开放题','addItem','text')}</div><div id="bankGroups"></div><div id="bankItems"></div>
+    ${btn('保存为新版本','saveBank',null,'primary')}</details>`
+}
