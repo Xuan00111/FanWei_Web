@@ -15,7 +15,7 @@ from .db import SessionLocal, database, timestamp, identifier
 from .delivery import cancel_pending_tasks, enqueue, finish_relations
 from .integrations import link_to
 from .models import AnswerArchive, Score, Delivery, Participant, Project, QuestionBank, Task, User
-from .assessment_workflow import (CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, direct_manager, issue_tasks,
+from .assessment_workflow import (ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, direct_manager, issue_tasks,
     notify_assignment, rule_summary)
 from .receipts import Operation, RetryKey
 from .directory import Publication, roster, candidates, eligible_ids, page
@@ -576,44 +576,77 @@ def progress(project: str, db: Session = Depends(database), actor: User = Depend
         raise HTTPException(404, "项目不存在")
     people = project_view(db, row, actor)["participants"]
     approved = [p["id"] for p in people if p["review"] == "approved"]
+    if not is_staff(actor):
+        return [{**p, "other_pending": pending_others(db, project, p["id"], p["review"])} for p in people]
     by_subject = defaultdict(list)
-    for task in db.execute(select(Task.subject_id, Task.relation, Task.status, Task.started_at).where(
+    for task in db.execute(select(Task.id, Task.subject_id, Task.relation, Task.status, Task.started_at,
+                                  Task.disposition, Task.attempt).where(
             Task.project_id == project, Task.subject_id.in_(approved))):
         by_subject[task.subject_id].append(task)
-    return [{**p, **summarize_tasks(by_subject[p["id"]])} for p in people]
+    returned = returned_slots(db, project)
+    return [{**p, **summarize_tasks(by_subject[p["id"]], returned)} for p in people]
 
-def progress_summary(db, participant):
-    tasks = group_tasks(db, participant.project_id, participant.subject_id) if participant.review == "approved" else []
-    return summarize_tasks(tasks)
+def pending_others(db, project, subject, review):
+    if review != "approved":
+        return 0
+    return db.scalar(select(func.count(Task.id)).where(Task.project_id == project, Task.subject_id == subject,
+                                                       Task.relation != "self", Task.status == "pending"))
 
-def summarize_tasks(tasks):
-    groups = {key: {"assigned": 0, "submitted": 0, "in_progress": 0} for key in GROUPS}
+def returned_slots(db, project):
+    # C archives a submission on resend. A later replacement starts a new rater's history.
+    last_change = select(func.max(ReplacedAttempt.attempt)).where(
+        ReplacedAttempt.task_id == Task.id).correlate(Task).scalar_subquery()
+    return set(db.scalars(select(Task.id).join(AnswerArchive, AnswerArchive.task_id == Task.id).where(
+        Task.project_id == project, AnswerArchive.attempt > func.coalesce(last_change, 0),
+        AnswerArchive.attempt < Task.attempt)))
+
+def summarize_tasks(tasks, returned):
+    # Preserve submitted (current round) for existing consumers. Count slots separately for BR-11.
+    fields = ("assigned", "submitted", "in_progress", "ever_submitted", "valid", "under_review",
+              "refill", "excluded", "outstanding")
+    groups = {key: dict.fromkeys(fields, 0) for key in GROUPS}
     for task in tasks:
         group = groups[task.relation]
         group["assigned"] += 1
         if task.status == "submitted":
             group["submitted"] += 1
-        elif task.started_at:
-            group["in_progress"] += 1
-    return {"assigned": len(tasks), "submitted": sum(g["submitted"] for g in groups.values()),
-        "in_progress": sum(g["in_progress"] for g in groups.values()), "groups": groups}
+            group["ever_submitted"] += 1
+            group[{"valid": "valid", "excluded": "excluded"}.get(task.disposition, "under_review")] += 1
+        else:
+            group["outstanding"] += 1
+            if task.started_at:
+                group["in_progress"] += 1
+            if task.id in returned:
+                group["refill"] += 1
+                group["ever_submitted"] += 1
+    totals = {field: sum(group[field] for group in groups.values()) for field in fields}
+    return {**totals, "groups": groups}
 
 @router.get("/tasks/workspace")
 def my_workspace(db: Session = Depends(database), actor: User = Depends(current_user)):
     own = db.execute(select(Participant, Project).join(Project, Project.id == Participant.project_id)
         .where(Participant.subject_id == actor.id, Project.status != "draft").order_by(Project.name)).all()
     progress = [{"project_id": p.id, "project": p.name, "end_at": p.end_at, "review": row.review,
-        **progress_summary(db, row)} for row, p in own]
+        "other_pending": pending_others(db, p.id, actor.id, row.review)} for row, p in own]
     assignments, managed = [], []
     if actor.role in {"manager", "hr", "admin"}:
         rows = db.execute(select(Participant, Project, User).select_from(Participant).join(Project, Project.id == Participant.project_id)
             .join(User, User.id == Participant.subject_id)
             .where(User.manager_id == actor.id, User.active.is_(True), Project.status == "active",
+                Project.end_at.is_(None) | (Project.end_at > timestamp()),
                 Participant.review.in_(("draft", "returned", "approved", "review"))).order_by(Project.name, User.name))
         assignments = [{"project_id": project.id, "project": project.name, "subject_id": user.id, "name": user.name,
             "department": user.department, "end_at": project.end_at, "review": row.review} for row, project, user in rows]
         managed = [a for a in assignments if a["review"] in {"approved", "review"}]
         assignments = [a for a in assignments if a["review"] in {"draft", "returned"}]
+    reminders = {}
+    if assignments:
+        for payload, created in db.execute(select(Delivery.payload, Delivery.created_at).where(
+                Delivery.recipient_id == actor.id, Delivery.kind == "relation_assignment",
+                Delivery.id.startswith("relation-remind:")).order_by(Delivery.created_at.desc())):
+            reminders.setdefault((payload.get("project_id"), payload.get("subject_id")), created)
+        for a in assignments:
+            a["reminded_at"] = reminders.get((a["project_id"], a["subject_id"]))
     workspace = {"progress": progress, "assignments": assignments, "managed": managed}
     if is_staff(actor):
         alerts = db.execute(select(Project.id, Project.name, func.count(Task.id)).join(Task)
@@ -628,8 +661,11 @@ def progress_detail(project: str, subject: str, db: Session = Depends(database),
     person = get_or_404(db, Participant, (project, subject))
     if person.review != "approved":
         return []
+    returned = returned_slots(db, project)
     return [{"id": task.id, "name": db.get(User, task.rater_id).name, "relation": task.relation, "status": task.status,
-        "started": bool(task.started_at)} for task in group_tasks(db, project, subject)]
+        "started": bool(task.started_at), "attempt": task.attempt,
+        "collection_state": task.disposition if task.status == "submitted" else
+            "refill" if task.id in returned else "in_progress" if task.started_at else "not_started"} for task in group_tasks(db, project, subject)]
 
 def recent_reminder(db, prefix):
     since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
@@ -670,7 +706,8 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None):
             skipped += 1
             continue
         enqueue(db, key, "task_reminder", task.rater_id, {
-            "batch_id": batch, "task_id": task.id, "task_ids": [task.id], "attempt": task.attempt, "project_id": row.id,
+            "batch_id": batch, "task_id": task.id, "task_ids": [task.id], "attempt": task.attempt,
+            "attempts": {task.id: task.attempt}, "project_id": row.id,
             "message": row.notice_templates.get("reminder", ""), "url": link_to("survey", task.id)})
         queued += 1
     return queued, skipped
@@ -730,12 +767,14 @@ class ExtensionInput(BaseModel):
     end_at: datetime
     reason: str = Field(default="", max_length=500)
 
-def resend_answers(db, task):
-    if task.status == "pending" and task.attempt > 1 and not task.answers:
-        archive = db.get(AnswerArchive, (task.id, task.attempt - 1))
-        if archive:
-            return archive.answers
-    return task.answers
+def previous_return(db, task, *, submitted=False):
+    if task.attempt <= 1 or (task.status != "pending" and not submitted):
+        return None
+    # Deadline extensions also advance attempt. Never cross a rater replacement.
+    last_change = db.scalar(select(func.max(ReplacedAttempt.attempt)).where(ReplacedAttempt.task_id == task.id))
+    return db.scalar(select(AnswerArchive).where(AnswerArchive.task_id == task.id,
+        AnswerArchive.attempt > (last_change or 0), AnswerArchive.attempt < task.attempt)
+        .order_by(AnswerArchive.attempt.desc()).limit(1))
 
 @router.patch("/projects/{project}/deadline")
 def extend_deadline(project: str, payload: ExtensionInput, db: Session = Depends(database), actor: User = Depends(staff)):
@@ -756,7 +795,6 @@ def extend_deadline(project: str, payload: ExtensionInput, db: Session = Depends
         pending = list(db.scalars(select(Task).where(Task.project_id == project, Task.status == "pending",
                                                     Task.subject_id.in_(approved))))
         for task in pending:
-            task.answers = resend_answers(db, task)
             task.attempt += 1
         issue_tasks(db, row, pending)
     audit(db, actor.id, "延长测评截止时间", project, f"{old_end} → {end} {payload.reason.strip()}")
@@ -776,14 +814,41 @@ def close_collection(project: str, db: Session = Depends(database), actor: User 
 
 def task_view(db, row):
     project = db.get(Project, row.project_id)
+    items = db.get(QuestionBank, project.bank_id).items
+    archive = previous_return(db, row) if not row.answers else None
+    answers = archive.answers if archive else row.answers
+    answered = sum(q["id"] in answers and (q["kind"] == "scale" or bool((answers[q["id"]] or "").strip()))
+                   for q in items)
     return {"start_at": project.start_at, "project_status": project.status,
+        "total_count": len(items), "answered_count": answered,
         **{key: getattr(row, key) for key in ("id", "project_id", "subject_id", "relation", "status", "attempt", "started_at")},
         "subject": db.get(User, row.subject_id).name, "project": project.name, "end_at": project.end_at}
 
 @router.get("/tasks")
 def tasks(db: Session = Depends(database), actor: User = Depends(current_user)):
-    return [task_view(db, row) for row in db.scalars(select(Task).where(Task.rater_id == actor.id))
-        if db.get(Participant, (row.project_id, row.subject_id)).review == "approved"]
+    rows = db.scalars(select(Task).join(Participant, (Task.project_id == Participant.project_id) &
+        (Task.subject_id == Participant.subject_id)).where(Task.rater_id == actor.id,
+        Participant.review == "approved")).all()
+    # Show the most recent reminder only on a live task of the same round. OA delivery is separate.
+    now = timestamp()
+    pending = {(t.id, t.attempt) for t in rows if t.status == "pending"}
+    reminders = {}
+    if pending:
+        messages = db.execute(select(Delivery.payload, Delivery.created_at).where(
+            Delivery.recipient_id == actor.id, Delivery.kind == "task_reminder").order_by(Delivery.created_at.desc()))
+        for payload, created in messages:
+            for task_id in payload.get("task_ids") or [payload.get("task_id")]:
+                attempt = payload.get("attempts", {}).get(task_id, payload.get("attempt", 1))
+                if (task_id, attempt) in pending:
+                    reminders.setdefault(task_id, {"created_at": created, "message": payload.get("message", "")})
+    result = []
+    for row in rows:
+        item = task_view(db, row)
+        if (item["project_status"] == "active" and (not item["end_at"] or now < item["end_at"])
+                and (not item["start_at"] or item["start_at"] <= now)):
+            item["reminder"] = reminders.get(row.id)
+        result.append(item)
+    return result
 
 def own_task(db, id, actor):
     row = get_or_404(db, Task, id)
@@ -801,16 +866,26 @@ def task_detail(task: str, db: Session = Depends(database), actor: User = Depend
     row = own_task(db, task, actor)
     project = db.get(Project, row.project_id)
     bank = db.get(QuestionBank, project.bank_id)
+    base = {**task_view(db, row), "bank_version": bank.version, "bank_version_id": bank.id,
+            "revision": row.revision, "allow_na": db.get(QuestionBankSettings, bank.id) is None}
+    if row.status == "submitted":
+        return {**base, **answer_result(row), "writable": False, "items": [], "answers": {}}
+    check_window(project)
     items = [{**item, "prompt": item["role_prompts"].get(row.relation, item["prompt"])} for item in bank.items]
-    try:
-        check_window(project)
-        writable = row.status == "pending"
-    except HTTPException:
-        writable = False
-    if not writable and row.status == "pending":
-        raise HTTPException(409, "当前不在作答时间窗，暂不能打开问卷")
-    return {**task_view(db, row), "items": items, "answers": resend_answers(db, row), "bank_version": bank.version,
-        "writable": writable, "bank_version_id": bank.id, "revision": row.revision, "allow_na": db.get(QuestionBankSettings, bank.id) is None}
+    archive = previous_return(db, row)
+    scope = db.get(ReturnScope, (task, archive.attempt)) if archive else None
+    answers = row.answers or (archive.answers if archive else {})
+    if scope:
+        allowed = set(scope.question_ids)
+        items = [item for item in items if item["id"] in allowed]
+        answers = {key: value for key, value in answers.items() if key in allowed}
+    return {**base, "items": items, "answers": answers, "return_comment": scope.comment if scope else "",
+            "return_flags": archive.flags if archive else [], "writable": True}
+
+def answer_result(row):
+    return {"task_id": row.id, "attempt": row.attempt, "revision": row.revision, "status": row.status,
+            "submitted_at": row.submitted_at, "answered_count": len(row.answers),
+            "receipt_id": f"complete:{row.id}:{row.attempt}" if row.status == "submitted" else None}
 
 @router.post("/tasks/{task}/start")
 def start_task(task: str, db: Session = Depends(database), actor: User = Depends(current_user)):
@@ -852,16 +927,25 @@ def record_answers(task: str, payload: WorkspaceAnswerInput, key: RetryKey = Non
         raise HTTPException(409, "重发后需携带本轮答卷版本，请重新打开问卷")
     if payload.attempt is not None and payload.attempt != row.attempt:
         raise HTTPException(409, "任务轮次已变，请重新打开问卷")
+    answers = payload.answers
+    archive = previous_return(db, row, submitted=True)
+    scope = db.get(ReturnScope, (row.id, archive.attempt)) if archive else None
+    if scope:
+        # Reconstruct the complete submission from the original immutable portion on every save.
+        allowed = set(scope.question_ids)
+        if set(answers) - allowed:
+            raise HTTPException(400, "只可修改管理员指定的题目")
+        answers = {**{k: v for k, v in archive.answers.items() if k not in allowed}, **answers}
     if row.status == "submitted":
-        if payload.submit and payload.answers == row.answers:
+        if payload.submit and answers == row.answers:
             return op.commit(answer_result(row))
         raise HTTPException(409, "答卷已提交")
     if payload.revision is not None and payload.revision != row.revision:
         raise HTTPException(409, "答卷在其他页面更新过。请重新打开任务后继续。")
     check_window(project)
     items = db.get(QuestionBank, project.bank_id).items
-    validate_answers(items, payload.answers, payload.submit, db.get(QuestionBankSettings, project.bank_id) is None)
-    row.answers = payload.answers
+    validate_answers(items, answers, payload.submit, db.get(QuestionBankSettings, project.bank_id) is None)
+    row.answers = answers
     row.started_at = row.started_at or timestamp()
     if payload.submit:
         row.status, row.submitted_at = "submitted", timestamp()
@@ -888,9 +972,3 @@ def record_answers(task: str, payload: WorkspaceAnswerInput, key: RetryKey = Non
         audit(db, actor.id, "提交答卷", row.id)
     db.flush()
     return op.commit(answer_result(row))
-
-
-def answer_result(row):
-    return {"task_id": row.id, "attempt": row.attempt, "revision": row.revision, "status": row.status,
-            "submitted_at": row.submitted_at, "answered_count": len(row.answers),
-            "receipt_id": f"complete:{row.id}:{row.attempt}" if row.status == "submitted" else None}

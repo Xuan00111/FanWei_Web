@@ -1,4 +1,4 @@
-import { parseTemplate } from './bankTemplate.js'
+import { parseTemplate, pilotDimensions, checkPilot, dimensionSummary } from './bankTemplate.js'
 import { competencies } from './competencies.js'
 import { request } from './api.ts'
 
@@ -10,6 +10,24 @@ export function bankEditor({ main, action, guards }, banks) {
   let items = []
   let dirty = false
   guards.register(() => !dirty)
+  function reviewSelection() {
+    sync()
+    const selected = items.filter(q => q.include)
+    const errors = find('#pilotCheck').checked ? checkPilot(selected) : []
+    find('#bankCheckResult').innerHTML = `<p>已选 ${selected.length} 题 · ${esc(dimensionSummary(selected))}</p>` +
+      (errors.length ? `<div class="alert danger">${errors.map(esc).join('<br>')}</div>` :
+        find('#pilotCheck').checked ? '<p>一期题号、维度、必答及频率选项核对通过。题干和能力项映射仍需人工确认。</p>' : '')
+    return errors
+  }
+  action('pilotSelect', () => {
+    const names = new Set(pilotDimensions.map(([name]) => name))
+    for (const el of main.querySelectorAll('#bankGroups input')) el.checked = names.has(el.value)
+    find('#pilotCheck').checked = true
+    reviewSelection()
+  })
+  main.addEventListener('change', e => {
+    if (e.target.matches('#pilotCheck,#bankGroups input,#bankItems input,#bankItems textarea')) reviewSelection()
+  })
   function applyModel(model) {
     sync()
     const bindings = items.map(q => model.items.find(item => item.active && item.category === q.category && item.name === q.dimension))
@@ -35,6 +53,7 @@ export function bankEditor({ main, action, guards }, banks) {
           Object.keys(anchors).map(n => `<label>${n} 分<input required name="${n}" maxlength="100" value="${esc(q.options[n] || '')}"></label>`).join('')}</div>
         <div class="tools">${btn('上移','bankUp',index)}${btn('下移','bankDown',index)}${btn('移除','bankRemove',index)}</div></details>`
     }).join('')
+    items.forEach(q => { q.groupKey = q.dimension })
     const dimensions = [...new Set(items.map(q => q.dimension))]
     find('#bankGroups').innerHTML = `<strong>${items.length} 题 · ${dimensions.length} 个二级维度</strong>　勾选要保存的维度
       <div class="tools">${dimensions.map(d => `<label><input type="checkbox" checked value="${esc(d)}"> ${esc(d || '待填写')}（${items.filter(q => q.dimension === d).length}）</label>`).join('')}</div>`
@@ -51,7 +70,7 @@ export function bankEditor({ main, action, guards }, banks) {
     const checked = new Set([...main.querySelectorAll('#bankGroups input:checked')].map(el => el.value))
     main.querySelectorAll('#bankItems details').forEach((detail, i) => {
       const q = items[i]
-      q.include = checked.has(q.dimension)
+      q.include = checked.has(q.groupKey ?? q.dimension)
       for (const el of detail.querySelectorAll('input,textarea')) {
         if (el.name in anchors) q.options[el.name] = el.value.trim()
         else q[el.name] = el.type === 'number' ? Number(el.value) : el.value.trim()
@@ -62,6 +81,7 @@ export function bankEditor({ main, action, guards }, banks) {
     render()
     for (const el of main.querySelectorAll('#bankGroups input'))
       el.checked = items.some(q => q.dimension === el.value && q.include !== false)
+    reviewSelection()
     focus(index)
   }
   for (const [name, delta] of [['bankUp', -1], ['bankDown', 1], ['bankRemove', 0]]) {
@@ -90,6 +110,7 @@ export function bankEditor({ main, action, guards }, banks) {
     items = errors.length ? [] : rows
     find('#bankName').value = file.name.replace(/\.[^.]+$/, '').slice(0,100)
     render()
+    reviewSelection()
     dirty = !!items.length
   })
   action('copyBank', () => {
@@ -100,11 +121,15 @@ export function bankEditor({ main, action, guards }, banks) {
     find('#bankName').value = bank.name
     items = structuredClone(bank.items).map(q => ({ ...q, options: { ...anchors, ...q.options }, required: true, role_prompts: {} }))
     render()
+    reviewSelection()
   })
   action('saveBank', async () => {
     if (find('#bankNotes .danger')) throw new Error('请修复模板后重新读取')
     if (find('#bankNotes input:not(:checked)')) throw new Error('请先确认题数差异')
-    sync()
+    if (reviewSelection().length) {
+      find('#bankCheckResult').scrollIntoView({block:'center'})
+      throw new Error('本次勾选了一期清单，请先处理差异')
+    }
     const name = find('#bankName').value.trim()
     const selected = items.filter(q => q.include)
     if (!name || !selected.some(q => q.kind === 'scale')) throw new Error('请填写题本名称，并至少选择一道量表题')
@@ -118,7 +143,7 @@ export function bankEditor({ main, action, guards }, banks) {
       }
     }
     if (!confirm(`保存「${name}」为新版本，共 ${selected.length} 题，全部必答。已发布项目不受影响。`)) return
-    const saved = await request('/banks', 'POST', { name, unified: true, items: selected.map(({include, ...q}) => q) })
+    const saved = await request('/banks', 'POST', { name, unified: true, items: selected.map(({include, groupKey, ...q}) => q) })
     dirty = false
     window.alert(`已保存 ${saved.name} · V${saved.version}`)
     location.reload()
@@ -133,6 +158,9 @@ export function bankEditor({ main, action, guards }, banks) {
     <select id="bankSource"><option value="">已有版本</option>${banks.map(b => `<option value="${esc(b.id)}">${esc(b.name)} · V${b.version}</option>`).join('')}</select>
     ${btn('复制并编辑','copyBank')}</div><div id="bankNotes"></div>
     <div class="tools"><label>题本名称 <input id="bankName" maxlength="100"></label>${btn('添加量表题','addItem','scale')}
-    ${btn('添加开放题','addItem','text')}</div><div id="bankGroups"></div><div id="bankItems"></div>
+    ${btn('添加开放题','addItem','text')}</div><div id="bankGroups"></div>
+    <div class="tools">${btn('选取一期 10 个维度','pilotSelect')}
+    <label><input id="pilotCheck" type="checkbox">按 SRS 附录 C.1 核对 85 题（演练）</label></div>
+    <div id="bankCheckResult" aria-live="polite"></div><div id="bankItems"></div>
     ${btn('保存为新版本','saveBank',null,'primary')}</details>`
 }

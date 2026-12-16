@@ -38,6 +38,8 @@ class AssessmentBWorkflow(unittest.TestCase):
             workspace = request("GET", "/tasks/workspace")
             self.assertEqual({row["subject_id"] for row in workspace["assignments"] if row["project_id"] == project["id"]},
                 {"subject-one", "subject-two"})
+            self.assertTrue(next(a["reminded_at"] for a in workspace["assignments"]
+                                 if a["subject_id"] == "subject-one" and a["project_id"] == project["id"]))
             first = path + "/relations/subject-one"
             relation = request("GET", first)
             self.assertIn({"rater_id": "manager-demo", "relation": "up"}, relation["assignments"])
@@ -64,7 +66,8 @@ class AssessmentBWorkflow(unittest.TestCase):
             login("subject-one")
             request("GET", path + "/progress/subject-one", status=403)
             own = next(row for row in request("GET", "/tasks/workspace")["progress"] if row["project_id"] == project["id"])
-            self.assertEqual(own["groups"]["up"]["assigned"], 1)
+            self.assertEqual(own["other_pending"], 1)
+            self.assertNotIn("groups", own)
             self.assertFalse({"rater_id", "task_id", "score"} & set(own))
             task = next(row for row in request("GET", "/tasks") if row["project_id"] == project["id"] and row["relation"] == "self")
             detail = request("GET", f"/tasks/{task['id']}")
