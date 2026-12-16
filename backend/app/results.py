@@ -7,7 +7,8 @@ from .common import audit, get_or_404, is_staff, locked_project, manages
 from .db import database, timestamp
 from .delivery import release
 from .integrations import write_report
-from .models import Delivery, Participant, Project, Report, Score, User
+from .models import Delivery, Participant, Project, Report, User
+from .score_runs import ReportSource, get_report_snapshot
 from .schemas import BatchInput, ReportText
 
 router = APIRouter(tags=["results"])
@@ -46,11 +47,12 @@ def report_detail(report: str, db: Session = Depends(database), actor: User = De
 
 @router.post("/projects/{project}/reports/{subject}", status_code=201)
 def generate_report(project: str, subject: str, db: Session = Depends(database), actor: User = Depends(staff)):
-    score = get_or_404(db, Score, (project, subject))
-    snapshot = score.result
+    snapshot, run_id = get_report_snapshot(db, project, subject)
     db.rollback()
     content, source = write_report(snapshot)
     locked_project(db, project)
+    if get_report_snapshot(db, project, subject) != (snapshot, run_id):
+        raise HTTPException(409, "生成期间成绩已更新，请重新生成报告")
     rows = list(db.scalars(select(Report).where(Report.project_id == project, Report.subject_id == subject)
         .order_by(Report.version.desc())))
     if rows and rows[0].status not in {"published", "superseded"}:
@@ -59,6 +61,8 @@ def generate_report(project: str, subject: str, db: Session = Depends(database),
         score=snapshot, content=content.model_dump(), source=source)
     db.add(row)
     db.flush()
+    if run_id:
+        db.add(ReportSource(report_id=row.id, run_id=run_id))
     audit(db, actor.id, "生成个人报告", row.id, source)
     db.commit()
     return report_view(db, row)
