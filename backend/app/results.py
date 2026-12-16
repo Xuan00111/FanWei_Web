@@ -48,6 +48,9 @@ def report_detail(report: str, db: Session = Depends(database), actor: User = De
 @router.post("/projects/{project}/reports/{subject}", status_code=201)
 def generate_report(project: str, subject: str, db: Session = Depends(database), actor: User = Depends(staff)):
     snapshot, run_id = get_report_snapshot(db, project, subject)
+    if db.scalar(select(Report.id).where(Report.project_id == project, Report.subject_id == subject,
+                                        Report.status.notin_(("published", "superseded")))):
+        raise HTTPException(409, "已有未发送版本，请继续编辑当前报告")
     db.rollback()
     content, source = write_report(snapshot)
     locked_project(db, project)

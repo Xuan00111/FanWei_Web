@@ -15,7 +15,8 @@ from .delivery import cancel_pending_tasks, enqueue
 from .integrations import link_to
 from .models import Delivery, Participant, Project, QuestionBank, Task, User
 from .assessment_workflow import (GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, direct_manager, issue_tasks,
-    notify_assignment, rule_summary)
+    notify_assignment, previous_return, rule_summary)
+from .receipts import Operation, RetryKey
 from .review import assess_submission, correction_for
 from .score_rules import check_review_items
 from .schemas import AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
@@ -335,7 +336,9 @@ def progress_summary(db, participant):
             group["submitted"] += 1
         elif task.started_at:
             group["in_progress"] += 1
-    return {"assigned": len(tasks), "submitted": sum(g["submitted"] for g in groups.values()),
+    submitted = sum(g["submitted"] for g in groups.values())
+    refill = sum(previous_return(db, task) is not None for task in tasks if task.status == "pending")
+    return {"assigned": len(tasks), "submitted": submitted, "ever_submitted": submitted + refill, "refill": refill,
         "under_review": sum(t.status == "submitted" and t.disposition == "pending" for t in tasks),
         "valid": sum(t.status == "submitted" and t.disposition == "valid" for t in tasks),
         "in_progress": sum(g["in_progress"] for g in groups.values()), "groups": groups}
@@ -393,7 +396,10 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None):
     if task_id is not None:
         query = query.where(Task.id == task_id)
     by_recipient = {}
+    attempts = {}
+    batch = identifier()
     for task in db.scalars(query.order_by(Task.id)):
+        attempts[task.id] = task.attempt
         by_recipient.setdefault(task.rater_id, []).append(task.id)
     queued, skipped = 0, 0
     for recipient, ids in by_recipient.items():
@@ -402,7 +408,8 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None):
         if recent_reminder(db, prefix) or db.get(Delivery, key):
             skipped += 1
             continue
-        enqueue(db, key, "task_reminder", recipient, {"task_id": ids[0], "task_ids": ids, "project_id": row.id,
+        enqueue(db, key, "task_reminder", recipient, {"batch_id": batch, "attempts": {k: attempts[k] for k in ids},
+            "task_id": ids[0], "task_ids": ids, "project_id": row.id,
             "message": row.notice_templates.get("reminder", ""), "url": link_to("survey", ids[0])})
         queued += 1
     return queued, skipped
@@ -503,6 +510,9 @@ def task_detail(task: str, db: Session = Depends(database), actor: User = Depend
     if row.status == "pending":
         correction = correction_for(db, row, items)
         items, answers = correction.form(items, row.answers)
+        for item in items:
+            if item["id"] in project.rules.get("blank_subjective_ids", ()):
+                item["required"] = False
         mode = correction.mode
     return {**task_view(db, row), "items": items, "answers": answers, "bank_version": bank.version,
         "rework_mode": mode,
@@ -535,12 +545,16 @@ def validate_answers(items, answers, submit, allow_na, reviewable=()):
             raise HTTPException(400, "请完成所有必答开放题")
 
 @router.put("/tasks/{task}/answers")
-def record_answers(task: str, payload: WorkspaceAnswerInput, db: Session = Depends(database), actor: User = Depends(current_user)):
+def record_answers(task: str, payload: WorkspaceAnswerInput, key: RetryKey = None,
+                   db: Session = Depends(database), actor: User = Depends(current_user)):
     row = own_task(db, task, actor)
     project = locked_project(db, row.project_id)
     db.refresh(row)
     if row.rater_id != actor.id:
         raise HTTPException(404, "任务不存在")
+    op = Operation(db, actor, key, "record_answers", task, payload.model_dump())
+    if op.previous is not None:
+        return op.previous
     if payload.attempt is not None and payload.attempt != row.attempt:
         raise HTTPException(409, "任务轮次已变，请重新打开问卷")
     items = db.get(QuestionBank, project.bank_id).items
@@ -548,7 +562,7 @@ def record_answers(task: str, payload: WorkspaceAnswerInput, db: Session = Depen
     answers = correction.merge(payload.answers)
     if row.status == "submitted":
         if payload.submit and answers == row.answers:
-            return {"status": "submitted", "revision": row.revision}
+            return op.commit(answer_result(row))
         raise HTTPException(409, "答卷已提交")
     if ((payload.revision is None and row.attempt > 1)
             or (payload.revision is not None and payload.revision != row.revision)):
@@ -563,5 +577,11 @@ def record_answers(task: str, payload: WorkspaceAnswerInput, db: Session = Depen
         assess_submission(db, project, row, items, correction)
         enqueue(db, f"complete:{row.id}:{row.attempt}", "task_complete", row.rater_id, {"task_id": row.id, "attempt": row.attempt})
         audit(db, actor.id, "提交答卷", row.id)
-    db.commit()
-    return {"status": row.status, "revision": row.revision}
+    db.flush()
+    return op.commit(answer_result(row))
+
+
+def answer_result(row):
+    return {"task_id": row.id, "attempt": row.attempt, "revision": row.revision, "status": row.status,
+            "submitted_at": row.submitted_at, "answered_count": len(row.answers),
+            "receipt_id": f"complete:{row.id}:{row.attempt}" if row.status == "submitted" else None}

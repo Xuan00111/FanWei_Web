@@ -5,14 +5,12 @@ from datetime import datetime
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ForeignKey, JSON, UniqueConstraint, select
+from sqlalchemy import ForeignKey, JSON, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .assessment_workflow import ReplacedAttempt, ReturnScope, issue_tasks, previous_return, record_return_scope
 from .db import Base, timestamp
-from .delivery import enqueue
-from .integrations import link_to
-from .models import AnswerArchive, Participant, Score, User
+from .models import AnswerArchive, Participant, Score
 from .score_rules import check_review_items, fingerprint, review_settings
 
 BLANK = "主观题空白"
@@ -22,7 +20,6 @@ TEXT_ONLY = "SUBJECTIVE_ONLY"
 
 class SubmissionReview(Base):
     __tablename__ = "submission_reviews"
-    __table_args__ = (UniqueConstraint("reviewer_id", "request_key"),)
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), primary_key=True)
     attempt: Mapped[int] = mapped_column(primary_key=True)
     rater_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
@@ -37,8 +34,6 @@ class SubmissionReview(Base):
     decided_at: Mapped[str | None]
     reason: Mapped[str | None]
     rework_mode: Mapped[str | None]
-    request_key: Mapped[str | None]
-    request_hash: Mapped[str | None]
 
 
 class DecisionInput(BaseModel):
@@ -139,11 +134,6 @@ def assess_submission(db, project, task, items, correction):
         submitted_at=task.submitted_at, flags=flags, evidence=evidence, rules=rules,
         rule_version=fingerprint(rules), disposition=task.disposition)
     db.add(review)
-    if task.disposition == "pending":
-        for hr_id in db.scalars(select(User.id).where(User.role == "hr", User.active.is_(True))):
-            enqueue(db, f"anomaly:{task.id}:{task.attempt}:{hr_id}", "anomaly_review", hr_id,
-                    {"project_id": project.id, "task_id": task.id, "attempt": task.attempt,
-                     "url": link_to("scores", task.id, project=project.id)})
     return review
 
 
@@ -177,20 +167,13 @@ def decision_result(review):
     return {"status": review.disposition, "attempt": review.attempt}
 
 
-def decide_review(db, project, task, actor, decision, command, key):
+def decide_review(db, project, task, actor, decision, command):
     if task.project_id != project.id:
         raise HTTPException(404, "该项目中没有此答卷")
-    digest = fingerprint([project.id, task.id, decision, command.attempt, command.reason])
-    if key:
-        prior = db.scalar(select(SubmissionReview).where(
-            SubmissionReview.reviewer_id == actor.id, SubmissionReview.request_key == key))
-        if prior:
-            if prior.request_hash != digest:
-                raise HTTPException(409, "请求号已用于其他复核操作")
-            return decision_result(prior), False
     participant = db.get(Participant, (project.id, task.subject_id))
     if (not participant or participant.review != "approved" or task.status != "submitted"
             or task.disposition != "pending" or decision not in {"valid", "excluded", "resend"}
+            or (task.attempt > 1 and command.attempt is None)
             or (command.attempt is not None and task.attempt != command.attempt)):
         raise HTTPException(409, "答卷轮次或待审状态已变，请刷新后再处理")
     if db.get(Score, (project.id, task.subject_id)):
@@ -204,9 +187,8 @@ def decide_review(db, project, task, actor, decision, command, key):
     if review.rater_id != task.rater_id or review.disposition != "pending" or review.flags != task.flags:
         raise HTTPException(409, "当前提交与复核单不一致")
     review.reviewer_id, review.decided_at, review.reason = actor.id, timestamp(), command.reason.strip()
-    review.request_key, review.request_hash = key, digest
     if decision == "resend":
         reopen_task(db, project, task, review)
     else:
         review.disposition = task.disposition = decision
-    return decision_result(review), True
+    return decision_result(review)

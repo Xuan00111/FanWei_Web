@@ -2,7 +2,7 @@
 import csv
 from io import StringIO
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .auth import staff
 from .common import audit, get_or_404, locked_project
 from .db import database
+from .receipts import Operation, RetryKey
 from .review import DecisionInput, SubmissionReview, decide_review, rework_mode
 from .score_rules import ReviewRuleUpdate, change_rules, check_review_items, review_config
 from .models import Project, QuestionBank, Score, Task, User
@@ -57,7 +58,7 @@ def anomalies(project: str, db: Session = Depends(database), _: User = Depends(s
 @router.post("/projects/{project}/anomalies/{task}/{decision}")
 def review_anomaly(project: str, task: str, decision: str, payload: DecisionInput | None = None,
                    attempt: int | None = Query(default=None, ge=1),
-                   key: str | None = Header(default=None, alias="Idempotency-Key", min_length=1, max_length=128),
+                   key: RetryKey = None,
                    db: Session = Depends(database), actor: User = Depends(staff)):
     row = locked_project(db, project)
     answer = get_or_404(db, Task, task)
@@ -66,11 +67,12 @@ def review_anomaly(project: str, task: str, decision: str, payload: DecisionInpu
         if command.attempt is not None and command.attempt != attempt:
             raise HTTPException(422, "请提供一致的轮次")
         command.attempt = attempt
-    result, changed = decide_review(db, row, answer, actor, decision, command, key)
-    if changed:
-        audit(db, actor.id, "处置异常答卷", task, decision)
-        db.commit()
-    return result
+    op = Operation(db, actor, key, "review_anomaly", project, task, decision, command.model_dump())
+    if op.previous is not None:
+        return op.previous
+    result = decide_review(db, row, answer, actor, decision, command)
+    audit(db, actor.id, "处置异常答卷", task, decision)
+    return op.commit(result)
 
 
 @router.post("/projects/{project}/score")

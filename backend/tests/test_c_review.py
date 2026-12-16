@@ -218,3 +218,57 @@ class ReviewFlow(CProjectCase):
             self.assertEqual(db.scalar(select(RuleChange)).version, saved["version"])
         self.login("rater-demo")
         self.api("GET", path, status=403)
+
+    def test_old_query_and_missing_attempt_cannot_decide_second_round(self):
+        self.configure(min_seconds=600)
+        self.answer(RATINGS)
+        self.login("hr-demo")
+        path = PROJECT + f"/anomalies/{self.task}/"
+        self.api("POST", path + "resend")
+        progress = next(p for p in self.api("GET", PROJECT + "/progress") if p["id"] == "subject-one")
+        self.assertEqual((progress["submitted"], progress["ever_submitted"], progress["refill"]), (3, 4, 1))
+        self.answer(RATINGS)
+        self.login("hr-demo")
+        for decision in ("valid", "excluded", "resend"):
+            self.api("POST", path + decision + "?attempt=1", status=409,
+                     headers={"Idempotency-Key": "stale-" + decision})
+            self.api("POST", path + decision, status=409)
+        self.api("POST", path + "valid?attempt=2", {"attempt": 1}, status=422)
+        second, = self.api("GET", PROJECT + "/anomalies")
+        self.assertEqual((second["attempt"], second["disposition"]), (2, "pending"))
+        self.api("POST", path + "excluded?attempt=2")
+
+    def test_submission_receipt_and_queued_notice_are_attempt_scoped(self):
+        from app.delivery import cycle_once
+        self.configure(min_seconds=600)
+        self.login("rater-demo")
+        url = f"/tasks/{self.task}/answers"
+        body = {"answers": RATINGS, "submit": True, "attempt": 1}
+        headers = {"Idempotency-Key": "submit-one"}
+        receipt = self.api("PUT", url, body, headers=headers)
+        self.assertEqual(receipt["receipt_id"], f"complete:{self.task}:1")
+        self.assertEqual(self.api("PUT", url, body, headers=headers), receipt)
+        self.api("PUT", url, {**body, "attempt": 2}, 409, headers=headers)
+        self.decide("resend", 1)
+        self.configure(min_seconds=0)
+        self.answer(RATINGS)
+        with patch("app.delivery.SessionLocal", self.sessions), patch("app.delivery.deliver", return_value="simulated") as send:
+            cycle_once()
+        with self.sessions() as db:
+            self.assertEqual(db.get(Delivery, f"anomaly:{self.task}:1:hr-demo").status, "skipped")
+            self.assertEqual(db.get(Delivery, f"anomaly:{self.task}:2:hr-demo").status, "simulated")
+        alerts = [call.args[2] for call in send.call_args_list if call.args[0] == "anomaly_review"]
+        self.assertEqual([entry["attempt"] for entry in alerts], [2])
+        self.assertEqual(set(alerts[0]), {"task_id", "project_id", "attempt", "url"})
+
+    def test_delivery_failure_preserves_review_and_task(self):
+        from app.delivery import cycle_once
+        self.configure(min_seconds=600)
+        self.answer(RATINGS)
+        self.decide("resend", 1)
+        with patch("app.delivery.SessionLocal", self.sessions), patch("app.delivery.deliver", side_effect=ValueError):
+            cycle_once()
+        with self.sessions() as db:
+            self.assertEqual(db.get(Delivery, f"task:{self.task}:2").status, "failed")
+            self.assertEqual(db.get(SubmissionReview, (self.task, 1)).disposition, "returned")
+            self.assertEqual(db.get(Task, self.task).attempt, 2)
