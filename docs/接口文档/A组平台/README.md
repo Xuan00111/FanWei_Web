@@ -12,6 +12,28 @@
 - `GET /projects/{p}/relations/{s}/candidates?relation=peer&keyword=周` 返回分页结果。主管仅可为直属下属选人。跨部门仅允许本地预置模拟人员，正式环境等待乙方确认。旧关系详情、提交、批准共用范围检查。草稿项目须先发布。发布时冻结组织信息，HR 用 `GET /projects/{p}/organization-changes` 查调岗和停用差异。历史项目缺少快照时返回 404，不伪造历史。
 - 保存答案带 `attempt`、最新 `revision` 和完整 `answers`。冲突返回 409。交卷返回 `receipt_id`，它是办结事件标识，实际投递结果单独查询。`status` 为作答状态，`disposition` 为计分有效性。题本 `bank_version_id` 仍指向项目锁定的 `bank_id`。
 
+## C 组复核提醒与交接
+
+2026-12-16 本地增量，对应 [C 组 v0.5](../C组计分/README.md) 的提交 `354761b`。复核接口、计分规则和复核页面归 C 组。本次新增的投递查询参数可在本地演示后端 `/api/openapi.json` 核对。旧版静态 OpenAPI 未包含这些增量。
+
+### A 组已接通的部分
+
+1. B、C 在交卷事务内先确定 Task 的状态与轮次，再沿用 `enqueue(db, f"complete:{task.id}:{task.attempt}", "task_complete", task.rater_id, {"task_id": task.id, "attempt": task.attempt})`。A 在该事件首次入队时检查是否为当前作答人、当前轮次、`status=submitted` 且 `disposition=pending`。符合条件时为每个在职 HR 排队一条 `anomaly_review`，不依赖 flags，亦不因轮次大于 1 自动判待审。
+2. 去重键沿用 `anomaly:{task_id}:{attempt}:{hr_id}`。已有异常提醒沿用原记录，C 无需再发一套。办结和提醒随答卷事务一起回滚。若 C 在办结入队后才变更状态，已入队的办结事件不会重新触发检查，请保持调用顺序。
+3. 复核提醒只向 OA 传递 project_id、task_id、attempt 和登录入口 url。发送前重新核对项目、任务、轮次、待审状态和 HR 身份。旧提醒、已处置提醒或失效接收人会被跳过。手动重试失效通知返回 409。已经送达的消息本轮没有新增外部撤回协议，点击旧链接仍需业务端校验。
+4. 作答邀请按当前作答人和轮次核对，过期的催办从聚合消息中剔除。旧轮次的办结、撤销仍按原收件人、任务和轮次发送，适配器须按这三项匹配，不能按任务号关闭全部轮次。
+5. 管理端「消息投递」可按任务 ID、作答轮次查询。例如 `GET /api/deliveries?project=demo-project&task_id=t1&attempt=2`。结果仍为数组，增加 task_id。attempt 表示作答轮次，attempts 表示投递尝试次数。查聚合催办时请带 task_id 以匹配其中一项。旧办结载荷未含项目 ID 时由服务端关联任务查询。HR、平台管理员可查询，普通员工返回 403。
+
+### C 组待接入和验收
+
+**优先处理跨轮次误审。** 在隔离演示库让同一任务第一轮异常、HR 退回、第二轮再次异常。用未使用过的幂等键请求 `POST /api/projects/{project}/anomalies/{task}/valid?attempt=1`。本次实测得到 HTTP 200、`{"status":"valid","attempt":2}`，旧页面可以误审新答卷。当前接口未读取该参数。A 的消息过滤无法拦截已经发出的业务请求。
+
+- 建议 C 组页面从异常列表保存当时的 attempt，处置时一并提交。服务端在项目锁内核对项目、任务、轮次和已交待审状态。旧轮次、已处置或轮次缺失且无法确定的重发请求应拒绝并提示刷新。旧客户端兼容策略需 C 组确认。同一操作重试复用原键和原响应，指纹须含轮次，换决定或轮次时换键。覆盖 valid、excluded、resend 三种决定。验收时旧请求应返回 409，第二轮继续待审且不触发新的通知。
+- C 组按退回记录及 B 组换人边界识别重交，不能只用 attempt 判断。当前无异常重交仍自动有效，C 组接入后应令其在办结前进入待审，列表、按钮、复核接口、计分检查均按状态处理。A 组已模拟无标记待审状态验证消息，真实重交必审仍需 B、C 组联调。
+- 对照演示分数数组和个人快照，校验有效卷数、匿名空值及报告快照。重算后旧快照保持原值。整卷重填、仅补主观题、匿名规则与项目级细分权限不在本次改动中。
+
+复测入口在 `backend/tests/test_oa.py` 和 `backend/tests/test_platform.py`，模拟 OA 不调用外部服务。C 组样例位于 [计分结果](../C组计分/计分结果示例.json) 和 [报告快照](../C组计分/报告快照示例.json)。
+
 ## D 组接入
 
 - `GET /reports/{id}` 读取 `revision`。编辑使用 `PUT /reports/{id}?revision=当前值`，正文保留原有四段必填文字和可选反馈。送审、通过、客户确认、退回使用 `POST /reports/{id}/{action}?revision=当前值`，每次成功后换用新版本。过期版本返回 409。正式环境要求状态操作提供版本，演示环境兼容旧请求。

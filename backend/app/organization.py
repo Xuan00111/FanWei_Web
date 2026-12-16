@@ -1,15 +1,16 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .auth import admin, public_user, staff
 from .config import settings
 from .common import audit, get_or_404
 from .db import database
+from .delivery import current_payload
 from .directory import departments, search_people, page
 from .roster_sync import SyncBatch, synchronize
-from .models import Audit, Delivery, User
+from .models import Audit, Delivery, Task, User
 from .schemas import Role, RosterItem
 
 router = APIRouter(tags=["organization"])
@@ -93,25 +94,46 @@ def integration_status(_: User = Depends(staff)):
 @router.get("/deliveries")
 def delivery_list(project: str | None = None, event: str | None = None, batch_id: str | None = None,
                   report_id: str | None = None, status: str | None = None,
+                  task_id: str | None = Query(None, min_length=1, max_length=64),
+                  attempt: int | None = Query(None, ge=1),
                   db: Session = Depends(database), _: User = Depends(staff)):
-    query = select(Delivery)
-    for key, value in (("project_id", project), ("batch_id", batch_id), ("report_id", report_id)):
+    # Old task_complete payloads only carry task_id and attempt. Keep the wire
+    # format intact and recover the project for local delivery diagnostics.
+    primary = Delivery.payload["task_id"].as_string()
+    project_id = func.coalesce(Delivery.payload["project_id"].as_string(), Task.project_id)
+    round_no = Delivery.payload["attempt"].as_integer()
+    query = select(Delivery, project_id).outerjoin(
+        Task, and_(Delivery.kind == "task_complete", Task.id == primary))
+    if project:
+        query = query.where(project_id == project)
+    if task_id:
+        # One reminder can refer to several tasks, each with its own attempt.
+        grouped = Delivery.payload["attempts"][task_id].as_integer()
+        round_no = func.coalesce(grouped, round_no)
+        query = query.where(or_(primary == task_id, grouped.is_not(None)))
+    query = query.add_columns(round_no)
+    if attempt is not None:
+        query = query.where(round_no == attempt)
+    for key, value in (("batch_id", batch_id), ("report_id", report_id)):
         if value is not None:
             query = query.where(Delivery.payload[key].as_string() == value)
     if event:
         query = query.where(Delivery.kind == event)
     if status:
         query = query.where(Delivery.status == status)
-    rows = db.scalars(query.order_by(Delivery.created_at.desc(), Delivery.id).limit(200))
+    rows = db.execute(query.order_by(Delivery.created_at.desc(), Delivery.id).limit(200))
     return [{**{key: getattr(row, key) for key in
                  ("id", "kind", "recipient_id", "status", "attempts", "error", "created_at", "sent_at")},
-             **{key: row.payload.get(key) for key in ("project_id", "batch_id", "report_id", "attempt")}}
-            for row in rows]
+             "project_id": pid, "task_id": task_id or row.payload.get("task_id"), "attempt": attempt_no,
+             "report_id": row.payload.get("report_id"), "batch_id": row.payload.get("batch_id")}
+            for row, pid, attempt_no in rows]
 
 
 @router.post("/deliveries/{key}/retry")
 def retry_delivery(key: str, db: Session = Depends(database), actor: User = Depends(staff)):
-    get_or_404(db, Delivery, key)
+    job = get_or_404(db, Delivery, key)
+    if job.status == "failed" and current_payload(db, job) is None:
+        raise HTTPException(409, "任务轮次、处理状态或接收人权限已变化，不能重试该通知")
     changed = db.execute(update(Delivery).where(Delivery.id == key, Delivery.status == "failed")
                          .values(status="queued", error=None, lease_until=None))
     if not changed.rowcount:

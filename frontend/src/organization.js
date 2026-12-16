@@ -5,7 +5,7 @@ export async function organization({ page, user, roles, action, grid, status, ma
   const admin = user.role === 'admin'
   const query = new URLSearchParams(location.search)
   const filters = new URLSearchParams()
-  const fields = page === 'deliveries' ? { project: '项目 ID', event: '事件类型', report_id: '报告 ID', batch_id: '批次 ID' }
+  const fields = page === 'deliveries' ? { project: '项目 ID', event: '事件类型', task_id: '任务 ID', attempt: '作答轮次', report_id: '报告 ID', batch_id: '批次 ID' }
     : page === 'audit' ? { actor: '操作人 ID', action: '操作关键词', reference: '对象或批次 ID' }
     : page === 'people' ? { keyword: '姓名、工号或人员 ID', department_id: '部门 ID' } : {}
   for (const key of Object.keys(fields)) {
@@ -33,8 +33,10 @@ export async function organization({ page, user, roles, action, grid, status, ma
     const info = await request('/integrations/status')
     const readiness = `<div class="card">报告模型 · ${info.ai_enabled && info.ai_configured ? '已配置，待验证' : '模板模式'}
      　 OA 投递 · ${info.delivery_configured ? '已配置，待验证' : info.demo ? '模拟' : '未配置'}</div>`
-    return readiness + search + grid(['创建时间', '通知', '接收人', '状态', '尝试次数', '报告 / 批次', '操作'], rows.map(r =>
-      [esc(r.created_at), esc(r.kind), esc(r.recipient_id), status(r.status), esc(r.attempts),
+    return readiness + search + grid(['创建时间', '通知', '接收人', '任务 / 作答轮次', '状态', '投递尝试次数', '报告 / 批次', '操作'], rows.map(r =>
+      [esc(r.created_at), esc(r.kind), esc(r.recipient_id),
+        esc([r.task_id, r.attempt ? '第 ' + r.attempt + ' 轮' : ''].filter(Boolean).join(' / ') || '—'),
+        status(r.status), esc(r.attempts),
         esc([r.report_id, r.batch_id].filter(Boolean).join(' / ') || '—'),
         r.status === 'failed' ? btn('重试', 'retry', r.id) : '']))
   }

@@ -9,17 +9,43 @@ from sqlalchemy.exc import IntegrityError
 from .common import audit, locked_project
 from .db import SessionLocal, timestamp
 from .integrations import deliver, link_to
-from .models import Delivery, Participant, Project, Report, Task
+from .models import Delivery, Participant, Project, Report, Task, User
+
+def _enqueue_once(db, key, kind, recipient, payload):
+    if db.get(Delivery, key) is not None:
+        return False
+    try:
+        with db.begin_nested():
+            db.add(Delivery(id=key, kind=kind, recipient_id=recipient, payload=payload))
+            db.flush()
+    except IntegrityError:
+        if db.get(Delivery, key) is None:
+            raise
+        return False
+    return True
+
+
+def review_pending(task):
+    # C decides validity. A must not infer it from flags or the attempt number.
+    return task.status == "submitted" and task.disposition == "pending"
+
 
 def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
-    if db.get(Delivery, key) is None:
-        try:
-            with db.begin_nested():
-                db.add(Delivery(id=key, kind=kind, recipient_id=recipient, payload=payload))
-                db.flush()
-        except IntegrityError:
-            if db.get(Delivery, key) is None:
-                raise
+    if not _enqueue_once(db, key, kind, recipient, payload) or kind != "task_complete":
+        return
+    # The task owner records this event in the submission transaction. Reuse
+    # existing HR keys if the caller already enqueued a flagged-answer alert.
+    task = db.get(Task, payload["task_id"])
+    if (not task or task.rater_id != recipient or task.attempt != payload.get("attempt")
+            or not review_pending(task)):
+        return
+    reviewers = db.scalars(select(User.id).where(User.role == "hr", User.active.is_(True)))
+    for uid in reviewers:
+        _enqueue_once(db, f"anomaly:{task.id}:{task.attempt}:{uid}", "anomaly_review", uid, {
+            "project_id": task.project_id, "task_id": task.id, "attempt": task.attempt,
+            "url": link_to("scores", task.id, project=task.project_id),
+        })
+
 
 def release(db: Session, project: Project, report: Report, actor: str, mode: str, batch_id: str | None = None) -> str:
     if report.status == "published":
@@ -83,7 +109,41 @@ def pending_reminder(db, recipient, payload):
     ids = [t.id for t in tasks if t.attempt == attempts.get(t.id, payload.get("attempt", 1))]
     if not ids:
         return None
-    return {**payload, "task_ids": ids, "task_id": ids[0], "url": link_to("survey", ids[0])}
+    current = {**payload, "task_ids": ids, "task_id": ids[0], "url": link_to("survey", ids[0])}
+    if attempts:
+        current["attempts"] = {key: attempts[key] for key in ids if key in attempts}
+    return current
+
+
+def current_payload(db, job):
+    """Revalidate actionable messages on every send, including a manual retry.
+
+    Completion and cancellation belong to the original attempt even when a
+    replacement or a later submission already exists.
+    """
+    payload = job.payload
+    if job.kind not in ("task_create", "task_reminder", "anomaly_review"):
+        return payload
+    user = db.get(User, job.recipient_id)
+    if not user or not user.active:
+        return None
+    if job.kind == "task_reminder":
+        return pending_reminder(db, user.id, payload)
+    if not payload.get("task_id") or type(payload.get("attempt")) is not int:
+        return None
+    task = db.get(Task, payload["task_id"])
+    if (not task or task.project_id != payload.get("project_id")
+            or task.attempt != payload.get("attempt")):
+        return None
+    if job.kind == "anomaly_review":
+        if user.role != "hr" or not review_pending(task) or not payload.get("url"):
+            return None
+        # Never forward questionnaire contents or review notes to OA.
+        return {k: payload[k] for k in ("project_id", "task_id", "attempt", "url")}
+    if (task.rater_id != user.id or task.status != "pending"
+            or db.get(Delivery, f"cancel:{task.id}:{task.attempt}")):
+        return None
+    return payload
 
 
 def cycle_once():
@@ -108,12 +168,12 @@ def cycle_once():
             if not claimed:
                 continue
             job = db.get(Delivery, key)
-            kind, recipient, payload, attempts = job.kind, job.recipient_id, job.payload, job.attempts
-            if kind == "task_reminder":
-                payload = pending_reminder(db, recipient, payload)
-                if not payload:
-                    job.status, job.lease_until, job.error = "skipped", None, None
-                    continue
+            kind, recipient, attempts = job.kind, job.recipient_id, job.attempts
+            payload = current_payload(db, job)
+            if payload is None:
+                job.status, job.lease_until, job.error = "skipped", None, None
+                job.attempts -= 1
+                continue
         retry_at = None
         try:
             state, error = deliver(kind, recipient, payload, key), None

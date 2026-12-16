@@ -1,4 +1,6 @@
-"""A/B/D integration checks. No network, no persistent database."""
+"""A/B/C/D integration checks. No network, no persistent database."""
+import json
+from pathlib import Path
 from dataclasses import replace
 from datetime import datetime, timezone
 
@@ -267,3 +269,71 @@ class PlatformTests(TestCase):
             ])
         self.assertEqual(self.call("GET", "/reports/" + valid["id"])["status"], "published")
         self.assertEqual(self.call("GET", "/reports/" + stale["id"])["status"], "confirmed")
+
+    def test_c_score_and_report_snapshot_examples(self):
+        examples = Path(__file__).resolve().parents[2] / "docs" / "接口文档" / "C组计分"
+        expected = json.loads((examples / "计分结果示例.json").read_text(encoding="utf8"))
+        snapshot = json.loads((examples / "报告快照示例.json").read_text(encoding="utf8"))
+        base = "/projects/demo-project"
+        self.login("rater-demo")
+        for path in ("/scores", "/anomalies", "/answers.csv"):
+            self.call("GET", base + path, status=403)
+        task = next(t for t in self.call("GET", "/tasks") if t["status"] == "pending")
+        path = "/tasks/" + task["id"]
+        rev = self.call("POST", path + "/start")["revision"]
+        submit = {"answers": {"q1": 3, "q2": 4, "q3": 5}, "attempt": 1, "revision": rev, "submit": True}
+        self.call("PUT", path + "/answers", submit, key="sample")
+        self.login("hr-demo")
+        self.call("POST", base + "/score", status=409)
+        self.call("POST", base + "/close")
+        self.assertEqual(self.call("POST", base + "/score"), {"calculated": 3})
+        actual = self.call("GET", base + "/scores")
+        self.assertCountEqual(actual, expected)
+        report = self.call("POST", base + "/reports/subject-one", status=201)
+        self.assertEqual(report["score"], snapshot)
+        weights = {"weights": {"up": 25, "self": 25, "peer": 25, "down": 25}}
+        self.assertEqual(self.call("PUT", base + "/weights", weights)["calculated"], 3)
+        score = next(r for r in self.call("GET", base + "/scores") if r["subject_id"] == "subject-one")
+        self.assertNotEqual(score["weights"], snapshot["weights"])
+        self.assertEqual(self.call("GET", "/reports/" + report["id"])["score"], snapshot)
+        csv = self.client.get("/api" + base + "/answers.csv").raise_for_status()
+        self.assertTrue(csv.content.startswith(b"\xef\xbb\xbf"))
+        self.assertIn("answers.csv", csv.headers["content-disposition"])
+
+    def test_c_flagged_resend_idempotency_and_scoring_gate(self):
+        project = "/projects/demo-project"
+        self.login("rater-demo")
+        task = next(t["id"] for t in self.call("GET", "/tasks") if t["status"] == "pending")
+        path = "/tasks/" + task
+        review = project + "/anomalies/" + task
+
+        def submit(attempt):
+            self.login("rater-demo")
+            revision = self.call("POST", path + "/start")["revision"]
+            payload = {"answers": {"q1": None, "q2": None, "q3": None},
+                       "attempt": attempt, "revision": revision, "submit": True}
+            self.call("PUT", path + "/answers", payload, key=f"answer-{attempt}")
+            self.call("POST", review + "/valid", status=403)
+            self.login("hr-demo")
+            alert, = self.call("GET", project + "/anomalies")
+            self.assertEqual((alert["id"], alert["disposition"], alert["attempt"]), (task, "pending", attempt))
+            jobs = self.call("GET", f"/deliveries?task_id={task}&attempt={attempt}&event=anomaly_review")
+            self.assertEqual([r["id"] for r in jobs], [f"anomaly:{task}:{attempt}:hr-demo"])
+
+        submit(1)
+        resend = review + "/resend"
+        ack = self.call("POST", resend, key="review-1")
+        self.assertEqual(ack, {"status": "pending", "attempt": 2})
+        self.assertEqual(self.call("POST", resend, key="review-1"), ack)
+        self.call("POST", review + "/valid", status=409, key="review-1")
+        submit(2)
+        self.assertEqual(self.call("POST", resend, key="review-1"), ack)
+        self.assertEqual(self.call("GET", project + "/anomalies")[0]["attempt"], 2)
+        self.call("POST", project + "/close")
+        self.call("POST", project + "/score", status=409)
+        self.call("POST", resend, status=409, key="review-2-resend")
+        self.assertEqual(self.call("POST", review + "/excluded", key="review-2"),
+                         {"status": "excluded", "attempt": 2})
+        self.call("POST", project + "/score")
+        scores = self.call("GET", project + "/scores")
+        self.assertEqual(next(r for r in scores if r["subject_id"] == "subject-one")["valid_count"], 3)

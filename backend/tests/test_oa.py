@@ -18,7 +18,7 @@ from app.assessment_workflow import issue_tasks
 from app.config import settings
 from app.db import Base
 from app.delivery import cycle_once, enqueue
-from app.models import Delivery, Project, Task
+from app.models import Delivery, Project, Task, User
 from app.seed import seed
 
 
@@ -154,6 +154,128 @@ class OAIntegration(unittest.TestCase):
             cycle_once()
         self.assertEqual(self.oa.get("/inbox").json(), [])
         self.assertEqual([row["event"] for row in self.oa.get("/events").json()], ["task_create", "task_cancel"])
+
+    def test_review_notice_uses_pending_state_not_flags(self):
+        # Simulate the state the C handler will write before enqueueing the
+        # completion. The current C handler does not yet force clean rechecks.
+        with self.sessions.begin() as db:
+            db.add_all([User(id="second-hr", role="hr", name="模拟复核", department="模拟"),
+                        User(id="inactive-hr", role="hr", name="停用", department="模拟", active=False)])
+            row = db.scalar(select(Task).where(Task.status == "pending"))
+            row.status, row.disposition, row.attempt, row.flags = "submitted", "pending", 2, []
+            row.answers = {"q4": "不能进入消息"}
+            task = row.id
+            for _ in range(2):
+                enqueue(db, f"complete:{task}:2", "task_complete", row.rater_id, {"task_id": task, "attempt": 2})
+        cycle_once()
+        reviews = [e for e in self.oa.get("/events").json() if e["event"] == "anomaly_review"]
+        self.assertCountEqual([e["recipient_id"] for e in reviews], ["hr-demo", "second-hr"])
+        for event in reviews:
+            self.assertEqual(event["idempotency_key"], f"anomaly:{task}:2:" + event["recipient_id"])
+            data = event["payload"]
+            self.assertEqual(set(data), {"task_id", "attempt", "project_id", "url"})
+            self.assertEqual((data["project_id"], data["task_id"], data["attempt"]), ("demo-project", task, 2))
+            self.assertEqual(parse_qs(urlsplit(data["url"]).query),
+                             {"page": ["scores"], "id": [task], "project": ["demo-project"]})
+        self.login("hr-demo")
+        url = f"/api/deliveries?project=demo-project&task_id={task}"
+        jobs = self.client.get(url + "&attempt=2").raise_for_status().json()
+        self.assertCountEqual([e["kind"] for e in jobs], ["anomaly_review", "anomaly_review", "task_complete"])
+        self.assertTrue(all(e["task_id"] == task and e["attempt"] == 2 for e in jobs))
+        self.assertNotIn("不能进入消息", str(jobs))
+        self.assertEqual(self.client.get(url + "&attempt=1").json(), [])
+        self.assertEqual(self.client.get(url + "&attempt=0").status_code, 422)
+        self.login("rater-demo")
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_review_and_completion_roll_back_with_answer(self):
+        with self.sessions() as db:
+            row = db.scalar(select(Task).where(Task.status == "pending"))
+            row.status, row.disposition = "submitted", "pending"
+            enqueue(db, f"complete:{row.id}:1", "task_complete", row.rater_id,
+                    {"task_id": row.id, "attempt": 1})
+            self.assertEqual(len(list(db.scalars(select(Delivery)))), 2)
+            db.rollback()
+        with self.sessions() as db:
+            self.assertIsNone(db.scalar(select(Delivery)))
+
+    def test_valid_later_attempt_alone_does_not_trigger_review(self):
+        with self.sessions.begin() as db:
+            row = db.scalar(select(Task).where(Task.status == "pending"))
+            row.status, row.disposition, row.attempt = "submitted", "valid", 2
+            enqueue(db, f"complete:{row.id}:2", "task_complete", row.rater_id,
+                    {"task_id": row.id, "attempt": 2})
+        cycle_once()
+        self.assertEqual([e["event"] for e in self.oa.get("/events").json()], ["task_complete"])
+
+    def test_old_review_skipped_and_late_completion_still_sent(self):
+        with self.sessions.begin() as db:
+            row = db.scalar(select(Task).where(Task.status == "pending"))
+            task = row.id
+            for attempt in (1, 2):
+                row.status, row.disposition, row.attempt = "submitted", "pending", attempt
+                enqueue(db, f"complete:{task}:{attempt}", "task_complete", row.rater_id,
+                        {"task_id": task, "attempt": attempt})
+        cycle_once()
+        events = self.oa.get("/events").json()
+        self.assertCountEqual([(e["event"], e["payload"]["attempt"]) for e in events],
+                              [("anomaly_review", 2), ("task_complete", 2), ("task_complete", 1)])
+        with self.sessions() as db:
+            self.assertEqual(db.get(Delivery, f"anomaly:{task}:1:hr-demo").status, "skipped")
+
+    def test_review_retry_checks_state_and_rechecks_recipient_at_dispatch(self):
+        with self.sessions.begin() as db:
+            row = db.scalar(select(Task).where(Task.status == "pending"))
+            row.status, row.disposition = "submitted", "pending"
+            key = f"anomaly:{row.id}:1:hr-demo"
+            enqueue(db, f"complete:{row.id}:1", "task_complete", row.rater_id,
+                    {"task_id": row.id, "attempt": 1})
+            db.get(Delivery, key).status = "failed"
+            row.disposition = "valid"
+        self.login("admin-demo")
+        retry = "/api/deliveries/" + key + "/retry"
+        self.assertEqual(self.client.post(retry).status_code, 409)
+        with self.sessions.begin() as db:
+            db.get(Task, row.id).disposition = "pending"
+        self.client.post(retry).raise_for_status()
+        with self.sessions.begin() as db:
+            db.get(User, "hr-demo").role = "employee"
+        cycle_once()
+        self.assertEqual([e["event"] for e in self.oa.get("/events").json()], ["task_complete"])
+        with self.sessions() as db:
+            self.assertEqual(db.get(Delivery, key).status, "skipped")
+
+    def test_replacement_cannot_receive_previous_invitation_or_reminder(self):
+        with self.sessions.begin() as db:
+            task = db.scalar(select(Task).where(Task.status == "pending"))
+            old = task.rater_id
+            project = db.get(Project, task.project_id)
+            issue_tasks(db, project, [task])
+            enqueue(db, "old-reminder", "task_reminder", old, {
+                "task_id": task.id, "task_ids": [task.id], "project_id": task.project_id, "attempts": {task.id: 1}})
+            task.rater_id, task.attempt = "admin-demo", 2
+            issue_tasks(db, project, [task])
+        cycle_once()
+        event, = self.oa.get("/events").json()
+        self.assertEqual((event["event"], event["recipient_id"], event["payload"]["attempt"]),
+                         ("task_create", "admin-demo", 2))
+
+    def test_aggregated_reminder_filters_by_individual_attempt(self):
+        with self.sessions.begin() as db:
+            task = db.scalar(select(Task).where(Task.status == "pending"))
+            task.attempt = 3
+            enqueue(db, "reminder", "task_reminder", task.rater_id, {
+                "task_id": "stale", "task_ids": ["stale", task.id], "project_id": task.project_id,
+                "attempts": {"stale": 1, task.id: 3}})
+        self.login("hr-demo")
+        url = f"/api/deliveries?task_id={task.id}&attempt="
+        self.assertEqual(self.client.get(url + "1").json(), [])
+        job, = self.client.get(url + "3").raise_for_status().json()
+        self.assertEqual((job["task_id"], job["attempt"]), (task.id, 3))
+        cycle_once()
+        reminder, = self.oa.get("/events").json()
+        self.assertEqual(reminder["payload"]["attempts"], {task.id: 3})
+        self.assertEqual(reminder["payload"]["task_ids"], [task.id])
 
     def test_network_backoff_and_business_rejection(self):
         with self.sessions.begin() as db:

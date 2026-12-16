@@ -88,3 +88,20 @@ test('组织批次展示变更字段，审计支持按操作和批次查找', as
   expect(params.get('action')).toBe('同步')
   await expect(page.getByText('<b>模拟批次</b>')).toBeVisible()
 })
+
+test('消息投递按任务与作答轮次核对，投递尝试次数独立显示', async ({page}) => {
+  await mock(page, {'/auth/capabilities':{}, '/auth/me':{id:'h',name:'经办人',role:'hr'},
+    '/integrations/status':{}, '/deliveries':[{id:'anomaly:t1:2:h',kind:'anomaly_review',
+      task_id:'t1',attempt:2,attempts:3,created_at:'2026-12-16',status:'sent',recipient_id:'h'}]})
+  await page.goto('/?page=deliveries')
+  await page.getByLabel('任务 ID').fill('t1')
+  await page.getByLabel('作答轮次').fill('2')
+  const next = page.waitForRequest(r=>r.url().includes('/api/deliveries?'))
+  await page.getByRole('button',{name:'查询'}).click()
+  const params = new URL((await next).url()).searchParams
+  expect(params.get('task_id')).toBe('t1')
+  expect(params.get('attempt')).toBe('2')
+  const row = page.locator('tr').filter({hasText:'anomaly_review'})
+  await expect(row).toContainText('t1 / 第 2 轮')
+  await expect(row.getByText('3',{exact:true})).toBeVisible()
+})
