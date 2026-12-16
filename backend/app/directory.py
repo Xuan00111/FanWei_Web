@@ -162,11 +162,18 @@ def candidates(db, project, subject, actor, keyword="", relation=None):
     if keyword.strip():
         query = query.where(User.name.contains(keyword.strip(), autoescape=True))
     results = []
+    target = db.get(User, subject) if relation == "up" else None
+    manager_id = target.manager_id if target else None
     for u in db.scalars(query):
         if u.id not in allowed:
             continue
-        valid = relation is None or (relation == "self") == (u.id == subject)
+        if relation == "up":
+            valid = u.id == manager_id and u.id != subject and u.role in {"manager", "hr", "admin"}
+            reason = "DIRECT_MANAGER_REQUIRED"
+        else:
+            valid = relation is None or (relation == "self") == (u.id == subject)
+            reason = "SELF_MISMATCH"
         results.append({"id": u.id, "name": u.name, "department": u.department, "active": u.active,
                         "user_id": u.id, "display_name": u.name, "department_name": u.department,
-                        "selectable": valid, "reason_code": None if valid else "SELF_MISMATCH"})
+                        "selectable": valid, "reason_code": None if valid else reason})
     return results

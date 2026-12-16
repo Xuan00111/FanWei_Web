@@ -85,6 +85,10 @@ class PlatformTests(TestCase):
         def choices():
             return {r["user_id"] for r in self.call("GET", rel + "/candidates?relation=peer")["items"]}
         self.assertIn("rater-demo", choices())
+        upper = self.call("GET", rel + "/candidates?relation=up")["items"]
+        self.assertEqual([r["user_id"] for r in upper if r["selectable"]], ["manager-demo"])
+        self.assertEqual(next(r for r in upper if r["user_id"] == "rater-demo")["reason_code"],
+                         "DIRECT_MANAGER_REQUIRED")
         listed = self.call("GET", rel)
         risky = {"assignments": listed["assignments"] + [{"rater_id": "rater-demo", "relation": "down"}]}
         with patch("app.directory.settings", replace(settings, demo=False)):
@@ -241,3 +245,25 @@ class PlatformTests(TestCase):
         self.assertEqual(self.call("GET", "/organization/batches")[0]["status"], "failed")
         self.call("POST", "/organization/import", [dict(row, id="admin-demo", active=False)], 400)
         self.assertEqual(self.call("GET", "/auth/me")["role"], "admin")
+
+    def test_mixed_report_release_keeps_stale_row_unopened(self):
+        self.login("hr-demo")
+        project = "/projects/demo-project"
+        self.call("POST", project + "/close")
+        self.call("POST", project + "/score")
+        rows = []
+        for subject in ("subject-one", "subject-two"):
+            row = self.call("POST", project + "/reports/" + subject, status=201)
+            for action in ("review", "approve", "confirm"):
+                row = self.call("POST", f"/reports/{row['id']}/{action}?revision={row['revision']}")
+            rows.append(row)
+        valid, stale = rows
+        payload = {"report_ids": [valid["id"], stale["id"]],
+                   "revisions": {valid["id"]: valid["revision"], stale["id"]: stale["revision"] - 1}}
+        with patch("app.results.settings", replace(settings, demo=False)):
+            self.assertEqual(self.call("POST", project + "/send", payload), [
+                {"id": valid["id"], "status": "queued"},
+                {"id": stale["id"], "status": "revision_conflict"},
+            ])
+        self.assertEqual(self.call("GET", "/reports/" + valid["id"])["status"], "published")
+        self.assertEqual(self.call("GET", "/reports/" + stale["id"])["status"], "confirmed")
