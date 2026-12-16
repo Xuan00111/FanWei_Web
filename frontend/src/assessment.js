@@ -92,7 +92,8 @@ async function survey({ id, action, guards, main, mobile }) {
       busy = true
       form.inert = submit
       try {
-        const result = await request(path + '/answers', 'PUT', { answers, submit, revision: t.revision })
+        const result = await request(path + '/answers', 'PUT', { answers, submit, revision: t.revision, attempt: t.attempt },
+          { idempotencyKey: submit ? 'answer-' + id + '-' + t.attempt + '-' + t.revision : undefined })
         t.revision = result.revision
         dirty = edits !== version
         if (submit) location.replace('?page=tasks')
@@ -123,6 +124,7 @@ async function relationships({ id, project, staff, main, grid, action, status })
   const path = `/projects/${enc(pid)}/relations/${enc(id)}`
   const data = await request(path)
   const editable = ['draft', 'returned'].includes(data.review)
+  const notice = data.unavailable_count ? window.App.alert('info', '名单中有人员不在当前可选范围，请核对组织变动。跨部门选人仅开放给模拟人员。') : ''
   const selected = new Map(data.assignments.map(a => [a.rater_id, a.relation]))
   const rows = data.candidates.filter(u => editable || selected.has(u.id)).map(u => [
     esc(u.name), esc(u.department), editable ?
@@ -145,7 +147,7 @@ async function relationships({ id, project, staff, main, grid, action, status })
     location.reload()
   })
   const subject = data.candidates.find(u => u.id === id)
-  return `<div class="card">${esc(subject?.name || id)} · ${status(data.review)}
+  return notice + `<div class="card">${esc(subject?.name || id)} · ${status(data.review)}
     <textarea placeholder="申请豁免时填写原因" ${editable ? '' : 'disabled'}>${esc(data.exemption?.reason)}</textarea>
     ${editable ? btn('保存草稿', 'assign', 'draft') + btn('提交关系', 'assign', 'submit', 'primary') : ''}
     ${staff && data.review === 'review' ? btn('退回', 'review', 'reject') + btn('通过并发放', 'review', 'approve', 'primary') : ''}

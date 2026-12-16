@@ -1,3 +1,4 @@
+from hashlib import sha256
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -20,7 +21,7 @@ def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
             if db.get(Delivery, key) is None:
                 raise
 
-def release(db: Session, project: Project, report: Report, actor: str, mode: str) -> str:
+def release(db: Session, project: Project, report: Report, actor: str, mode: str, batch_id: str | None = None) -> str:
     if report.status == "published":
         return "already_sent"
     if report.status != "confirmed":
@@ -33,7 +34,7 @@ def release(db: Session, project: Project, report: Report, actor: str, mode: str
     report.status = "published"
     report.published_at = timestamp()
     enqueue(db, f"report:{report.id}", "report_release", report.subject_id, {
-        "project_id": project.id, "report_id": report.id, "version": report.version,
+        "batch_id": batch_id or report.id, "project_id": project.id, "report_id": report.id, "version": report.version,
         "mode": mode, "message": project.notice_templates.get("report", ""), "url": link_to("my-report", report.id)})
     audit(db, actor, "报告开放并排队通知", report.id, mode)
     return "queued"
@@ -53,6 +54,36 @@ def cancel_pending_tasks(db: Session, project_id: str):
         enqueue(db, f"cancel:{task.id}:{task.attempt}", "task_cancel", task.rater_id, {
             "project_id": project_id, "task_id": task.id, "attempt": task.attempt,
         })
+
+
+def finish_relations(db, project, subject, kind):
+    """Match each original OA message, including reminders, by its unique key."""
+    jobs = db.scalars(select(Delivery).where(
+        Delivery.kind == kind, Delivery.payload["project_id"].as_string() == project,
+        Delivery.payload["subject_id"].as_string() == subject)).all()
+    for job in jobs:
+        key = "done:" + sha256(job.id.encode()).hexdigest()
+        if job.status == "queued" and job.attempts == 0:
+            job.status = "skipped"
+        elif job.status != "skipped":
+            enqueue(db, key, kind + "_complete", job.recipient_id, {
+                "project_id": project, "subject_id": subject, "original_key": job.id,
+            })
+
+
+def pending_reminder(db, recipient, payload):
+    project = db.get(Project, payload["project_id"])
+    now = timestamp()
+    if (not project or project.status != "active" or (project.end_at and project.end_at <= now)
+            or (project.start_at and project.start_at > now)):
+        return None
+    attempts = payload.get("attempts", {})
+    tasks = db.scalars(select(Task).where(Task.id.in_(payload["task_ids"]), Task.project_id == project.id,
+                                           Task.rater_id == recipient, Task.status == "pending").order_by(Task.id))
+    ids = [t.id for t in tasks if t.attempt == attempts.get(t.id, payload.get("attempt", 1))]
+    if not ids:
+        return None
+    return {**payload, "task_ids": ids, "task_id": ids[0], "url": link_to("survey", ids[0])}
 
 
 def cycle_once():
@@ -78,6 +109,11 @@ def cycle_once():
                 continue
             job = db.get(Delivery, key)
             kind, recipient, payload, attempts = job.kind, job.recipient_id, job.payload, job.attempts
+            if kind == "task_reminder":
+                payload = pending_reminder(db, recipient, payload)
+                if not payload:
+                    job.status, job.lease_until, job.error = "skipped", None, None
+                    continue
         retry_at = None
         try:
             state, error = deliver(kind, recipient, payload, key), None

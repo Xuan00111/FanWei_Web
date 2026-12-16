@@ -106,6 +106,10 @@ class ReportReleaseWorkflow(unittest.TestCase):
             assignments = [{"rater_id": person, "relation": relation} for person, relation in (
                 ("subject-one", "self"), ("manager-demo", "up"), ("peer-demo", "peer"), ("rater-demo", "down"))]
             call("POST", "/auth/demo/manager-demo")
+            call("PUT", rel_url, {"assignments": assignments}, status=409)
+            call("POST", "/auth/demo/hr-demo")
+            call("POST", f"/projects/{project_id}/publish")
+            call("POST", "/auth/demo/manager-demo")
             call("PUT", rel_url, {"assignments": assignments})
             call("POST", "/auth/demo/rater-demo")
             self.assertFalse(any(t["project_id"] == project_id for t in call("GET", "/tasks")))

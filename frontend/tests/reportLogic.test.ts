@@ -5,7 +5,7 @@ import type { Report, ReportContent } from '../src/api.ts'
 
 const content: ReportContent = { summary: '原解读', strengths: '优势', development: '发展项', actions: '建议', feedback: '' }
 function report(id: string, version = 1, status = 'published', project_id = 'project-one', subject_id = 'one'): Report {
-  return { id, version, status, project_id, subject_id, project: project_id, subject: subject_id,
+  return { id, revision: 1, version, status, project_id, subject_id, project: project_id, subject: subject_id,
     department: '部门', source: 'template', content: { ...content },
     score: { overall: 4, dimensions: {}, valid_count: 3 }, notification_status: null,
     manual_only: false, confirmed_at: null, published_at: null }
@@ -34,9 +34,9 @@ test('提交审核先保存编辑内容，再提交最新草稿', async () => {
   const calls: string[] = []
   const result = await applyReportAction(row, draft, 'review', async (url, method, body) => {
     calls.push(`${method} ${url}`)
-    return { ...row, content: body ?? draft, status: method === 'PUT' ? 'draft' : 'review' }
+    return { ...row, revision: row.revision + 1, content: body ?? draft, status: method === 'PUT' ? 'draft' : 'review' }
   }, saved => assert.equal(saved.content.summary, draft.summary))
-  assert.deepEqual(calls, ['PUT /reports/draft', 'POST /reports/draft/review'])
+  assert.deepEqual(calls, ['PUT /reports/draft?revision=1', 'POST /reports/draft/review?revision=2'])
   assert.equal(result.report.status, 'review')
 })
 

@@ -46,12 +46,16 @@ export async function applyReportAction(
   saved: (report: Report) => void,
 ): Promise<{ report: Report; requiresReview: boolean }> {
   let current = report
+  const endpoint = (action = '') => {
+    const path = '/reports/' + encodeURIComponent(current.id) + action
+    return current.revision == null ? path : path + '?revision=' + current.revision
+  }
   if (action === 'save' || contentChanged(report, draft)) {
-    current = await request(`/reports/${report.id}`, 'PUT', { ...draft })
+    current = await request(endpoint(), 'PUT', { ...draft })
     // Update local state immediately, even if the following action fails.
     saved(current)
     if (action !== 'review') return { report: current, requiresReview: action !== 'save' }
   }
-  if (action !== 'save') current = await request(`/reports/${report.id}/${action}`, 'POST')
+  if (action !== 'save') current = await request(endpoint('/' + action), 'POST')
   return { report: current, requiresReview: false }
 }

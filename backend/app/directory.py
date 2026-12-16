@@ -1,0 +1,172 @@
+"""Organization data used by the OA importer and assessment authorization."""
+from hashlib import sha256
+
+from fastapi import HTTPException
+from sqlalchemy import ForeignKey, JSON, select
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .common import is_staff
+from .config import settings
+from .db import Base, identifier, timestamp
+from .models import EmployeeProfile, User
+
+
+class DirectoryEntry(Base):
+    __tablename__ = "directory_entries"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    department_id: Mapped[str]
+    parent_id: Mapped[str | None]
+    position: Mapped[str | None]
+    synthetic: Mapped[bool] = mapped_column(default=False)
+
+
+class DirectoryVersion(Base):
+    __tablename__ = "directory_version"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    revision: Mapped[str] = mapped_column(default=identifier)
+    synced_at: Mapped[str] = mapped_column(default=timestamp)
+
+
+class Publication(Base):
+    __tablename__ = "project_publications"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    snapshot_id: Mapped[str] = mapped_column(default=identifier, unique=True)
+    captured_at: Mapped[str] = mapped_column(default=timestamp)
+    roster: Mapped[dict] = mapped_column(JSON)
+
+
+def legacy_department(name):
+    return "flat-" + sha256(name.encode()).hexdigest()[:24]
+
+
+def directory_id(user, entry):
+    return entry.department_id if entry else legacy_department(user.department)
+
+
+def record_import(db, rows, synthetic=False):
+    entries = {e.user_id: e for e in db.scalars(select(DirectoryEntry))}
+    for row in rows:
+        entry = entries.get(row.id)
+        if entry is None:
+            entry = DirectoryEntry(user_id=row.id)
+            db.add(entry)
+        entry.department_id = getattr(row, "department_id", None) or legacy_department(row.department)
+        entry.parent_id = getattr(row, "parent_department_id", None)
+        entry.position = getattr(row, "position", None)
+        entry.synthetic = synthetic
+    db.flush()
+    tree = departments(db)
+    # Validate the final merged tree, including parents from earlier batches.
+    for node in tree:
+        seen = set()
+        while node:
+            if node not in tree or node in seen:
+                raise HTTPException(400, "部门上级不存在或存在循环")
+            seen.add(node)
+            node = tree[node]["parent_id"]
+    db.merge(DirectoryVersion(id=1, revision=identifier(), synced_at=timestamp()))
+
+
+def departments(db):
+    tree = {}
+    for user, entry in db.execute(select(User, DirectoryEntry).outerjoin(DirectoryEntry).order_by(User.department, User.id)):
+        key = directory_id(user, entry)
+        node = {"id": key, "name": user.department, "parent_id": entry.parent_id if entry else None}
+        if tree.setdefault(key, node) != node:
+            raise HTTPException(400, "同一部门 ID 的名称或上级不一致")
+    return tree
+
+
+def identity(db, user):
+    entry = db.get(DirectoryEntry, user.id)
+    sync = db.get(DirectoryVersion, 1)
+    permissions = ["tasks.own", "reports.read"]
+    if user.role == "manager" or is_staff(user):
+        permissions.append("relations.assign")
+    if is_staff(user):
+        permissions += ["people.read", "projects.manage", "relations.review", "scores.manage",
+                        "reports.edit", "reports.review", "reports.confirm", "reports.send", "deliveries.retry"]
+    if user.role == "admin":
+        permissions += ["organization.import", "people.role"]
+    return {"user_id": user.id, "roles": [user.role], "permissions": permissions,
+            "department_id": directory_id(user, entry), "position": entry.position if entry else None,
+            "scope": {"assignment": "all" if is_staff(user) else "direct" if user.role == "manager" else "none",
+                      "cross_department": "synthetic_only" if settings.demo and entry and entry.synthetic else "disabled"},
+            "org_snapshot_id": sync.revision if sync else None, "synced_at": sync.synced_at if sync else None}
+
+
+def page(rows, cursor, limit):
+    if cursor > len(rows):
+        raise HTTPException(400, "分页位置已失效，请重新查询")
+    end = cursor + limit
+    return {"items": rows[cursor:end], "total": len(rows), "next_cursor": end if end < len(rows) else None}
+
+
+def search_people(db, department_id, keyword, include_children, active_only):
+    accepted = {department_id}
+    if department_id and include_children:
+        tree = departments(db)
+        queue = [department_id]
+        while queue:
+            parent = queue.pop()
+            for key, node in tree.items():
+                if key not in accepted and node["parent_id"] == parent:
+                    accepted.add(key)
+                    queue.append(key)
+    query = (select(User, DirectoryEntry, EmployeeProfile).outerjoin(DirectoryEntry, DirectoryEntry.user_id == User.id)
+             .outerjoin(EmployeeProfile, EmployeeProfile.user_id == User.id).order_by(User.department, User.name, User.id))
+    if active_only:
+        query = query.where(User.active.is_(True))
+    if keyword.strip():
+        term = keyword.strip()
+        query = query.where(User.name.contains(term, autoescape=True) | User.id.contains(term, autoescape=True)
+                            | EmployeeProfile.employee_no.contains(term, autoescape=True))
+    active = set(db.scalars(select(User.id).where(User.active.is_(True))))
+    output = []
+    for user, entry, profile in db.execute(query):
+        dept = directory_id(user, entry)
+        if department_id and dept not in accepted:
+            continue
+        item = {k: getattr(user, k) for k in ("id", "name", "department", "manager_id", "role", "active")}
+        item.update(department_id=dept, position=entry.position if entry else None,
+                    manager_missing=user.manager_id not in active)
+        if not active_only:
+            item.update(employee_no=profile.employee_no if profile else None, level=profile.level if profile else None)
+        output.append(item)
+    return output
+
+
+def roster(db):
+    return {u.id: {"department_id": directory_id(u, e), "manager_id": u.manager_id, "active": u.active,
+                   "position": e.position if e else None, "synthetic": bool(e and e.synthetic)}
+            for u, e in db.execute(select(User, DirectoryEntry).outerjoin(DirectoryEntry))}
+
+
+def eligible_ids(db, project, subject, actor):
+    """Apply the same allowlist on read, write and approval. Imports never inherit demo access."""
+    current = roster(db)
+    frozen = db.get(Publication, project)
+    def permitted(people, key):
+        person, target = people.get(key), people.get(subject)
+        if not person or not target or not person["active"] or not target["active"]:
+            return False
+        if person["department_id"] == target["department_id"]:
+            return True
+        return settings.demo and person["synthetic"] and target["synthetic"] and people.get(actor.id, {}).get("synthetic")
+    return {key for key in current if permitted(current, key) and (not frozen or permitted(frozen.roster, key))}
+
+
+def candidates(db, project, subject, actor, keyword="", relation=None):
+    allowed = eligible_ids(db, project, subject, actor)
+    query = select(User).where(User.active.is_(True)).order_by(User.name, User.id)
+    if keyword.strip():
+        query = query.where(User.name.contains(keyword.strip(), autoescape=True))
+    results = []
+    for u in db.scalars(query):
+        if u.id not in allowed:
+            continue
+        valid = relation is None or (relation == "self") == (u.id == subject)
+        results.append({"id": u.id, "name": u.name, "department": u.department, "active": u.active,
+                        "user_id": u.id, "display_name": u.name, "department_name": u.department,
+                        "selectable": valid, "reason_code": None if valid else "SELF_MISMATCH"})
+    return results

@@ -16,6 +16,7 @@ class Settings:
     sso_identity_claim: str = value("SSO_IDENTITY_CLAIM", "sub")
     oa_delivery_url: str = value("OA_DELIVERY_URL")
     oa_roster_url: str = value("OA_ROSTER_URL")
+    oa_daily_sync: bool = value("OA_DAILY_SYNC", "false").lower() == "true"
     oa_token: str = value("OA_SERVICE_TOKEN")
     ai_base_url: str = value("AI_BASE_URL").rstrip("/")
     ai_key: str = value("AI_API_KEY")
