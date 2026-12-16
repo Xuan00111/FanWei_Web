@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm.exc import StaleDataError
 
-from . import assessment, auth, organization, results, talent, ninebox
+from . import assessment, auth, organization, scoring, results, talent, ninebox
 from .box_defaults import initialize_boxes
 from .config import settings
 from .db import Base, SessionLocal, engine
@@ -50,7 +50,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="360° 测评系统 API", version="0.1.0", lifespan=lifespan,
     docs_url="/api/docs" if settings.demo else None, openapi_url="/api/openapi.json" if settings.demo else None)
-for module in (auth, organization, assessment, results, talent, ninebox):
+for module in (auth, organization, assessment, scoring, results, talent, ninebox):
     app.include_router(module.router, prefix="/api")
 
 @app.get("/api/health")
