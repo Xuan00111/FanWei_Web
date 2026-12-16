@@ -6,8 +6,9 @@ from sqlalchemy import String, cast, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from .common import audit, locked_project
-from .db import SessionLocal, timestamp
+from .common import locked_project
+from . import grants
+from .db import SessionLocal, timestamp, identifier
 from .integrations import deliver, link_to
 from .models import Delivery, Participant, Project, Report, Task, User
 
@@ -47,23 +48,44 @@ def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
         })
 
 
-def release(db: Session, project: Project, report: Report, actor: str, mode: str, batch_id: str | None = None) -> str:
-    if report.status == "published":
-        return "already_sent"
-    if report.status != "confirmed":
-        return "not_confirmed"
-    if project.open_at and project.open_at > timestamp():
-        return "not_open"
-    person = db.get(Participant, (project.id, report.subject_id))
-    if mode == "auto" and (project.send_mode != "auto" or person is None or person.manual_only):
-        return "manual_only"
-    report.status = "published"
-    report.published_at = timestamp()
-    enqueue(db, f"report:{report.id}", "report_release", report.subject_id, {
-        "batch_id": batch_id or report.id, "project_id": project.id, "report_id": report.id, "version": report.version,
+def notify_report(db, project, report, grant, batch, mode):
+    # Each activation has a distinct identity. A retry reuses the stored job.
+    grant.notification_id = f"report:{report.id}:{identifier()}"
+    enqueue(db, grant.notification_id, "report_release", grant.recipient_id, {
+        "batch_id": batch, "project_id": project.id, "report_id": report.id, "version": report.version,
         "mode": mode, "message": project.notice_templates.get("report", ""), "url": link_to("my-report", report.id)})
-    audit(db, actor, "报告开放并排队通知", report.id, mode)
-    return "queued"
+
+
+def release(db, project, report, actor, mode, batch_id=None, expected_grants=None):
+    if report.status == "published":
+        return {"status": "already_sent"}
+    if report.status != "confirmed" or not report.confirmed_at or not report.confirmed_by:
+        return {"status": "not_confirmed"}
+    if project.open_at and project.open_at > timestamp():
+        return {"status": "not_open"}
+    person = db.get(Participant, (project.id, report.subject_id))
+    if not person or report.project_id != project.id:
+        return {"status": "unknown"}
+    if mode == "auto" and (project.send_mode != "auto" or person.manual_only):
+        return {"status": "manual_only"}
+    audience_version = grants.revision(db, report)
+    pending = [g for g in grants.entries(db, report).values() if g.status == "pending"]
+    if not pending:
+        return {"status": "report_grant_required"}
+    if mode == "manual" and expected_grants != audience_version:
+        return {"status": "grant_revision_conflict"}
+    eligible = grants.candidates(db, report)
+    if any(g.recipient_id not in eligible for g in pending):
+        return {"status": "invalid_report_recipient"}
+    grants.advance(db, report, audience_version)
+    report.status, report.published_at = "published", timestamp()
+    batch = batch_id or identifier()
+    for grant in pending:
+        grant.status = "active"
+        notify_report(db, project, report, grant, batch, mode)
+        grants.log(db, actor, report, "报告开放并排队通知", grant.recipient_id, result=mode)
+    return {"status": "queued", "authorized_count": len(pending), "notification_count": len(pending)}
+
 
 def auto_release(db: Session, project: Project):
     if project.send_mode == "auto" and (not project.open_at or project.open_at <= timestamp()):
@@ -122,6 +144,12 @@ def current_payload(db, job):
     replacement or a later submission already exists.
     """
     payload = job.payload
+    if job.kind == "report_release":
+        report = db.get(Report, payload["report_id"])
+        if not grants.has_grant(db, report, job.recipient_id):
+            return None
+        grant = db.get(grants.Grant, (report.id, job.recipient_id))
+        return payload if grant.notification_id == job.id else None
     if job.kind not in ("task_create", "task_reminder", "anomaly_review"):
         return payload
     user = db.get(User, job.recipient_id)

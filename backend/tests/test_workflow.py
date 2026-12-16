@@ -51,13 +51,19 @@ class ReportReleaseWorkflow(unittest.TestCase):
                 return call("POST", f"/reports/{ids[person]}/{path}")
 
             def batch(*subjects):
-                return call("POST", "/projects/demo-project/send", {"report_ids": [ids[s] for s in subjects]})
+                rows = [call("GET", "/reports/" + ids[s]) for s in subjects]
+                return call("POST", "/projects/demo-project/send", {"report_ids": [ids[s] for s in subjects],
+                    "revisions": {r["id"]: r["revision"] for r in rows},
+                    "grant_revisions": {r["id"]: r["grant_revision"] for r in rows}})
 
             self.assertEqual(batch("subject-one")[0]["status"], "not_confirmed")
             for person in ("subject-one", "subject-two"):
                 action(person, "review")
                 action(person, "approve")
-                action(person, "confirm")
+                confirmed = action(person, "confirm")
+                call("PATCH", "/reports/" + ids[person] + "/grants", {
+                    "revision": confirmed["revision"], "grant_revision": 0,
+                    "changes": [{"recipient_id": person, "can_view": True}]})
             for row in call("GET", "/reports"):
                 if row["subject_id"] in {"subject-one", "subject-two"}:
                     self.assertEqual(row["status"], "confirmed")
@@ -80,7 +86,7 @@ class ReportReleaseWorkflow(unittest.TestCase):
             self.assertEqual(rows["subject-three"]["status"], "draft")
             self.assertEqual(batch("subject-one", "subject-two", "subject-three"),
                 [{"id": ids["subject-one"], "status": "already_sent"},
-                 {"id": ids["subject-two"], "status": "queued"},
+                 {"id": ids["subject-two"], "status": "queued", "authorized_count": 1, "notification_count": 1},
                  {"id": ids["subject-three"], "status": "not_confirmed"}])
             self.assertEqual(batch("subject-two")[0]["status"], "already_sent")
             identity("subject-two")

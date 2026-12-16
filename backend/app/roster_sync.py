@@ -12,6 +12,7 @@ from .config import settings
 from .db import Base, SessionLocal, identifier, timestamp
 from .directory import DirectoryEntry, DirectoryVersion, directory_id, record_import
 from .integrations import fetch_roster
+from .grants import reconcile
 from .models import EmployeeProfile, Login, User
 
 
@@ -131,6 +132,8 @@ def synchronize(db, operator, rows=None, day=None):
         before = snapshot(db)
         apply_rows(db, rows, operator if not day else None)
         batch.counts, batch.changes = differences(rows, before, snapshot(db))
+        if batch.changes:
+            reconcile(db, operator)
         batch.imported = len(rows)
         batch.status, batch.finished_at = "success", timestamp()
         audit(db, operator, "同步组织", key, f"采纳 {len(rows)} 人，差异 {len(batch.changes)} 人")

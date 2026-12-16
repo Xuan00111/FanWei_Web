@@ -8,3 +8,9 @@
 .report-dims .report-scroll { flex:1 1 420px }
 .report-radar { margin:auto; width:min(100%,360px); text-align:center }
 .report-radar svg { max-width:100%; height:auto }
+
+#grantList label {display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 4px; border-top:1px solid #e3ebe9; overflow-wrap:anywhere}
+#grantList input {width:auto; accent-color:#14796c}
+#grantList label span {margin-left:auto; color:#14796c}
+#grantList p, #grantMessage {color:#536566; font-size:14px}
+#grantList .tools {margin-top:14px}

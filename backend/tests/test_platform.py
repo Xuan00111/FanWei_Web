@@ -47,6 +47,11 @@ class PlatformTests(TestCase):
     def login(self, uid):
         self.call("POST", "/auth/demo/" + uid)
 
+    def allow_self(self, row):
+        return self.call("PATCH", "/reports/" + row["id"] + "/grants", {
+            "revision": row["revision"], "grant_revision": row["grant_revision"],
+            "changes": [{"recipient_id": row["subject_id"], "can_view": True}]})["grant_revision"]
+
     def project(self):
         self.login("hr-demo")
         row = self.call("POST", "/projects", {"name": "联调", "bank_id": "demo-bank",
@@ -145,6 +150,7 @@ class PlatformTests(TestCase):
         body = {"report_ids": [report["id"]], "revisions": {report["id"]: original}}
         self.assertEqual(self.call("POST", base + "/send", body)[0]["status"], "revision_conflict")
         body["revisions"][report["id"]] = result["revision"]
+        body["grant_revisions"] = {report["id"]: self.allow_self(result)}
         queued = self.call("POST", base + "/send", body, key="batch")
         self.assertEqual(queued, self.call("POST", base + "/send", body, key="batch"))
         jobs = self.call("GET", "/deliveries?project=demo-project&event=report_release&report_id=" + report["id"])
@@ -193,6 +199,7 @@ class PlatformTests(TestCase):
             self.assertEqual(self.call("POST", project + "/send", payload)[0]["status"], "revision_conflict")
             self.assertEqual(self.call("GET", path)["status"], "confirmed")
             payload["revisions"] = {r["id"]: r["revision"]}
+            payload["grant_revisions"] = {r["id"]: self.allow_self(r)}
             self.assertEqual(self.call("POST", project + "/send", payload)[0]["status"], "queued")
 
     def test_daily_sync_shanghai_day_and_failed_fetch(self):
@@ -260,11 +267,12 @@ class PlatformTests(TestCase):
                 row = self.call("POST", f"/reports/{row['id']}/{action}?revision={row['revision']}")
             rows.append(row)
         valid, stale = rows
-        payload = {"report_ids": [valid["id"], stale["id"]],
+        versions = {r["id"]: self.allow_self(r) for r in rows}
+        payload = {"grant_revisions": versions, "report_ids": [valid["id"], stale["id"]],
                    "revisions": {valid["id"]: valid["revision"], stale["id"]: stale["revision"] - 1}}
         with patch("app.results.settings", replace(settings, demo=False)):
             self.assertEqual(self.call("POST", project + "/send", payload), [
-                {"id": valid["id"], "status": "queued"},
+                {"id": valid["id"], "status": "queued", "authorized_count": 1, "notification_count": 1},
                 {"id": stale["id"], "status": "revision_conflict"},
             ])
         self.assertEqual(self.call("GET", "/reports/" + valid["id"])["status"], "published")
@@ -337,3 +345,136 @@ class PlatformTests(TestCase):
         self.call("POST", project + "/score")
         scores = self.call("GET", project + "/scores")
         self.assertEqual(next(r for r in scores if r["subject_id"] == "subject-one")["valid_count"], 3)
+
+    def confirmed_report(self):
+        self.login("hr-demo")
+        base = "/projects/demo-project"
+        self.call("POST", base + "/close")
+        self.call("POST", base + "/score")
+        r = self.call("POST", base + "/reports/subject-one", status=201)
+        path = "/reports/" + r["id"]
+        for step in ("review", "approve", "confirm"):
+            r = self.call("POST", f"{path}/{step}?revision={r['revision']}")
+        return path, r
+
+    def change_grants(self, path, changes, status=200, key=None, versions=None):
+        current = versions or self.call("GET", path + "/grants")
+        return self.call("PATCH", path + "/grants", {
+            "revision": current["revision"], "grant_revision": current["grant_revision"],
+            "changes": [{"recipient_id": uid, "can_view": view} for uid, view in changes.items()]}, status, key)
+
+    def publish(self, r, version, key=None):
+        return self.call("POST", "/projects/demo-project/send", {"report_ids": [r["id"]],
+                         "grant_revisions": {r["id"]: version}, "revisions": {r["id"]: r["revision"]}}, key=key)[0]
+
+    def test_grant_chain_selection_revoke_and_restore(self):
+        from app.models import User
+        path, r = self.confirmed_report()
+        with self.sessions.begin() as db:
+            db.get(User, "manager-demo").manager_id = "peer-demo"
+        info = self.call("GET", path + "/grants")
+        self.assertEqual([p["id"] for p in info["candidates"]], ["subject-one", "manager-demo", "peer-demo"])
+        self.assertEqual(self.publish(r, 0)["status"], "report_grant_required")
+        change = {"subject-one": True, "peer-demo": True}
+        pending = self.change_grants(path, change, key="grant-a", versions=info)
+        self.assertEqual(pending, self.change_grants(path, change, key="grant-a", versions=info))
+        self.change_grants(path, {"manager-demo": True}, 409, versions=info)
+        self.login("subject-one")
+        self.call("GET", path, status=404)
+        self.call("GET", path + "/grants", status=403)
+        self.login("hr-demo")
+        self.assertEqual(self.publish(r, 0)["status"], "grant_revision_conflict")
+        ack = self.publish(r, 1, "send-a")
+        self.assertEqual(ack["notification_count"], 2)
+        self.assertEqual(ack, self.publish(r, 1, "send-a"))
+        self.login("manager-demo")
+        self.assertEqual(self.call("GET", "/reports"), [])
+        self.call("GET", path, status=404)
+        self.login("peer-demo")
+        self.assertNotIn("grants", self.call("GET", path))
+        self.call("GET", path + "/file", status=403)
+        self.assertEqual(self.call("POST", path + "/record-download", status=403)["detail"], "report_download_denied")
+        self.login("hr-demo")
+        self.change_grants(path, {"peer-demo": False})
+        self.login("peer-demo")
+        self.call("GET", path, status=404)
+        self.assertEqual(self.call("GET", "/reports"), [])
+        self.login("subject-one")
+        self.assertTrue(self.call("GET", path)["access"]["can_view"])
+        self.login("hr-demo")
+        self.change_grants(path, {"peer-demo": True})
+        jobs = self.call("GET", "/deliveries?report_id=" + r["id"])
+        self.assertCountEqual([j["status"] for j in jobs], ["skipped", "queued", "queued"])
+        actions = {a["action"] for a in self.call("GET", "/audit?reference=" + r["id"])}
+        self.assertTrue({"撤销报告授权", "恢复报告授权", "查看报告失败", "报告授权失败"} <= actions)
+
+    def test_grant_change_is_atomic_and_draft_reset_clears_pending(self):
+        path, r = self.confirmed_report()
+        self.change_grants(path, {"subject-one": True, "peer-demo": True}, 422)
+        self.assertEqual(self.call("GET", path + "/grants")["grants"], [])
+        self.call("PATCH", path + "/grants", {"revision": r["revision"], "grant_revision": 0,
+            "changes": [{"recipient_id": "subject-one", "can_view": True, "can_download": True}]}, 403)
+        self.allow_self(r)
+        self.call("POST", f"{path}/return?revision={r['revision']}")
+        self.change_grants(path, {"subject-one": True}, 409, versions=r)
+        self.assertEqual(self.call("GET", path + "/grants")["grants"][0]["status"], "revoked")
+
+    def test_grant_transfer_and_reassignment_never_restore_old_access(self):
+        path, r = self.confirmed_report()
+        self.change_grants(path, {"manager-demo": True})
+        self.publish(r, 1)
+        self.login("admin-demo")
+        for manager in ("peer-demo", "manager-demo"):
+            self.call("POST", "/organization/import", [{"id":"subject-one","name":"甲",
+                       "department":"生产管理部","manager_id":manager}])
+        for uid in ("subject-one","peer-demo","manager-demo"):
+            self.login(uid)
+            self.call("GET", path, status=404)
+        self.login("hr-demo")
+        self.assertEqual(self.call("GET", path + "/grants")["grants"][0]["status"], "revoked")
+
+    def test_grant_legacy_without_list_and_failure_retry(self):
+        from app.models import Report
+        from app.delivery import cycle_once
+        path, r = self.confirmed_report()
+        with self.sessions.begin() as db:
+            db.get(Report,r["id"]).status="published"
+        self.login("subject-one")
+        self.call("GET", path, status=404)
+        self.login("hr-demo")
+        self.change_grants(path, {"subject-one":True})
+        with patch("app.delivery.SessionLocal",self.sessions), patch("app.delivery.deliver",side_effect=ValueError()):
+            cycle_once()
+        job, = self.call("GET","/deliveries?report_id="+r["id"])
+        self.assertEqual(job["status"],"failed")
+        self.login("subject-one")
+        self.assertEqual(self.call("GET",path)["status"],"published")
+        self.login("hr-demo")
+        self.call("POST","/deliveries/"+job["id"]+"/retry")
+        self.change_grants(path, {"subject-one":False})
+        with patch("app.delivery.SessionLocal",self.sessions), patch("app.delivery.deliver") as send:
+            cycle_once()
+            send.assert_not_called()
+
+    def test_grant_version_isolation_and_no_list_auto_release(self):
+        from app.delivery import auto_release
+        from app.models import Project
+        path, r = self.confirmed_report()
+        with self.sessions.begin() as db:
+            project = db.get(Project, "demo-project")
+            project.send_mode = "auto"
+            auto_release(db, project)
+        self.assertEqual(self.call("GET", path)["status"], "confirmed")
+        self.publish(r, self.allow_self(r))
+        with patch("app.results.write_report", side_effect=TimeoutError()):
+            with self.assertRaises(TimeoutError):
+                self.client.post("/api/projects/demo-project/reports/subject-one")
+        self.login("subject-one")
+        self.assertEqual(self.call("GET", path)["status"], "published")
+        self.login("hr-demo")
+        next_report = self.call("POST", "/projects/demo-project/reports/subject-one", status=201)
+        self.assertEqual(next_report["version"], 2)
+        self.assertEqual(next_report["recipient_count"], 0)
+        self.login("subject-one")
+        self.call("GET", "/reports/" + next_report["id"], status=404)
+        self.assertEqual([item["id"] for item in self.call("GET", "/reports")], [r["id"]])

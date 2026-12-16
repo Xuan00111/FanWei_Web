@@ -1,6 +1,11 @@
+import { operationKey } from './reportGrants.js'
+import { reportReleasePayload } from './reportLogic.ts'
 import { request } from './api.ts'
 
-const outcomes = {queued:'已开放，通知排队中',already_sent:'已开放',not_confirmed:'未确认',not_open:'未到开放时间',unknown:'报告不存在'}
+export const outcomes = {
+  report_grant_required:'请先在报告详情保存授权名单', grant_revision_conflict:'授权名单已变化，请刷新',
+  revision_conflict:'报告已更新，请刷新', invalid_report_recipient:'授权对象已变化，请重新核对',
+  queued:'已开放，通知排队中',already_sent:'已开放',not_confirmed:'未确认',not_open:'未到开放时间',unknown:'报告不存在'}
 
 function localTime(iso) {
   if (!iso) return ''
@@ -25,7 +30,7 @@ export async function deliveryPanel({main,project,action,guards}, latest) {
     const controls=main.querySelectorAll('#deliveryPanel input,#deliveryPanel select,#deliveryPanel button')
     controls.forEach(el=>el.disabled=true)
     try {
-      return await request(base+path,method,body,{timeoutMs:15000})
+      return await request(base+path,method,body,{timeoutMs:15000,idempotencyKey:path==='/send'?operationKey():undefined})
     } catch(error) {
       if(error.status===0 || error.status===409 || error.status>=500) {
         uncertain=true
@@ -55,8 +60,8 @@ export async function deliveryPanel({main,project,action,guards}, latest) {
     const selected=new Set(Array.from(main.querySelectorAll('[name=recipient]:checked'),el=>el.value))
     const list=initial.filter(r=>selected.has(r.id))
     if(!list.length || list.length>250) throw new Error('请选择 1 至 250 份已确认报告')
-    if(!confirm(`开放「${config.name}」的 ${list.length} 份报告并通知本人？\n${list.map(r=>r.subject+' V'+r.version).join('、')}`)) return
-    const results=await write('/send','POST',{report_ids:list.map(r=>r.id)})
+    if(!confirm(`开放「${config.name}」的 ${list.length} 份报告并通知已授权读者？\n${list.map(r=>r.subject+' V'+r.version).join('、')}`)) return
+    const results=await write('/send','POST',reportReleasePayload(list))
     const labels=new Map(results.map(r=>[r.id,outcomes[r.status]]))
     window.alert(list.map(r=>r.subject+'：'+(labels.get(r.id)||'请核对状态')).join('\n'))
     location.reload()
@@ -69,7 +74,7 @@ export async function deliveryPanel({main,project,action,guards}, latest) {
       <p>仅手动发送</p><div class="tools">${people.join(' ')}</div>
       ${btn('保存发送设置','saveReportPolicy')}</details>
     ${initial.length?`<details><summary>批量开放（已确认 ${initial.length} 份）</summary><div class="tools">${initial.map(r=>
-      `<label><input name="recipient" type="checkbox" value="${esc(r.id)}"> ${esc(r.subject)} · ${esc(r.department)} V${esc(r.version)}</label>`).join(' ')}</div>
+      `<label><input name="recipient" type="checkbox" value="${esc(r.id)}"> ${esc(r.subject)} · ${esc(r.department)} V${esc(r.version)} · 拟授权 ${esc(r.recipient_count || 0)} 人</label>`).join(' ')}</div>
       ${btn('开放选中报告','batchReports',null,'primary')}</details>`:''}
     <p role="status" id="deliveryResult"></p></section>`
 }

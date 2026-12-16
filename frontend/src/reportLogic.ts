@@ -60,11 +60,14 @@ export async function applyReportAction(
   return { report: current, requiresReview: false }
 }
 
-export function reportReleasePayload(reports: ReadonlyArray<Pick<Report, 'id' | 'revision'>>) {
+export function reportReleasePayload(reports: ReadonlyArray<Pick<Report, 'id' | 'revision' | 'grant_revision'>>) {
   if (!reports.length || reports.some(r => !Number.isSafeInteger(r.revision) || r.revision < 1)) {
     throw new Error('报告修订号缺失，请刷新后重新确认要开放的版本')
   }
+  if (reports.some(r => !Number.isSafeInteger(r.grant_revision) || (r.grant_revision ?? -1) < 0))
+    throw new Error('授权名单修订号缺失，请刷新后核对')
   return {
+    grant_revisions: Object.fromEntries(reports.map(r => [r.id, r.grant_revision])),
     report_ids: reports.map(r => r.id),
     revisions: Object.fromEntries(reports.map(r => [r.id, r.revision])),
   }

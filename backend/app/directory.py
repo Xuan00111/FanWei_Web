@@ -85,7 +85,7 @@ def identity(db, user):
         permissions.append("relations.assign")
     if is_staff(user):
         permissions += ["people.read", "projects.manage", "relations.review", "scores.manage",
-                        "reports.edit", "reports.review", "reports.confirm", "reports.send", "deliveries.retry"]
+                        "reports.grants", "reports.edit", "reports.review", "reports.confirm", "reports.send", "deliveries.retry"]
     if user.role == "admin":
         permissions += ["organization.import", "people.role"]
     return {"user_id": user.id, "roles": [user.role], "permissions": permissions,

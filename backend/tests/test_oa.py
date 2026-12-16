@@ -279,7 +279,7 @@ class OAIntegration(unittest.TestCase):
 
     def test_network_backoff_and_business_rejection(self):
         with self.sessions.begin() as db:
-            enqueue(db, "test", "report_release", "subject-one", {"report_id": "r1"})
+            enqueue(db, "test", "task_cancel", "subject-one", {"task_id": "t1", "attempt": 1})
         with patch("app.integrations.httpx.post", side_effect=httpx.ReadTimeout("timeout")) as send:
             cycle_once()
             cycle_once()

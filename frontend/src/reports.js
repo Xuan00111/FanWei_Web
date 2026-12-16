@@ -1,4 +1,5 @@
-import { deliveryPanel } from './reportDelivery.js'
+import { grantPanel, operationKey } from './reportGrants.js'
+import { deliveryPanel, outcomes } from './reportDelivery.js'
 import { performance } from './performance.js'
 import { request } from './api.ts'
 import { reportReleasePayload, textLabels, latestReports, latestPublished, difference, contentChanged, applyReportAction } from './reportLogic.ts'
@@ -79,6 +80,7 @@ export async function reports(ctx) {
   const text = key => next ?
     `<label>${textLabels[key]}<textarea id="report-${key}" rows="4" maxlength="4000">${esc(r.content[key] || '')}</textarea></label>` :
     `<p class="narrative">${esc(r.content[key] || '—')}</p>`
+  const grants = await grantPanel(ctx,r,()=>busy || dirty())
   let tools = ''
   if (next) {
     guards.register(()=>!busy && !dirty())
@@ -86,6 +88,8 @@ export async function reports(ctx) {
     if (r.status !== 'draft') tools += btn('退回草稿','reportAction','return')
     action('reportAction', async (op, el) => {
       if (busy) return
+      if (grants.dirty()) throw new Error("请先保存授权名单或还原勾选")
+      if (op === "send" && !r.recipient_count) throw new Error("请先选择读者并保存授权名单")
       const content = draft()
       for (const key of ['summary','strengths','development','actions']) {
         if (!content[key].trim()) throw new Error('请填写' + textLabels[key])
@@ -100,8 +104,8 @@ export async function reports(ctx) {
       fields.forEach(field=>field.readOnly=true)
       try {
         if (op === 'send') {
-          const [result] = await call('/projects/' + encodeURIComponent(r.project_id) + '/send','POST',reportReleasePayload([r]), 'send-' + id + '-' + r.revision + '-' + r.grant_revision)
-          if (result.status !== 'queued') throw new Error(result.status === 'not_open' ? '尚未到开放时间' : '报告状态已变化，请刷新')
+          const [result] = await call('/projects/' + encodeURIComponent(r.project_id) + '/send','POST',reportReleasePayload([r]), operationKey())
+          if (result.status !== 'queued') throw new Error(outcomes[result.status] || '报告状态已变化，请刷新')
         } else {
           await applyReportAction(r,content,op,call,saved=>{ r = saved })
         }
@@ -132,7 +136,7 @@ export async function reports(ctx) {
     <section class="card"><h3>三、优势与待发展</h3>${next?'':'<b>优势</b>'}${text('strengths')}${next?'':'<b>待发展项</b>'}${text('development')}</section>
     <section class="card"><h3>四、开放题反馈</h3>${text('feedback')}</section>
     <section class="card"><h3>五、发展建议</h3>${text('actions')}</section>
-    <div id="reportTools" class="tools">${tools}</div></article>`
+    ${grants.html}<div id="reportTools" class="tools">${tools}</div></article>`
 }
 
 async function talent(ctx) {

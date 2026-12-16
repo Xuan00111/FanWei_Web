@@ -80,9 +80,10 @@ test('保存失败不能提交审核；保存后审核失败仍保留服务端�
 })
 
 test('开放报告逐份绑定页面上看到的修订号；不猜测缺失版本', () => {
-  assert.deepEqual(reportReleasePayload([{ id: 'a', revision: 7 }, { id: 'b', revision: 2 }]), {
-    report_ids: ['a', 'b'], revisions: { a: 7, b: 2 },
+  assert.deepEqual(reportReleasePayload([{ id: 'a', revision: 7, grant_revision: 1 }, { id: 'b', revision: 2, grant_revision: 3 }]), {
+    grant_revisions:{a:1,b:3}, report_ids: ['a', 'b'], revisions: { a: 7, b: 2 },
   })
   assert.throws(() => reportReleasePayload([{ id: 'a', revision: 0 }]), /修订号/)
+  assert.throws(() => reportReleasePayload([{id:'a',revision:2}]), /授权名单/)
   assert.throws(() => reportReleasePayload([]), /修订号/)
 })

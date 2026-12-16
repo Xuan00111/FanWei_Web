@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test'
 async function setup(page:Page, role='hr', state='draft') {
   const writes:string[]=[]
   const report = {id:'v2',project_id:'p',subject_id:'a',subject:'甲',department:'研发',project:'春季',
-    status:state,version:2,score:{overall:4.02,weights:{self:25},other_overall:4.1,dimensions:{
+    status:state,version:2,revision:7,grant_revision:3,recipient_count:1,score:{overall:4.02,weights:{self:25},other_overall:4.1,dimensions:{
       沟通:{self:4,other:4.5,weighted:4.3},协作:{self:3,other:null,weighted:null},规划:{self:5,other:4,weighted:4.25}}},
     content:{summary:'解读',strengths:'优势',development:'发展',feedback:'',actions:'行动'}}
   const old={...report,id:'v1',version:1,status:'published',score:{overall:3.8}}
@@ -75,5 +75,5 @@ test('按项目设置手动例外，批量开放仅提交选中的已确认版�
   await page.getByText(/批量开放/).click()
   await page.locator('[name=recipient]').check()
   await page.getByText('开放选中报告').click()
-  await expect.poll(()=>bodies).toEqual([{mode:'auto',manual_people:['a'],open_at:null},{report_ids:['v2']}])
+  await expect.poll(()=>bodies).toEqual([{mode:'auto',manual_people:['a'],open_at:null},{report_ids:['v2'],revisions:{v2:7},grant_revisions:{v2:3}}])
 })

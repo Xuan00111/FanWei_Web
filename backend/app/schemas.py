@@ -131,6 +131,7 @@ class ReportText(BaseModel):
     feedback: str = Field(default="", max_length=4000)
 
 class BatchInput(BaseModel):
+    grant_revisions: dict[str, int] = Field(default_factory=dict, max_length=250)
     revisions: dict[str, int] = Field(default_factory=dict, max_length=250)
     report_ids: list[str] = Field(min_length=1, max_length=250)
 
