@@ -92,7 +92,7 @@ async function survey({ id, action, guards, main, mobile }) {
       busy = true
       form.inert = submit
       try {
-        const result = await request(path + '/answers', 'PUT', { answers, submit, revision: t.revision })
+        const result = await request(path + '/answers', 'PUT', { answers, submit, revision: t.revision, attempt: t.attempt })
         t.revision = result.revision
         dirty = edits !== version
         if (submit) location.replace('?page=tasks')
@@ -106,7 +106,10 @@ async function survey({ id, action, guards, main, mobile }) {
       }
     }
   }
-  return `<div class="card">${esc(t.project)} · ${esc(t.subject)} · ${esc(relationName[t.relation])}</div>
+  const instruction = t.rework_mode === 'SUBJECTIVE_ONLY' ? '请补填以下主观题，原评分和其他文字已保留。'
+    : t.rework_mode === 'FULL_RETAKE' ? '请重新填写整份问卷。' : ''
+  return `<div class="card">${esc(t.project)} · ${esc(t.subject)} · ${esc(relationName[t.relation])}
+    ${instruction ? `<p>第 ${esc(t.attempt)} 轮 · ${instruction}</p>` : ''}</div>
     ${controls}<form>${questions}</form>${t.writable ? btn('保存草稿', 'saveAnswers', 'draft') +
       btn('提交答卷', 'saveAnswers', 'submit', 'primary') : ''}`
 }

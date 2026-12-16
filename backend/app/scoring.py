@@ -5,15 +5,16 @@ from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 from statistics import mean
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from .auth import staff
 from .common import audit, get_or_404, locked_project, participants
 from .db import database, timestamp
-from .assessment_workflow import issue_tasks
+from .review import DecisionInput, SubmissionReview, decide_review, rework_mode
+from .score_rules import ReviewRuleUpdate, change_rules, check_review_items, review_config
 from .models import Project, QuestionBank, Score, Task, User
 from .schemas import DEFAULT_WEIGHTS, ScoreWeights
 
@@ -68,36 +69,58 @@ def calculated(items, tasks, config):
             "valid_count": len(tasks), "weights": weights}
 
 
+@router.get("/projects/{project}/review-rules")
+def get_review_rules(project: str, db: Session = Depends(database), _: User = Depends(staff)):
+    return review_config(db, get_or_404(db, Project, project))
+
+
+@router.put("/projects/{project}/review-rules")
+def update_review_rules(project: str, payload: ReviewRuleUpdate, db: Session = Depends(database),
+                        actor: User = Depends(staff)):
+    row = locked_project(db, project)
+    config = review_config(db, row)
+    if not config["editable"] or config["version"] != payload.expected_version:
+        raise HTTPException(409, "项目已发布或规则已更新，请刷新后查看")
+    check_review_items(db.get(QuestionBank, row.bank_id).items, payload.blank_subjective_ids)
+    rules = payload.model_dump(exclude={"expected_version"})
+    change_rules(db, row, actor, "review", config["rules"], rules)
+    audit(db, actor.id, "保存复核规则", project)
+    db.commit()
+    return review_config(db, row)
+
+
 @router.get("/projects/{project}/anomalies")
 def anomalies(project: str, db: Session = Depends(database), _: User = Depends(staff)):
     get_or_404(db, Project, project)
-    return [{"id": t.id, "subject": db.get(User, t.subject_id).name, "relation": t.relation,
-        "flags": t.flags, "disposition": t.disposition, "answers": t.answers, "attempt": t.attempt}
-        for t in db.scalars(select(Task).where(Task.project_id == project, Task.status == "submitted")) if t.flags]
+    rows = db.execute(select(Task, User.name, SubmissionReview).join(User, Task.subject_id == User.id)
+        .outerjoin(SubmissionReview, and_(SubmissionReview.task_id == Task.id,
+                                         SubmissionReview.attempt == Task.attempt))
+        .where(Task.project_id == project, Task.status == "submitted").order_by(Task.submitted_at, Task.id))
+    return [{"id": t.id, "subject": name, "relation": t.relation,
+             "flags": t.flags, "disposition": t.disposition, "answers": t.answers, "attempt": t.attempt,
+             "rework_mode": rework_mode(t.flags), "evidence": review.evidence if review else {},
+             "resubmitted": bool(review and review.previous_attempt)}
+            for t, name, review in rows if t.flags or t.disposition == "pending" or (review and review.previous_attempt)]
+
 
 @router.post("/projects/{project}/anomalies/{task}/{decision}")
-def review_anomaly(project: str, task: str, decision: str, db: Session = Depends(database), actor: User = Depends(staff)):
+def review_anomaly(project: str, task: str, decision: str, payload: DecisionInput | None = None,
+                   attempt: int | None = Query(default=None, ge=1),
+                   key: str | None = Header(default=None, alias="Idempotency-Key", min_length=1, max_length=128),
+                   db: Session = Depends(database), actor: User = Depends(staff)):
     row = locked_project(db, project)
     answer = get_or_404(db, Task, task)
-    if answer.project_id != project or answer.status != "submitted" or not answer.flags or decision not in {"valid", "excluded", "resend"}:
-        raise HTTPException(409, "不能处置当前答卷")
-    if db.get(Score, (project, answer.subject_id)):
-        raise HTTPException(409, "该答卷已用于计分，请先确认重算流程")
-    if decision == "resend":
-        if row.status != "active" or (row.end_at and row.end_at <= timestamp()):
-            raise HTTPException(409, "仅可在回收期内重发")
-        from .models import AnswerArchive
-        db.add(AnswerArchive(task_id=task, attempt=answer.attempt, answers=answer.answers, flags=answer.flags))
-        answer.status, answer.disposition = "pending", "pending"
-        answer.started_at, answer.submitted_at = None, None
-        answer.flags, answer.answers = [], {}
-        answer.attempt += 1
-        issue_tasks(db, row, [answer])
-    else:
-        answer.disposition = decision
-    audit(db, actor.id, "处置异常答卷", task, decision)
-    db.commit()
-    return {"status": answer.disposition, "attempt": answer.attempt}
+    command = payload or DecisionInput()
+    if attempt is not None:
+        if command.attempt is not None and command.attempt != attempt:
+            raise HTTPException(422, "请提供一致的轮次")
+        command.attempt = attempt
+    result, changed = decide_review(db, row, answer, actor, decision, command, key)
+    if changed:
+        audit(db, actor.id, "处置异常答卷", task, decision)
+        db.commit()
+    return result
+
 
 @router.post("/projects/{project}/score")
 def calculate(project: str, db: Session = Depends(database), actor: User = Depends(staff)):

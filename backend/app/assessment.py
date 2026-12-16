@@ -1,6 +1,5 @@
 import asyncio
 import logging
-from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -17,6 +16,8 @@ from .integrations import link_to
 from .models import Delivery, Participant, Project, QuestionBank, Task, User
 from .assessment_workflow import (GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, direct_manager, issue_tasks,
     notify_assignment, rule_summary)
+from .review import assess_submission, correction_for
+from .score_rules import check_review_items
 from .schemas import AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,7 @@ class WorkspaceRelationInput(RelationInput):
     exemption_reason: str = Field(default="", max_length=1000)
 
 class WorkspaceAnswerInput(AnswerInput):
+    attempt: int | None = Field(default=None, ge=1)
     revision: int | None = Field(default=None, ge=1)
 
 def bank_view(db, bank):
@@ -108,7 +110,8 @@ def projects(db: Session = Depends(database), actor: User = Depends(current_user
 
 @router.post("/projects", status_code=201)
 def create_project(payload: WorkspaceProjectInput, db: Session = Depends(database), actor: User = Depends(staff)):
-    get_or_404(db, QuestionBank, payload.bank_id)
+    bank = get_or_404(db, QuestionBank, payload.bank_id)
+    check_review_items(bank.items, payload.rules.blank_subjective_ids)
     ids = list(dict.fromkeys(payload.participants))
     if any(not get_or_404(db, User, id).active for id in ids):
         raise HTTPException(400, "评估对象必须为在职人员")
@@ -333,6 +336,8 @@ def progress_summary(db, participant):
         elif task.started_at:
             group["in_progress"] += 1
     return {"assigned": len(tasks), "submitted": sum(g["submitted"] for g in groups.values()),
+        "under_review": sum(t.status == "submitted" and t.disposition == "pending" for t in tasks),
+        "valid": sum(t.status == "submitted" and t.disposition == "valid" for t in tasks),
         "in_progress": sum(g["in_progress"] for g in groups.values()), "groups": groups}
 
 @router.get("/tasks/workspace")
@@ -494,7 +499,13 @@ def task_detail(task: str, db: Session = Depends(database), actor: User = Depend
         writable = row.status == "pending"
     except HTTPException:
         writable = False
-    return {**task_view(db, row), "items": items, "answers": row.answers, "bank_version": bank.version,
+    answers, mode = row.answers, None
+    if row.status == "pending":
+        correction = correction_for(db, row, items)
+        items, answers = correction.form(items, row.answers)
+        mode = correction.mode
+    return {**task_view(db, row), "items": items, "answers": answers, "bank_version": bank.version,
+        "rework_mode": mode,
         "writable": writable, "revision": row.revision, "allow_na": db.get(QuestionBankSettings, bank.id) is None}
 
 @router.post("/tasks/{task}/start")
@@ -506,7 +517,7 @@ def start_task(task: str, db: Session = Depends(database), actor: User = Depends
         db.commit()
     return {"started_at": row.started_at, "revision": row.revision}
 
-def validate_answers(items, answers, submit, allow_na):
+def validate_answers(items, answers, submit, allow_na, reviewable=()):
     if set(answers) - {item["id"] for item in items}:
         raise HTTPException(400, "答卷包含当前题本没有的题目")
     for item in items:
@@ -520,35 +531,36 @@ def validate_answers(items, answers, submit, allow_na):
                 raise HTTPException(400, "请完成所有必答量表题")
         elif key in answers and (not isinstance(value, str) or len(value) > 2000):
             raise HTTPException(400, "开放题最多 2000 字")
-        elif submit and item["required"] and not (value or "").strip():
+        elif submit and item["required"] and key not in reviewable and not (value or "").strip():
             raise HTTPException(400, "请完成所有必答开放题")
 
 @router.put("/tasks/{task}/answers")
 def record_answers(task: str, payload: WorkspaceAnswerInput, db: Session = Depends(database), actor: User = Depends(current_user)):
     row = own_task(db, task, actor)
+    project = locked_project(db, row.project_id)
+    db.refresh(row)
+    if row.rater_id != actor.id:
+        raise HTTPException(404, "任务不存在")
+    if payload.attempt is not None and payload.attempt != row.attempt:
+        raise HTTPException(409, "任务轮次已变，请重新打开问卷")
+    items = db.get(QuestionBank, project.bank_id).items
+    correction = correction_for(db, row, items)
+    answers = correction.merge(payload.answers)
     if row.status == "submitted":
-        if payload.submit and payload.answers == row.answers:
+        if payload.submit and answers == row.answers:
             return {"status": "submitted", "revision": row.revision}
         raise HTTPException(409, "答卷已提交")
-    project = locked_project(db, row.project_id)
-    if payload.revision is not None and payload.revision != row.revision:
+    if ((payload.revision is None and row.attempt > 1)
+            or (payload.revision is not None and payload.revision != row.revision)):
         raise HTTPException(409, "答卷在其他页面更新过。请重新打开任务后继续。")
     check_window(project)
-    items = db.get(QuestionBank, project.bank_id).items
-    validate_answers(items, payload.answers, payload.submit, db.get(QuestionBankSettings, project.bank_id) is None)
-    row.answers = payload.answers
+    validate_answers(items, answers, payload.submit, db.get(QuestionBankSettings, project.bank_id) is None,
+                     project.rules.get("blank_subjective_ids", ()))
+    row.answers = answers
     row.started_at = row.started_at or timestamp()
     if payload.submit:
         row.status, row.submitted_at = "submitted", timestamp()
-        values = [row.answers.get(q["id"]) for q in items if q["kind"] == "scale"]
-        present = [v for v in values if v is not None]
-        elapsed = (datetime.fromisoformat(row.submitted_at) - datetime.fromisoformat(row.started_at)).total_seconds()
-        row.flags = [flag for flag, when in (
-            ("作答过快", elapsed < project.rules["min_seconds"]),
-            ("重复分值", len(present) >= 5 and Counter(present).most_common(1)[0][1] / len(present) >= project.rules["uniform_ratio"]),
-            ("无法评价较多", (len(values) - len(present)) / len(values) >= project.rules["missing_ratio"]),
-        ) if when]
-        row.disposition = "pending" if row.flags else "valid"
+        assess_submission(db, project, row, items, correction)
         enqueue(db, f"complete:{row.id}:{row.attempt}", "task_complete", row.rater_id, {"task_id": row.id, "attempt": row.attempt})
         audit(db, actor.id, "提交答卷", row.id)
     db.commit()

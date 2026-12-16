@@ -2,13 +2,14 @@
 
 from collections import Counter
 
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON
+from fastapi import HTTPException
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .db import Base
+from .db import Base, timestamp
 from .delivery import enqueue
 from .integrations import link_to
-from .models import Project, Task, User
+from .models import AnswerArchive, Project, QuestionBank, Task, User
 
 GROUPS = ("up", "peer", "down", "self")
 
@@ -65,3 +66,50 @@ def notify_assignment(db, project: Project, subject_id: str, manager: User, key:
         "project_id": project.id, "subject_id": subject_id, "message": message,
         "url": link_to("todo", subject_id, project=project.id),
     })
+
+
+# B's return contract (7d7c211). Keep one copy when merging the assessment branch.
+class ReplacedAttempt(Base):
+    """Keep the void attempt separate from C's same-rater resend archive."""
+    __tablename__ = "assessment_replaced_attempts"
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), primary_key=True)
+    attempt: Mapped[int] = mapped_column(primary_key=True)
+    previous_rater: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    replacement: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    archived_at: Mapped[str] = mapped_column(default=timestamp)
+
+class ReturnScope(Base):
+    """Optional review instructions for a specific archived submission, never a whole task."""
+    __tablename__ = "assessment_return_scopes"
+    __table_args__ = (ForeignKeyConstraint(["task_id", "attempt"],
+        ["answer_archive.task_id", "answer_archive.attempt"]),)
+    task_id: Mapped[str] = mapped_column(primary_key=True)
+    attempt: Mapped[int] = mapped_column(primary_key=True)
+    question_ids: Mapped[list[str]] = mapped_column(JSON)
+    comment: Mapped[str]
+
+def record_return_scope(db, task: Task, question_ids: list[str], comment: str):
+    """C may call this in its authorized resend transaction, after archiving and incrementing attempt."""
+    if task.status != "pending" or task.attempt < 2 or task.started_at or task.answers:
+        raise HTTPException(409, "仅可在退回时指定重填范围")
+    project = db.get(Project, task.project_id)
+    items = db.get(QuestionBank, project.bank_id).items
+    if (not question_ids or len(question_ids) != len(set(question_ids))
+            or set(question_ids) - {item["id"] for item in items}):
+        raise HTTPException(400, "请指定当前题本中不重复的重填题号")
+    if not comment.strip() or len(comment.strip()) > 1000:
+        raise HTTPException(400, "请填写 1–1000 字的退回意见")
+    db.flush()
+    db.add(ReturnScope(task_id=task.id, attempt=task.attempt-1,
+                       question_ids=question_ids, comment=comment.strip()))
+
+
+def previous_return(db, task, *, submitted=False):
+    if task.attempt <= 1 or (task.status != "pending" and not submitted):
+        return None
+    # Deadline extensions also advance attempt. Never cross a rater replacement.
+    last_change = db.scalar(select(func.max(ReplacedAttempt.attempt)).where(ReplacedAttempt.task_id == task.id))
+    return db.scalar(select(AnswerArchive).where(AnswerArchive.task_id == task.id,
+        AnswerArchive.attempt > (last_change or 0), AnswerArchive.attempt < task.attempt)
+        .order_by(AnswerArchive.attempt.desc()).limit(1))
