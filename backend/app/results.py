@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from .auth import current_user, staff
 from .common import audit, get_or_404, is_staff, locked_project, manages, participants
 from .db import database, timestamp
-from .assessment_workflow import issue_tasks
+from .assessment_workflow import issue_tasks, record_return_scope
+from .assessment_policy import central, deadline, scoring_rules
 from .delivery import release
 from .integrations import write_report
 from .models import Delivery, Participant, Project, QuestionBank, Report, Score, Task, User
@@ -23,25 +24,32 @@ def anomalies(project: str, db: Session = Depends(database), _: User = Depends(s
     get_or_404(db, Project, project)
     return [{"id": t.id, "subject": db.get(User, t.subject_id).name, "relation": t.relation,
         "flags": t.flags, "disposition": t.disposition, "answers": t.answers, "attempt": t.attempt}
-        for t in db.scalars(select(Task).where(Task.project_id == project, Task.status == "submitted")) if t.flags]
+        for t in db.scalars(select(Task).where(Task.project_id == project, Task.status == "submitted")) if t.flags or t.disposition == "pending"]
 
 @router.post("/projects/{project}/anomalies/{task}/{decision}")
 def review_anomaly(project: str, task: str, decision: str, db: Session = Depends(database), actor: User = Depends(staff)):
     row = locked_project(db, project)
     answer = get_or_404(db, Task, task)
-    if answer.project_id != project or answer.status != "submitted" or not answer.flags or decision not in {"valid", "excluded", "resend"}:
+    if answer.project_id != project or answer.status != "submitted" or answer.disposition != "pending" or decision not in {"valid", "excluded", "resend"}:
         raise HTTPException(409, "不能处置当前答卷")
     if db.get(Score, (project, answer.subject_id)):
         raise HTTPException(409, "该答卷已用于计分，请先确认重算流程")
     if decision == "resend":
-        if row.status != "active" or (row.end_at and row.end_at <= timestamp()):
+        end = deadline(db, row, answer)
+        if row.status != "active" or (end and end <= timestamp()):
             raise HTTPException(409, "仅可在回收期内重发")
         from .models import AnswerArchive
+        subjective = []
+        if central(row) and answer.flags == ["开放题疑似无效"]:
+            subjective = [q["id"] for q in db.get(QuestionBank, row.bank_id).items
+                          if q["kind"] == "text" and not (answer.answers.get(q["id"]) or "").strip()]
         db.add(AnswerArchive(task_id=task, attempt=answer.attempt, answers=answer.answers, flags=answer.flags))
         answer.status, answer.disposition = "pending", "pending"
         answer.started_at, answer.submitted_at = None, None
         answer.flags, answer.answers = [], {}
         answer.attempt += 1
+        if subjective:
+            record_return_scope(db, answer, subjective, "请补全空白的文字题，原评分保持不变")
         issue_tasks(db, row, [answer])
     else:
         answer.disposition = decision
@@ -67,6 +75,8 @@ def calculate(project: str, db: Session = Depends(database), actor: User = Depen
 @router.put("/projects/{project}/weights")
 def update_weights(project: str, payload: ScoreWeights, db: Session = Depends(database), actor: User = Depends(staff)):
     config = locked_project(db, project)
+    if central(config) and config.status != "draft":
+        raise HTTPException(409, "统一发卷项目发布后锁定权重，请另建项目")
     config.rules = {**config.rules, "weights": payload.weights}
     count = 0
     if db.scalar(select(Score).where(Score.project_id == project).limit(1)):
@@ -89,7 +99,7 @@ def refresh_scores(db: Session, config: Project):
         if not tasks:
             continue
         existing = db.get(Score, (project, subject))
-        output = calculated(items, tasks, config.rules)
+        output = calculated(items, tasks, scoring_rules(db, config, subject))
         if existing:
             existing.result, existing.calculated_at = output, timestamp()
         else:

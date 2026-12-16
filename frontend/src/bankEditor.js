@@ -123,6 +123,12 @@ export function bankEditor({ main, action, guards }, banks) {
     render()
     reviewSelection()
   })
+  action('publishBank', async id => {
+    const bank = banks.find(b => b.id === id)
+    if (!confirm(`已核对题干、能力项和锚点，确认发布「${bank.name}」V${bank.version} 共 ${bank.items.length} 题？`)) return
+    await request('/banks/' + encodeURIComponent(id) + '/publish','POST')
+    location.reload()
+  })
   action('saveBank', async () => {
     if (find('#bankNotes .danger')) throw new Error('请修复模板后重新读取')
     if (find('#bankNotes input:not(:checked)')) throw new Error('请先确认题数差异')
@@ -143,9 +149,9 @@ export function bankEditor({ main, action, guards }, banks) {
       }
     }
     if (!confirm(`保存「${name}」为新版本，共 ${selected.length} 题，全部必答。已发布项目不受影响。`)) return
-    const saved = await request('/banks', 'POST', { name, unified: true, items: selected.map(({include, groupKey, ...q}) => q) })
+    const saved = await request('/banks', 'POST', { name, staged:true, pilot:find('#pilotCheck').checked, unified: true, items: selected.map(({include, groupKey, ...q}) => q) })
     dirty = false
-    window.alert(`已保存 ${saved.name} · V${saved.version}`)
+    window.alert(`已保存 ${saved.name} · V${saved.version}。请在题本管理中核对后发布。`)
     location.reload()
   })
   const models = competencies({ main, action, guards }, () => {
@@ -153,6 +159,13 @@ export function bankEditor({ main, action, guards }, banks) {
     return items.filter(q => q.include)
   }, applyModel)
   return models + `<details class="card b-panel"><summary>题本管理 · 导入、预览与新版本</summary>
+    ${banks.filter(b => b.published === false).map(b => `<details class="b-question">
+      <summary>待发布 · ${esc(b.name)} V${b.version} · ${b.items.length} 题</summary>
+      <p>批次 ${esc(b.batch)} · ${b.pilot ? '一期 85 题' : '通用题本'}</p>
+      <p>${esc(dimensionSummary(b.items))}</p>
+      <div class="b-roster">${b.items.map(q => `<p>${esc(q.id)} · ${esc(q.dimension)} · ${esc(q.competency_code || '未绑定编码')}<br>
+        ${esc(q.prompt)} · ${q.required ? '必答' : '选答'}<br>${q.kind === 'scale' ? esc(Object.values(q.options).join(' / ')) : '开放题'}</p>`).join('')}</div>
+      ${btn('核对并发布题本','publishBank',b.id,'primary')}</details>`).join('')}
     <p>表头按题号、一级维度、二级维度、子维度、子维度定义、题目陈述、1–5 分锚点排列。请勿上传已填写的答卷。</p>
     <div class="tools"><input id="bankFile" type="file" accept=".xlsx,.xls,.csv">${btn('读取题本','readBank')}
     <select id="bankSource"><option value="">已有版本</option>${banks.map(b => `<option value="${esc(b.id)}">${esc(b.name)} · V${b.version}</option>`).join('')}</select>
@@ -160,7 +173,7 @@ export function bankEditor({ main, action, guards }, banks) {
     <div class="tools"><label>题本名称 <input id="bankName" maxlength="100"></label>${btn('添加量表题','addItem','scale')}
     ${btn('添加开放题','addItem','text')}</div><div id="bankGroups"></div>
     <div class="tools">${btn('选取一期 10 个维度','pilotSelect')}
-    <label><input id="pilotCheck" type="checkbox">按 SRS 附录 C.1 核对 85 题（演练）</label></div>
+    <label><input id="pilotCheck" type="checkbox">按 SRS 附录 C.1 核对 85 题（保存时服务器复核）</label></div>
     <div id="bankCheckResult" aria-live="polite"></div><div id="bankItems"></div>
     ${btn('保存为新版本','saveBank',null,'primary')}</details>`
 }
