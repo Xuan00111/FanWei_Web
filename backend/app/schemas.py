@@ -51,7 +51,16 @@ class ScoreWeights(BaseModel):
         return self
 
 
-class Rules(ScoreWeights):
+class ReviewRules(BaseModel):
+    flag_empty_feedback: bool = False
+    min_seconds: int = Field(default=20, ge=0, le=600)
+    uniform_ratio: float = Field(default=0.9, gt=0, le=1)
+    missing_ratio: float = Field(default=0.5, gt=0, le=1)
+    min_seconds_per_item: float | None = Field(default=None, gt=0, le=600)
+    blank_subjective_ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+class Rules(ScoreWeights, ReviewRules):
     # Older clients sent {} for the default or three explicit relation weights.
     # Keep an explicit three-way choice by adding a zero self weight.
     @model_validator(mode="before")
@@ -71,9 +80,6 @@ class Rules(ScoreWeights):
     relation_min: dict[Literal["up", "peer", "down"], int] = Field(default_factory=lambda: {"up": 0, "peer": 0, "down": 0})
     min_other_raters: int = Field(default=1, ge=1, le=20)
     dimension_weights: dict[str, float] = Field(default_factory=dict)
-    min_seconds: int = Field(default=20, ge=0, le=600)
-    uniform_ratio: float = Field(default=0.9, gt=0, le=1)
-    missing_ratio: float = Field(default=0.5, gt=0, le=1)
 
     @model_validator(mode="after")
     def positive_values(self):

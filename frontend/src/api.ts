@@ -12,6 +12,11 @@ export class RequestError extends Error {
   }
 }
 
+// randomUUID is unavailable on some plain HTTP intranet deployments.
+export function operationKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export async function request<T>(url: string, method = 'GET', body?: unknown, config: {timeoutMs?: number; idempotencyKey?: string} = {}): Promise<T> {
   const options: RequestInit = { method, credentials: 'same-origin' }
   if (body !== undefined) {
@@ -73,7 +78,7 @@ export type Progress = Participant & {assigned:number; submitted:number}
 export type Question = {id:string; dimension:string; prompt:string; kind:'scale'|'text'; required:boolean; options:Record<string,string>; role_prompts:Record<string,string>}
 export type Bank = {id:string; name:string; version:number; items:Question[]}
 export type Task = {id:string; subject_id:string; started_at:string|null; end_at:string|null; project:string; project_id:string; subject:string; relation:string; status:string; attempt:number}
-export type TaskDetail = Task & {writable:boolean; revision:number; allow_na:boolean; items:Question[]; bank_version:number; answers:Record<string,string|number|null>}
+export type TaskDetail = Task & {rework_mode?:'FULL_RETAKE'|'SUBJECTIVE_ONLY'|null; writable:boolean; revision:number; allow_na:boolean; items:Question[]; bank_version:number; answers:Record<string,string|number|null>}
 export type Dimension = {weighted?:number|null; other:number|null; self:number|null; groups:Record<string,number|null>}
 export type Score = {other_overall?:number|null; weights?:Weights; overall:number|null; dimensions:Record<string,Dimension>; valid_count:number}
 export type ScoreRow = Score & {subject_id:string; subject:string}

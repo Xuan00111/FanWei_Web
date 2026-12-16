@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections import Counter, defaultdict
+from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -15,8 +15,10 @@ from .db import SessionLocal, database, timestamp, identifier
 from .delivery import cancel_pending_tasks, enqueue, finish_relations
 from .integrations import link_to
 from .models import AnswerArchive, Score, Delivery, Participant, Project, QuestionBank, Task, User
-from .assessment_workflow import (ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, direct_manager, issue_tasks,
+from .assessment_workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, direct_manager, issue_tasks,
     notify_assignment, rule_summary)
+from .review import assess_submission, correction_for
+from .score_rules import check_review_items, fingerprint
 from .receipts import Operation, RetryKey
 from .directory import Publication, roster, candidates, eligible_ids, page
 from .schemas import Question, Rules, Relation, AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
@@ -105,13 +107,13 @@ class WorkspaceQuestion(Question):
 class WorkspaceRules(Rules):
     max_raters: int = Field(default=25, ge=2, le=25)
     seconds_per_question: int | None = Field(default=None, ge=0, le=60)
-    flag_empty_feedback: bool = False
 
 class WorkspaceBankInput(BankInput):
     items: list[WorkspaceQuestion] = Field(min_length=1, max_length=200)
     unified: bool = False
 
 class WorkspaceProjectInput(ProjectInput):
+    expected_rules_version: str | None = Field(default=None, max_length=64)
     rules: WorkspaceRules = Field(default_factory=WorkspaceRules)
     purpose: str = Field(default="", max_length=1500)
     automatic_relationships: bool = False
@@ -174,6 +176,7 @@ def project_view(db, row, actor):
     setup = db.get(ProjectSetup, row.id)
     alerts = {}
     if is_staff(actor):
+        alerts["rules_version"] = fingerprint(row.rules)
         alerts["pending_anomalies"] = db.scalar(select(func.count()).select_from(Task).where(
             Task.project_id == row.id, Task.status == "submitted", Task.disposition == "pending"))
     publication = db.get(Publication, row.id)
@@ -202,7 +205,10 @@ def save_draft(db, actor, payload, project):
     creating = project is None
     if not creating and (project.status != "draft" or db.scalar(select(Task.id).where(Task.project_id == project.id))):
         raise HTTPException(409, "仅可编辑尚未指定评价人的项目草稿")
-    get_or_404(db, QuestionBank, payload.bank_id)
+    if not creating and payload.expected_rules_version is not None and payload.expected_rules_version != fingerprint(project.rules):
+        raise HTTPException(409, "复核或计分规则已更新，请刷新后再编辑项目")
+    bank = get_or_404(db, QuestionBank, payload.bank_id)
+    check_review_items(bank.items, payload.rules.blank_subjective_ids)
     ids = set(payload.participants)
     active = set(db.scalars(select(User.id).where(User.active.is_(True), User.id.in_(ids))))
     if active != ids or not payload.name.strip():
@@ -767,15 +773,6 @@ class ExtensionInput(BaseModel):
     end_at: datetime
     reason: str = Field(default="", max_length=500)
 
-def previous_return(db, task, *, submitted=False):
-    if task.attempt <= 1 or (task.status != "pending" and not submitted):
-        return None
-    # Deadline extensions also advance attempt. Never cross a rater replacement.
-    last_change = db.scalar(select(func.max(ReplacedAttempt.attempt)).where(ReplacedAttempt.task_id == task.id))
-    return db.scalar(select(AnswerArchive).where(AnswerArchive.task_id == task.id,
-        AnswerArchive.attempt > (last_change or 0), AnswerArchive.attempt < task.attempt)
-        .order_by(AnswerArchive.attempt.desc()).limit(1))
-
 @router.patch("/projects/{project}/deadline")
 def extend_deadline(project: str, payload: ExtensionInput, db: Session = Depends(database), actor: User = Depends(staff)):
     row = locked_project(db, project)
@@ -815,8 +812,11 @@ def close_collection(project: str, db: Session = Depends(database), actor: User 
 def task_view(db, row):
     project = db.get(Project, row.project_id)
     items = db.get(QuestionBank, project.bank_id).items
-    archive = previous_return(db, row) if not row.answers else None
-    answers = archive.answers if archive else row.answers
+    answers = row.answers
+    archive = previous_return(db, row)
+    scope = db.get(ReturnScope, (row.id, archive.attempt)) if archive else None
+    if scope:
+        items = [q for q in items if q["id"] in scope.question_ids]
     answered = sum(q["id"] in answers and (q["kind"] == "scale" or bool((answers[q["id"]] or "").strip()))
                    for q in items)
     return {"start_at": project.start_at, "project_status": project.status,
@@ -872,15 +872,14 @@ def task_detail(task: str, db: Session = Depends(database), actor: User = Depend
         return {**base, **answer_result(row), "writable": False, "items": [], "answers": {}}
     check_window(project)
     items = [{**item, "prompt": item["role_prompts"].get(row.relation, item["prompt"])} for item in bank.items]
-    archive = previous_return(db, row)
-    scope = db.get(ReturnScope, (task, archive.attempt)) if archive else None
-    answers = row.answers or (archive.answers if archive else {})
-    if scope:
-        allowed = set(scope.question_ids)
-        items = [item for item in items if item["id"] in allowed]
-        answers = {key: value for key, value in answers.items() if key in allowed}
-    return {**base, "items": items, "answers": answers, "return_comment": scope.comment if scope else "",
-            "return_flags": archive.flags if archive else [], "writable": True}
+    correction = correction_for(db, row, items)
+    items, answers = correction.form(items, row.answers)
+    for item in items:
+        if item["id"] in project.rules.get("blank_subjective_ids", ()):
+            item["required"] = False
+    return {**base, "items": items, "answers": answers, "rework_mode": correction.mode,
+            "return_comment": correction.scope.comment if correction.scope else "",
+            "return_flags": correction.archive.flags if correction.archive else [], "writable": True}
 
 def answer_result(row):
     return {"task_id": row.id, "attempt": row.attempt, "revision": row.revision, "status": row.status,
@@ -896,7 +895,7 @@ def start_task(task: str, db: Session = Depends(database), actor: User = Depends
         db.commit()
     return {"started_at": row.started_at, "revision": row.revision}
 
-def validate_answers(items, answers, submit, allow_na):
+def validate_answers(items, answers, submit, allow_na, reviewable=()):
     if set(answers) - {item["id"] for item in items}:
         raise HTTPException(400, "答卷包含当前题本没有的题目")
     for item in items:
@@ -910,11 +909,12 @@ def validate_answers(items, answers, submit, allow_na):
                 raise HTTPException(400, "请完成所有必答量表题")
         elif key in answers and (not isinstance(value, str) or len(value) > item.get("max_chars", 2000)):
             raise HTTPException(400, f"开放题最多 {item.get('max_chars', 2000)} 字")
-        elif submit and item["required"] and not (value or "").strip():
+        elif submit and item["required"] and key not in reviewable and not (value or "").strip():
             raise HTTPException(400, "请完成所有必答开放题")
 
 @router.put("/tasks/{task}/answers")
-def record_answers(task: str, payload: WorkspaceAnswerInput, key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(current_user)):
+def record_answers(task: str, payload: WorkspaceAnswerInput, key: RetryKey = None,
+                   db: Session = Depends(database), actor: User = Depends(current_user)):
     row = own_task(db, task, actor)
     project = locked_project(db, row.project_id)
     db.refresh(row)
@@ -927,47 +927,24 @@ def record_answers(task: str, payload: WorkspaceAnswerInput, key: RetryKey = Non
         raise HTTPException(409, "重发后需携带本轮答卷版本，请重新打开问卷")
     if payload.attempt is not None and payload.attempt != row.attempt:
         raise HTTPException(409, "任务轮次已变，请重新打开问卷")
-    answers = payload.answers
-    archive = previous_return(db, row, submitted=True)
-    scope = db.get(ReturnScope, (row.id, archive.attempt)) if archive else None
-    if scope:
-        # Reconstruct the complete submission from the original immutable portion on every save.
-        allowed = set(scope.question_ids)
-        if set(answers) - allowed:
-            raise HTTPException(400, "只可修改管理员指定的题目")
-        answers = {**{k: v for k, v in archive.answers.items() if k not in allowed}, **answers}
+    items = db.get(QuestionBank, project.bank_id).items
+    correction = correction_for(db, row, items)
+    answers = correction.merge(payload.answers)
     if row.status == "submitted":
         if payload.submit and answers == row.answers:
             return op.commit(answer_result(row))
         raise HTTPException(409, "答卷已提交")
-    if payload.revision is not None and payload.revision != row.revision:
+    if ((payload.revision is None and row.attempt > 1)
+            or (payload.revision is not None and payload.revision != row.revision)):
         raise HTTPException(409, "答卷在其他页面更新过。请重新打开任务后继续。")
     check_window(project)
-    items = db.get(QuestionBank, project.bank_id).items
-    validate_answers(items, answers, payload.submit, db.get(QuestionBankSettings, project.bank_id) is None)
+    validate_answers(items, answers, payload.submit, db.get(QuestionBankSettings, project.bank_id) is None,
+                     project.rules.get("blank_subjective_ids", ()))
     row.answers = answers
     row.started_at = row.started_at or timestamp()
     if payload.submit:
         row.status, row.submitted_at = "submitted", timestamp()
-        values = [row.answers.get(q["id"]) for q in items if q["kind"] == "scale"]
-        present = [v for v in values if v is not None]
-        elapsed = (datetime.fromisoformat(row.submitted_at) - datetime.fromisoformat(row.started_at)).total_seconds()
-        seconds = project.rules.get("seconds_per_question")
-        minimum = project.rules["min_seconds"] if seconds is None else seconds * len(items)
-        feedback = [row.answers.get(q["id"], "").strip() for q in items if q["kind"] == "text"]
-        row.flags = [flag for flag, when in (
-            ("作答过快", elapsed < minimum),
-            ("开放题疑似无效", project.rules.get("flag_empty_feedback") and
-                any(text in {"无", "没有", "暂无", "不知道"} or not any(c.isalnum() for c in text) for text in feedback)),
-            ("重复分值", len(present) >= 5 and Counter(present).most_common(1)[0][1] / len(present) >= project.rules["uniform_ratio"]),
-            ("无法评价较多", (len(values) - len(present)) / len(values) >= project.rules["missing_ratio"]),
-        ) if when]
-        row.disposition = "pending" if row.flags else "valid"
-        if row.flags:
-            for hr_id in db.scalars(select(User.id).where(User.role == "hr", User.active.is_(True))):
-                enqueue(db, f"anomaly:{task}:{row.attempt}:{hr_id}", "anomaly_review", hr_id,
-                        {"project_id": project.id, "task_id": task, "attempt": row.attempt,
-                         "url": link_to("scores", task, project=project.id)})
+        assess_submission(db, project, row, items, correction)
         enqueue(db, f"complete:{row.id}:{row.attempt}", "task_complete", row.rater_id, {"task_id": row.id, "attempt": row.attempt})
         audit(db, actor.id, "提交答卷", row.id)
     db.flush()

@@ -34,11 +34,11 @@ class PilotTest(unittest.TestCase):
         self.login("hr-demo")
         self.bank = self.call("POST", "/banks", {"name":"演练题本", "items":ITEMS, "unified":True}, 201)
 
-    def prepare(self, subjects, peers=3, down=3):
+    def prepare(self, subjects, peers=3, down=3, **rules):
         self.login("hr-demo")
         body = {"name":"独立演练", "participants":subjects, "bank_id":self.bank["id"],
                 "automatic_relationships":True, "rules":{"relation_min":{"peer":peers,"up":1,"down":down},
-                "uniform_ratio":0.95, "seconds_per_question":0}}
+                "uniform_ratio":0.95, "seconds_per_question":0, **rules}}
         pid = self.call("POST","/projects",body,201)["id"]
         self.base = "/projects/" + pid
         self.assertEqual(self.call("POST", self.base + "/precheck")["expected"], len(subjects))
@@ -102,7 +102,7 @@ class PilotTest(unittest.TestCase):
         self.totals((24,24,23,0,1,1))
         self.submit(special[1],tasks[special],True)
         self.totals((24,24,23,1,0,0))
-        self.call("POST",path+"/valid")
+        self.call("POST",path+"/valid",{"attempt":2})
         self.totals((24,24,24,0,0,0))
         with SessionLocal() as db:
             self.assertTrue(all(db.get(Task,key).status == "pending" for key in other.values()))
@@ -114,6 +114,51 @@ class PilotTest(unittest.TestCase):
         scores = self.call("GET",self.base+"/scores")
         self.assertEqual(len(scores),3)
         self.assertTrue(all(s["valid_count"] == 8 and len(s["dimensions"]) == 10 for s in scores))
+
+    def test_from_assignment_to_grant_revocation(self):
+        from app.score_runs import ReportSource, ScoreRun
+        subject = SUBJECTS[0]
+        tasks = self.prepare([subject])
+        for (_, uid), task in tasks.items():
+            self.submit(uid, task, abnormal=uid == "pilot-0")
+        self.login("hr-demo")
+        flagged = tasks[subject, "pilot-0"]
+        path = self.base + "/anomalies/" + flagged
+        self.call("POST", path + "/resend", {"attempt": 1})
+        self.submit("pilot-0", flagged)
+        self.login("hr-demo")
+        self.call("POST", self.base + "/close")
+        self.call("POST", self.base + "/score", status=409)
+        self.call("POST", path + "/valid", {"attempt": 2})
+        self.call("POST", self.base + "/score")
+        report = self.call("POST", self.base + "/reports/" + subject, status=201)
+        rid = report["id"]
+        url = "/reports/" + rid
+        with SessionLocal() as db:
+            source = db.get(ReportSource, rid)
+            self.assertIsNotNone(source)
+            self.assertEqual(db.get(ScoreRun, source.run_id).result, report["score"])
+        for action in ("review", "approve", "confirm"):
+            report = self.call("POST", url + "/" + action + "?revision=" + str(report["revision"]))
+        grant = self.call("PATCH", url + "/grants", {"revision": report["revision"], "grant_revision": 0,
+            "changes": [{"recipient_id": subject, "can_view": True}]})
+        self.login(subject)
+        self.call("GET", url, status=404)
+        self.login("hr-demo")
+        batch = self.call("POST", self.base + "/send", {"report_ids": [rid],
+            "revisions": {rid: report["revision"]}, "grant_revisions": {rid: grant["grant_revision"]}})
+        self.assertEqual(batch[0]["status"], "queued")
+        self.login("manager-demo")
+        self.call("GET", url, status=404)
+        self.login(subject)
+        self.assertEqual(self.call("GET", url)["score"], report["score"])
+        self.call("GET", url + "/file", status=403)
+        self.login("hr-demo")
+        published = self.call("GET", url)
+        self.call("PATCH", url + "/grants", {"revision": published["revision"],
+            "grant_revision": published["grant_revision"], "changes": [{"recipient_id": subject, "can_view": False}]})
+        self.login(subject)
+        self.call("GET", url, status=404)
 
     def test_ten_slots_resend_and_replacement(self):
         subject = SUBJECTS[0]
@@ -128,7 +173,7 @@ class PilotTest(unittest.TestCase):
         self.totals((10,8,6,1,1,3))
         self.submit("pilot-0",task,True)
         self.totals((10,8,6,2,0,2))
-        self.call("POST",path+"/valid")
+        self.call("POST",path+"/valid",{"attempt":2})
         self.totals((10,8,7,1,0,2))
         self.login("manager-demo")
         rel = self.base+"/relations/"+subject
@@ -142,32 +187,38 @@ class PilotTest(unittest.TestCase):
         self.totals((10,8,7,1,0,2))
 
     def test_scoped_return_from_review_handoff(self):
-        from app.assessment_workflow import record_return_scope
+        text = {"id": "why", "dimension": "说明", "kind": "text", "prompt": "补充事例"}
+        self.bank = self.call("POST", "/banks", {"name": "补填测试", "items": ITEMS + [text], "unified": True}, 201)
         uid = "pilot-0"
-        task_id = self.prepare(SUBJECTS[:1])[SUBJECTS[0],uid]
-        url = "/tasks/"+task_id
-        self.submit(uid,task_id,True)
-        self.login("hr-demo")
-        self.call("POST",self.base+"/anomalies/"+task_id+"/resend")
-        # Simulate C supplying the optional fields after its authorized review.
-        with SessionLocal.begin() as db:
-            record_return_scope(db,db.get(Task,task_id),["C-01-02"],"核对第二项")
+        task_id = self.prepare(SUBJECTS[:1], blank_subjective_ids=["why"],
+                               flag_empty_feedback=True)[SUBJECTS[0], uid]
+        url = "/tasks/" + task_id
         self.login(uid)
-        detail = self.call("GET",url)
-        self.assertEqual(detail["return_comment"],"核对第二项")
-        self.assertEqual([q["id"] for q in detail["items"]],["C-01-02"])
-        self.assertEqual(detail["answers"],{"C-01-02":4})
-        payload = {"revision":detail["revision"], "attempt":2}
-        self.call("PUT",url+"/answers",{**payload,"answers":{"C-01-01":1}},400)
-        saved = self.call("PUT",url+"/answers",{**payload,"answers":{"C-01-02":3}})
-        self.assertEqual(self.call("GET",url)["answers"],{"C-01-02":3})
-        final = {**payload,"submit":True,"revision":saved["revision"],"answers":{"C-01-02":2}}
-        result = self.call("PUT",url+"/answers",final)
-        self.assertEqual(result,self.call("PUT",url+"/answers",final))
-        self.assertEqual(result["answered_count"],85)
+        original = {q["id"]: i % 5 + 1 for i, q in enumerate(ITEMS)}
+        self.call("PUT", url + "/answers", {"answers": original, "submit": True})
+        self.login("hr-demo")
+        path = self.base + "/anomalies/" + task_id
+        self.call("POST", path + "/resend", {"attempt": 1})
+        self.login(uid)
+        detail = self.call("GET", url)
+        self.assertTrue(detail["return_comment"])
+        self.assertEqual(detail["rework_mode"], "SUBJECTIVE_ONLY")
+        self.assertEqual((detail["answered_count"], detail["total_count"]), (0, 1))
+        self.assertEqual([q["id"] for q in detail["items"]], ["why"])
+        self.assertEqual(detail["answers"], {})
+        payload = {"revision": detail["revision"], "attempt": 2}
+        self.call("PUT", url + "/answers", {**payload, "answers": {"C-01-01": 1}}, 400)
+        saved = self.call("PUT", url + "/answers", {**payload, "answers": {"why": "草稿"}})
+        self.assertEqual(self.call("GET", url)["answers"], {"why": "草稿"})
+        final = {**payload, "submit": True, "revision": saved["revision"], "answers": {"why": "已补充"}}
+        result = self.call("PUT", url + "/answers", final)
+        self.assertEqual(result, self.call("PUT", url + "/answers", final))
+        self.assertEqual(result["answered_count"], 86)
         with SessionLocal() as db:
-            self.assertEqual(db.get(Task,task_id).answers, {
-                q["id"]: 2 if q["id"]=="C-01-02" else 4 for q in ITEMS})
+            self.assertEqual(db.get(Task, task_id).answers, {**original, "why": "已补充"})
+        self.login("hr-demo")
+        self.call("POST", path + "/valid", {"attempt": 1}, 409)
+        self.call("POST", path + "/valid", {"attempt": 2})
 
     def test_anomaly_boundaries(self):
         from datetime import datetime, timedelta, timezone

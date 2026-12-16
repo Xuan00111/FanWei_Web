@@ -1,54 +1,130 @@
 """Project scoring, following the vendor's ScoreRule.item and ScoreRule.total."""
-from collections import defaultdict
-from decimal import Decimal, ROUND_HALF_UP
-from statistics import mean
+import csv
+from io import StringIO
 
-from .schemas import DEFAULT_WEIGHTS
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from sqlalchemy import and_, select
+from sqlalchemy.orm import Session
+
+from .auth import staff
+from .common import audit, get_or_404, locked_project
+from .db import database
+from .receipts import Operation, RetryKey
+from .review import DecisionInput, SubmissionReview, decide_review, rework_mode
+from .score_rules import ReviewRuleUpdate, change_rules, check_review_items, review_config
+from .models import Project, QuestionBank, Score, Task, User
+from .schemas import ScoreWeights
+from .score_calculator import average, calculated, rounded  # re-export the existing calculation API
+from .score_runs import current_scores, refresh_scores, run_history
+
+router = APIRouter(tags=["scoring"])
 
 
-def rounded(value, digits=2):
-    return float(Decimal(str(value)).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
+@router.get("/projects/{project}/review-rules")
+def get_review_rules(project: str, db: Session = Depends(database), _: User = Depends(staff)):
+    return review_config(db, get_or_404(db, Project, project))
 
 
-def average(values):
-    present = [v for v in values if v is not None]
-    return rounded(mean(present)) if present else None
+@router.put("/projects/{project}/review-rules")
+def update_review_rules(project: str, payload: ReviewRuleUpdate, db: Session = Depends(database),
+                        actor: User = Depends(staff)):
+    row = locked_project(db, project)
+    config = review_config(db, row)
+    if not config["editable"] or config["version"] != payload.expected_version:
+        raise HTTPException(409, "项目已发布或规则已更新，请刷新后查看")
+    check_review_items(db.get(QuestionBank, row.bank_id).items, payload.blank_subjective_ids)
+    rules = payload.model_dump(exclude={"expected_version"})
+    if "flag_empty_feedback" not in payload.model_fields_set:
+        rules["flag_empty_feedback"] = config["rules"]["flag_empty_feedback"]
+    change_rules(db, row, actor, "review", config["rules"], rules)
+    audit(db, actor.id, "保存复核规则", project)
+    db.commit()
+    return review_config(db, row)
 
 
-def calculated(items, tasks, config):
-    weights = config.get("weights") or DEFAULT_WEIGHTS
-    # Historical rows remain frozen until a user explicitly requests recomputation.
-    if "self" not in weights:
-        weights = DEFAULT_WEIGHTS
-    by_item = defaultdict(lambda: defaultdict(list))
-    for task in tasks:
-        for key, value in task.answers.items():
-            if type(value) is int:
-                by_item[key][task.relation].append(value)
+@router.get("/projects/{project}/anomalies")
+def anomalies(project: str, db: Session = Depends(database), _: User = Depends(staff)):
+    get_or_404(db, Project, project)
+    rows = db.execute(select(Task, User.name, SubmissionReview).join(User, Task.subject_id == User.id)
+        .outerjoin(SubmissionReview, and_(SubmissionReview.task_id == Task.id,
+                                         SubmissionReview.attempt == Task.attempt))
+        .where(Task.project_id == project, Task.status == "submitted").order_by(Task.submitted_at, Task.id))
+    return [{"id": t.id, "subject": name, "relation": t.relation,
+             "flags": t.flags, "disposition": t.disposition, "answers": t.answers, "attempt": t.attempt,
+             "rework_mode": rework_mode(t.flags), "evidence": review.evidence if review else {},
+             "resubmitted": bool(review and review.previous_attempt)}
+            for t, name, review in rows if t.flags or t.disposition == "pending" or (review and review.previous_attempt)]
 
-    dimensions = defaultdict(list)
-    totals = {}
-    others = ("up", "peer", "down")
-    for item in items:
-        if item["kind"] != "scale":
-            continue
-        key = item["id"]
-        groups = by_item[key]
-        enough = sum(len(groups[g]) for g in others) >= config["min_other_raters"]
-        visible = {g: mean(groups[g]) if enough and len(groups[g]) >= config["group_min"].get(g, 1)
-                   else None for g in others}
-        values = {**visible, "self": average(groups["self"])}
-        available = [g for g, v in values.items() if v is not None and weights[g]]
-        divisor = sum(weights[g] for g in available)
-        totals[key] = (rounded(sum(values[g] * weights[g] for g in available) / divisor)
-                       if divisor else None)
-        dimensions[item["dimension"]].append({**values, "other": average(visible.values()), "weighted": totals[key]})
 
-    result = {}
-    for dim, rows in dimensions.items():
-        scores = {k: average(row[k] for row in rows) for k in (*others, "other", "self", "weighted")}
-        result[dim] = {k: scores[k] for k in ("other", "self", "weighted")}
-        result[dim]["groups"] = {g: scores[g] for g in others}
-    return {"overall": average(totals.values()), "items": totals, "dimensions": result,
-            "other_overall": average(r["other"] for rows in dimensions.values() for r in rows),
-            "valid_count": len(tasks), "weights": weights}
+@router.post("/projects/{project}/anomalies/{task}/{decision}")
+def review_anomaly(project: str, task: str, decision: str, payload: DecisionInput | None = None,
+                   attempt: int | None = Query(default=None, ge=1),
+                   key: RetryKey = None,
+                   db: Session = Depends(database), actor: User = Depends(staff)):
+    row = locked_project(db, project)
+    answer = get_or_404(db, Task, task)
+    command = payload or DecisionInput()
+    if attempt is not None:
+        if command.attempt is not None and command.attempt != attempt:
+            raise HTTPException(422, "请提供一致的轮次")
+        command.attempt = attempt
+    op = Operation(db, actor, key, "review_anomaly", project, task, decision, command.model_dump())
+    if op.previous is not None:
+        return op.previous
+    result = decide_review(db, row, answer, actor, decision, command)
+    audit(db, actor.id, "处置异常答卷", task, decision)
+    return op.commit(result)
+
+
+@router.post("/projects/{project}/score")
+def calculate(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
+    config = locked_project(db, project)
+    count = refresh_scores(db, config, actor)
+    audit(db, actor.id, "执行计分", project, str(count))
+    db.commit()
+    return {"calculated": count}
+
+
+@router.put("/projects/{project}/weights")
+def update_weights(project: str, payload: ScoreWeights, db: Session = Depends(database), actor: User = Depends(staff)):
+    config = locked_project(db, project)
+    if "weights" not in payload.model_fields_set:
+        raise HTTPException(422, "请提供四组权重")
+    change_rules(db, config, actor, "weights", {"weights": config.rules.get("weights")}, {"weights": payload.weights})
+    count = 0
+    if db.scalar(select(Score).where(Score.project_id == project).limit(1)):
+        count = refresh_scores(db, config, actor)
+    audit(db, actor.id, "调整计分权重", project, str(payload.weights))
+    db.commit()
+    return {"weights": payload.weights, "calculated": count}
+
+
+@router.get("/projects/{project}/scores")
+def scores(project: str, db: Session = Depends(database), _: User = Depends(staff)):
+    current = current_scores(db, get_or_404(db, Project, project))
+    people = db.execute(select(User.id, User.name).where(User.id.in_(current.keys())).order_by(User.id))
+    return [{"subject_id": uid, "subject": name, **current[uid][0]} for uid, name in people]
+
+
+@router.get("/projects/{project}/score-runs")
+def score_runs(project: str, subject_id: str, db: Session = Depends(database), _: User = Depends(staff)):
+    return run_history(db, get_or_404(db, Project, project), subject_id)
+
+
+def safe_csv(value):
+    text = str(value)
+    return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) else text
+
+@router.get("/projects/{project}/answers.csv")
+def export_answers(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
+    get_or_404(db, Project, project)
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["答卷编号", "被评人", "关系", "题目", "答案", "有效状态"])
+    for row in db.scalars(select(Task).where(Task.project_id == project, Task.status == "submitted")):
+        for key, value in row.answers.items():
+            writer.writerow([safe_csv(v) for v in (row.id, row.subject_id, row.relation, key, "" if value is None else value, row.disposition)])
+    audit(db, actor.id, "导出匿名答卷", project)
+    db.commit()
+    return Response("\ufeff" + output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=answers.csv"})

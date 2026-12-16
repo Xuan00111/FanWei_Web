@@ -340,7 +340,9 @@ class PlatformTests(TestCase):
         self.call("POST", project + "/close")
         self.call("POST", project + "/score", status=409)
         self.call("POST", resend, status=409, key="review-2-resend")
-        self.assertEqual(self.call("POST", review + "/excluded", key="review-2"),
+        self.call("POST", review + "/excluded", status=409)
+        self.call("POST", review + "/excluded?attempt=1", status=409)
+        self.assertEqual(self.call("POST", review + "/excluded?attempt=2", key="review-2"),
                          {"status": "excluded", "attempt": 2})
         self.call("POST", project + "/score")
         scores = self.call("GET", project + "/scores")

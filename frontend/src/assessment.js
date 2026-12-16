@@ -1,5 +1,5 @@
 import { projects, progress as projectProgress } from './projects.js'
-import { request, relationName } from './api.ts'
+import { operationKey, request, relationName } from './api.ts'
 
 const enc = encodeURIComponent
 
@@ -61,7 +61,7 @@ async function survey({ id, action, guards, main, mobile, link }) {
       location.reload()
     })
     return `<section class="card b-panel">${title}${flags}<h3>作答说明 · 共 ${t.items.length} 题</h3>
-      <p>${instructions}</p>${scales.map(scale => `<p>${esc(scale)}</p>`).join('')}
+      <p>${t.rework_mode === 'FULL_RETAKE' ? '请重新填写整份问卷。' : ''}${instructions}</p>${scales.map(scale => `<p>${esc(scale)}</p>`).join('')}
       <p>${t.end_at ? '截止时间 ' + esc(new Date(t.end_at).toLocaleString()) : '未设截止时间'}</p>
       <div class="tools">${btn('开始作答','beginSurvey',null,'primary')}${link('返回任务','tasks')}</div></section>`
   }
@@ -87,7 +87,7 @@ async function survey({ id, action, guards, main, mobile, link }) {
   function step() {
     return '第 ' + (position + 1) + ' / ' + t.items.length + ' 题'
   }
-  const controls = mobile ? `<div class="tools">
+  const controls = mobile && t.items.length > 1 ? `<div class="tools">
     ${btn('上一题', 'step', '-1')}<span id="step">${step()}</span>${btn('下一题', 'step', '1')}
     </div>` : ''
   function jump(index) {
@@ -108,6 +108,7 @@ async function survey({ id, action, guards, main, mobile, link }) {
   if (t.writable) {
     let timer
     let edits = 0
+    let submitKey
     guards.register(() => !dirty && !busy)
     main.addEventListener('input', e => {
       if (!e.target.closest('.b-survey')) return
@@ -119,6 +120,7 @@ async function survey({ id, action, guards, main, mobile, link }) {
       main.querySelector('#bSaveState').textContent = '待保存'
       dirty = true
       edits++
+      submitKey = undefined
       clearTimeout(timer)
       timer = setTimeout(() => save('auto').catch(error => toast(error.message, 'err')), 800)
     })
@@ -163,8 +165,9 @@ async function survey({ id, action, guards, main, mobile, link }) {
       busy = true
       form.inert = submit
       try {
+        if (submit) submitKey ??= operationKey()
         const result = await request(path + '/answers', 'PUT', { answers, submit, revision: t.revision, attempt: t.attempt },
-          { idempotencyKey: submit ? 'answer-' + id + '-' + t.attempt + '-' + t.revision : undefined })
+          { idempotencyKey: submit ? submitKey : undefined })
         t.revision = result.revision
         dirty = edits !== version
         if (submit) {
@@ -188,7 +191,7 @@ async function survey({ id, action, guards, main, mobile, link }) {
   }
   const done = t.items.filter(q => answered(q,t.answers[q.id])).length
   return `<div class="card b-panel">${title}${flags}
-    <p>${instructions}</p>
+    <p>${t.rework_mode === 'FULL_RETAKE' ? '请重新填写整份问卷。' : ''}${instructions}</p>
     <div class="tools"><span>已答 <b id="bDone">${done}</b> / ${t.items.length}</span><span id="bSaveState">${t.writable ? '自动保存已开启' : '已提交 · 只读'}</span>
     ${mobile && previous > 0 && previous < t.items.length ? btn('回到上次浏览位置','jump',previous) : ''}</div>
     <details><summary>按维度跳题 · 绿色为已答</summary>${t.items.map((q,i) =>

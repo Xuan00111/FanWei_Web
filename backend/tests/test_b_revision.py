@@ -118,7 +118,26 @@ class AssessmentRevision(unittest.TestCase):
         self.call("POST", self.base + "/close")
         self.call("PATCH", self.base + "/deadline", {"end_at": date(7)}, 409)
 
-    def test_resend_prefills_only_same_rater(self):
+    def test_project_edit_does_not_overwrite_new_review_settings(self):
+        draft = self.call("GET", self.base)
+        config = self.call("GET", self.base + "/review-rules")
+        self.assertEqual(config["rules"]["min_seconds_per_item"], 3)
+        self.assertTrue(config["rules"]["flag_empty_feedback"])
+        updated = self.call("PUT", self.base + "/review-rules", {
+            "expected_version": config["version"], "min_seconds": 42, "min_seconds_per_item": None,
+            "blank_subjective_ids": ["text"]})
+        self.assertIsNone(updated["rules"]["min_seconds_per_item"])
+        self.assertTrue(updated["rules"]["flag_empty_feedback"])
+        self.assertEqual(updated["rules"]["min_seconds"], 42)
+        self.call("PATCH", self.base, {**self.body, "expected_rules_version": draft["rules_version"]}, 409)
+        current = self.call("GET", self.base)
+        self.assertIsNone(current["rules"]["seconds_per_question"])
+        self.assertEqual(current["rules"]["blank_subjective_ids"], ["text"])
+        self.call("PATCH", self.base, {**self.body, "rules": current["rules"],
+                  "expected_rules_version": current["rules_version"]})
+        self.assertEqual(self.call("GET", self.base + "/review-rules"), updated)
+
+    def test_full_retake_and_replacement_hide_prior_answers(self):
         self.publish()
         path = self.peer_task()
         self.call("PUT", path + "/answers", {"answers": {**self.answers, "text": "超过五个字限制"}}, 400)
@@ -133,7 +152,11 @@ class AssessmentRevision(unittest.TestCase):
         self.call("POST", self.base + "/anomalies/" + anomaly["id"] + "/resend")
         self.login("peer-demo")
         self.assertNotIn("anomaly_reviews", self.call("GET", "/tasks/workspace"))
-        self.assertEqual(self.call("GET", path)["answers"], self.answers)
+        retake = self.call("GET", path)
+        self.assertEqual(retake["rework_mode"], "FULL_RETAKE")
+        self.assertEqual(retake["answers"], {})
+        self.assertEqual(retake["answered_count"], 0)
+        self.assertEqual(len(retake["items"]), len(self.items))
         self.replace(path)
         self.login("rater-demo")
         self.assertEqual(self.call("GET", path)["answers"], {})

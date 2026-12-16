@@ -1,3 +1,4 @@
+import atexit
 import os
 import tempfile
 import time
@@ -16,6 +17,10 @@ for variable in ("DATABASE_HOST", "OA_DELIVERY_URL", "AI_ENABLED"):
 
 from app.db import engine
 from app.main import app
+
+# Individual B/C modules also import this shared fixture without running this
+# module's tearDownClass. Close SQLite handles before tempdir cleanup on Windows.
+atexit.register(engine.dispose)
 
 class ReportReleaseWorkflow(unittest.TestCase):
     def test_customer_confirmation_manual_default_and_auto_exception(self):
@@ -64,7 +69,9 @@ class ReportReleaseWorkflow(unittest.TestCase):
                 call("PATCH", "/reports/" + ids[person] + "/grants", {
                     "revision": confirmed["revision"], "grant_revision": 0,
                     "changes": [{"recipient_id": person, "can_view": True}]})
-            for row in call("GET", "/reports"):
+            reports = call("GET", "/reports?project=demo-project")
+            self.assertEqual({row["id"] for row in reports}, set(ids.values()))
+            for row in reports:
                 if row["subject_id"] in {"subject-one", "subject-two"}:
                     self.assertEqual(row["status"], "confirmed")
             identity("subject-one")
@@ -76,7 +83,7 @@ class ReportReleaseWorkflow(unittest.TestCase):
             self.assertEqual(batch("subject-one")[0]["status"], "not_open")
             call("PUT", "/projects/demo-project/send-policy", {"mode": "auto", "manual_people": ["subject-two"]})
             for _ in range(24):
-                rows = {r["subject_id"]: r for r in call("GET", "/reports")}
+                rows = {r["subject_id"]: r for r in call("GET", "/reports?project=demo-project")}
                 if rows["subject-one"]["notification_status"] == "simulated":
                     break
                 time.sleep(.25)

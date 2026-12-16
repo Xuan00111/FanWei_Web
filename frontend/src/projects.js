@@ -51,7 +51,7 @@ export async function projects(ctx) {
       ${Object.entries(relationName).map(([k,v]) => number(k+'Weight', v+'权重 %', rules.weights?.[k] ?? defaultWeights[k],0,100,0.01)).join('')}</div>
       <label><input type="checkbox" name="auto" ${p.automatic_relationships === false ? '' : 'checked'}> 达标直接发卷，仅缺额送审（取消则全部送审）</label>
       <h3>4　异常判定与通知</h3><div class="b-fields">
-      ${rules.seconds_per_question == null && p.id ? number('seconds','全卷最少秒数',rules.min_seconds ?? 20,0,600) : number('per','每题最少秒数',rules.seconds_per_question ?? 3,0,60)}
+      ${(rules.min_seconds_per_item ?? rules.seconds_per_question) == null && p.id ? number('seconds','全卷最少秒数',rules.min_seconds ?? 20,0,600) : number('per','每道量表题最少秒数',rules.min_seconds_per_item ?? rules.seconds_per_question ?? 3,0,600,'any')}
       ${number('ratio','同分占比达到 %（至少 5 题）',Number(((rules.uniform_ratio ?? 0.95)*100).toFixed(2)),0.01,100,0.01)}</div>
       <label><input type="checkbox" name="feedback" ${rules.flag_empty_feedback ? 'checked' : ''}> 标记开放题仅填符号、无、没有、暂无或不知道</label>
       <div class="b-fields">${templates(p.notice_templates)}</div></form>${btn('保存项目草稿','createProject',null,'primary')}`
@@ -95,12 +95,14 @@ export async function projects(ctx) {
     if (Math.abs(Object.values(weights).reduce((a,b) => a+b,0) - 100) > 1e-8) throw new Error('四组权重合计须为 100%')
     const source = editing || project(el.dataset.source)
     const body = {
+      expected_rules_version: editing?.rules_version,
       name: data.get('name').trim(), bank_id: data.get('bank'), participants, purpose: data.get('purpose'),
       start_at: toISO(data.get('start')), end_at: toISO(data.get('end')), automatic_relationships: data.has('auto'),
       templates: notices(data, source?.notice_templates),
       rules: { ...source?.rules, weights, min_other_raters: n('minOther'), max_raters: n('max'),
         relation_min: { up: 1, peer: n('peer'), down: n('down') }, uniform_ratio: n('ratio')/100,
-        ...(data.has('per') ? { seconds_per_question: n('per') } : { min_seconds: n('seconds') }),
+        ...(data.has('per') ? { seconds_per_question: n('per') <= 60 && Number.isInteger(n('per')) ? n('per') : null,
+          min_seconds_per_item: n('per') || null, ...(n('per') ? {} : { min_seconds: 0 }) } : { min_seconds: n('seconds') }),
         flag_empty_feedback: data.has('feedback') }
     }
     await request(editing ? '/projects/' + enc(editing.id) : '/projects', editing ? 'PATCH' : 'POST', body)
@@ -121,7 +123,7 @@ export async function projects(ctx) {
       <p>${p.automatic_relationships ? '达标直发，缺额送审' : '全部送审'} · 自评和直属上级各 1 人，平级至少 ${r.relation_min.peer ?? 0} 人，
       下属至少 ${r.relation_min.down ?? 0} 人，他评至少 ${r.min_other_raters} 人，共不超过 ${r.max_raters ?? 25} 人</p>
       <p>${esc(weights)} · 同分阈值 ${Number((r.uniform_ratio*100).toFixed(2))}% ·
-      ${r.seconds_per_question == null ? '全卷 ' + r.min_seconds : '每题 ' + r.seconds_per_question} 秒</p>
+      ${(r.min_seconds_per_item ?? r.seconds_per_question) == null ? '全卷 ' + r.min_seconds : '每道量表题 ' + (r.min_seconds_per_item ?? r.seconds_per_question)} 秒</p>
       <p>共 ${p.participants.length} 位被评人，预计排队 ${plan.expected} 条指定待办</p>
       ${plan.needs_hr.length ? `<p class="alert warn">缺少有效主管，暂不发指定待办 · ${esc(plan.needs_hr.join('、'))}</p>` : ''}
       <div class="b-roster">${p.participants.map(u => `<span>${esc(u.name)} · ${esc(u.department)} · ${esc(u.id)}</span>`).join('')}</div>

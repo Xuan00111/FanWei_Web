@@ -43,7 +43,7 @@ test('发布前保存项目含达标直发、被评人和阈值', async ({page})
   await page.getByText('选中筛选结果').click()
   await page.getByText('保存项目草稿').click()
   await expect.poll(() => calls.length).toBe(1)
-  expect(calls[0].body).toMatchObject({automatic_relationships:true,participants:['s'],rules:{max_raters:12,seconds_per_question:3}})
+  expect(calls[0].body).toMatchObject({automatic_relationships:true,participants:['s'],rules:{max_raters:12,seconds_per_question:3,min_seconds_per_item:3}})
 })
 
 test('主管名单锁定自评和上级，筛选后保留全部选择', async ({page}) => {

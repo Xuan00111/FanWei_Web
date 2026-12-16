@@ -3,13 +3,13 @@
 from collections import Counter
 
 from fastapi import HTTPException
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON, UniqueConstraint
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON, UniqueConstraint, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, identifier, timestamp
 from .delivery import enqueue
 from .integrations import link_to
-from .models import Project, QuestionBank, Task, User
+from .models import AnswerArchive, Project, QuestionBank, Task, User
 
 GROUPS = ("up", "peer", "down", "self")
 
@@ -110,3 +110,12 @@ def notify_assignment(db, project: Project, subject_id: str, manager: User, key:
         "project_id": project.id, "subject_id": subject_id, "message": message,
         "url": link_to("todo", subject_id, project=project.id),
     })
+
+def previous_return(db, task, *, submitted=False):
+    if task.attempt <= 1 or (task.status != "pending" and not submitted):
+        return None
+    # Deadline extensions also advance attempt. Never cross a rater replacement.
+    last_change = db.scalar(select(func.max(ReplacedAttempt.attempt)).where(ReplacedAttempt.task_id == task.id))
+    return db.scalar(select(AnswerArchive).where(AnswerArchive.task_id == task.id,
+        AnswerArchive.attempt > (last_change or 0), AnswerArchive.attempt < task.attempt)
+        .order_by(AnswerArchive.attempt.desc()).limit(1))
