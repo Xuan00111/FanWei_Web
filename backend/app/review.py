@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import ForeignKey, JSON, select
 from sqlalchemy.orm import Mapped, mapped_column
 
+from .assessment_policy import deadline
 from .assessment_workflow import ReplacedAttempt, ReturnScope, issue_tasks, previous_return, record_return_scope
 from .db import Base, timestamp
 from .models import AnswerArchive, Participant, Score
@@ -127,12 +128,14 @@ def detect_flags(items, answers, seconds, rules, mode=None):
     return flags, evidence
 
 
-def assess_submission(db, project, task, items, correction):
+def assess_submission(db, project, task, items, correction, seconds_active=None):
     existing = db.get(SubmissionReview, (task.id, task.attempt))
     if existing:
         return existing
     rules = review_settings(project.rules)
     seconds = (datetime.fromisoformat(task.submitted_at) - datetime.fromisoformat(task.started_at)).total_seconds()
+    if seconds_active is not None:
+        seconds = seconds_active
     flags, evidence = detect_flags(items, task.answers, seconds, rules, correction.mode)
     task.flags = flags
     task.disposition = "pending" if flags or correction.archive else "valid"
@@ -152,7 +155,8 @@ def rework_mode(flags):
 
 def reopen_task(db, project, task, review):
     mode = rework_mode(review.flags)
-    if not mode or project.status != "active" or (project.end_at and project.end_at <= timestamp()):
+    until = deadline(db, project, task)
+    if not mode or project.status != "active" or (until and until <= timestamp()):
         raise HTTPException(409, "只有回收期内仍有异常的答卷可以退回")
     blank_ids = review.evidence.get("blank_ids")
     if mode == TEXT_ONLY and not blank_ids:

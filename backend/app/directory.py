@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .common import is_staff
 from .config import settings
 from .db import Base, identifier, timestamp
-from .models import EmployeeProfile, User
+from .models import EmployeeProfile, User, Project
 
 
 class DirectoryEntry(Base):
@@ -162,7 +162,8 @@ def candidates(db, project, subject, actor, keyword="", relation=None):
     if keyword.strip():
         query = query.where(User.name.contains(keyword.strip(), autoescape=True))
     results = []
-    target = db.get(User, subject) if relation == "up" else None
+    target = db.get(User, subject)
+    central = db.get(Project, project).rules.get("central_release", False)
     manager_id = target.manager_id if target else None
     for u in db.scalars(query):
         if u.id not in allowed:
@@ -173,7 +174,12 @@ def candidates(db, project, subject, actor, keyword="", relation=None):
         else:
             valid = relation is None or (relation == "self") == (u.id == subject)
             reason = "SELF_MISMATCH"
-        results.append({"id": u.id, "name": u.name, "department": u.department, "active": u.active,
+        slots = {}
+        if central:
+            slots = {"can_peer": u.department == target.department, "can_down": u.manager_id == subject}
+            if relation in ("peer", "down") and not slots["can_" + relation]:
+                valid, reason = False, "RELATION_MISMATCH"
+        results.append({**slots, "id": u.id, "name": u.name, "department": u.department, "active": u.active,
                         "user_id": u.id, "display_name": u.name, "department_name": u.department,
                         "selectable": valid, "reason_code": None if valid else reason})
     return results

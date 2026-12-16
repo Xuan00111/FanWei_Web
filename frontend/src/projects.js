@@ -1,4 +1,4 @@
-import { request, relationName, defaultWeights } from './api.ts'
+import { request, relationName, defaultWeights, operationKey } from './api.ts'
 import { bankEditor } from './bankEditor.js'
 import { dimensionSummary } from './bankTemplate.js'
 import './assessment.css'
@@ -26,12 +26,13 @@ export async function projects(ctx) {
   let editing
   function form(p = {}, copy = false) {
     const rules = p.rules || {}
+    const central = !p.id || copy || !!rules.central_release
     const number = (name, title, value, min, max, step = 1) => `<label>${title}
       <input type="number" required name="${name}" value="${esc(value)}" min="${min}" max="${max}" step="${step}"></label>`
     const chosen = new Set(copy ? [] : p.participants?.map(u => u.id))
     return `<form id="bProject" data-source="${esc(p.id)}"><h3>1　项目与题本</h3><div class="b-fields">
       <label>项目名称<input required maxlength="150" name="name" value="${esc(p.name || '')}${copy ? ' 副本' : ''}"></label>
-      <label>题本版本<select name="bank" required><option value="">请选择题本</option>${banks.map(b =>
+      <label>题本版本<select name="bank" required><option value="">请选择已发布题本</option>${banks.filter(b => b.published !== false).map(b =>
         `<option value="${esc(b.id)}" ${p.bank_id === b.id ? 'selected' : ''}>${esc(b.name)} · V${b.version} · ${b.items.length} 题${b.unified ? '' : '（旧规则）'}</option>`).join('')}</select></label>
       <label>开始时间<input name="start" type="datetime-local" value="${copy ? '' : localTime(p.start_at)}"></label>
       <label>截止时间<input required name="end" type="datetime-local" value="${copy ? '' : localTime(p.end_at)}"></label></div>
@@ -43,13 +44,14 @@ export async function projects(ctx) {
       <b id="bCount">已选 ${chosen.size} 人</b></div>
       <div class="b-roster">${roster.map(u => `<label><input type="checkbox" name="person" value="${esc(u.id)}" ${chosen.has(u.id) ? 'checked' : ''}>
         ${esc(u.name)} · ${esc(u.department)} · ${esc(u.position || '')} ${esc(u.id)}</label>`).join('')}</div>
-      <h3>3　人数与评分规则</h3><p>自评和直属上级各 1 人。主管手选其余人员，人数不足时须提交豁免。</p>
-      <div class="b-fields">${number('peer','平级最少人数',rules.relation_min?.peer ?? 3,0,20)}
-      ${number('down','下属最少人数',rules.relation_min?.down ?? 3,0,20)}
+      <h3>3　人数与评分规则</h3><p>自评和直属上级各 1 人。${central ? '统一发卷 · 主管按指定名额选人，HR 核准名单后统一下发。' : '历史项目 · 按被评人分批发卷。'}</p>
+      <div class="b-fields">${number('peer',central ? '平级指定人数' : '平级最少人数',rules.relation_min?.peer ?? 3,0,20)}
+      ${number('down',central ? '下属指定人数' : '下属最少人数',rules.relation_min?.down ?? 3,0,20)}
       ${number('minOther','他评最少人数',rules.min_other_raters ?? 1,1,20)}
       ${number('max','总人数上限（含自评）',rules.max_raters ?? 12,2,25)}
       ${Object.entries(relationName).map(([k,v]) => number(k+'Weight', v+'权重 %', rules.weights?.[k] ?? defaultWeights[k],0,100,0.01)).join('')}</div>
-      <label><input type="checkbox" name="auto" ${p.automatic_relationships === false ? '' : 'checked'}> 达标直接发卷，仅缺额送审（取消则全部送审）</label>
+      <label><input type="checkbox" name="auto" ${p.automatic_relationships === false ? '' : 'checked'}> 达标名单自动通过，仅缺额送审（取消则全部送审）</label>
+      ${central ? `<label><input type="checkbox" name="allowExemption" ${rules.allow_exemption !== false ? 'checked' : ''}> 允许主管按组申请人数豁免</label>` : ''}
       <h3>4　异常判定与通知</h3><div class="b-fields">
       ${(rules.min_seconds_per_item ?? rules.seconds_per_question) == null && p.id ? number('seconds','全卷最少秒数',rules.min_seconds ?? 20,0,600) : number('per','每道量表题最少秒数',rules.min_seconds_per_item ?? rules.seconds_per_question ?? 3,0,600,'any')}
       ${number('ratio','同分占比达到 %（至少 5 题）',Number(((rules.uniform_ratio ?? 0.95)*100).toFixed(2)),0.01,100,0.01)}</div>
@@ -99,7 +101,7 @@ export async function projects(ctx) {
       name: data.get('name').trim(), bank_id: data.get('bank'), participants, purpose: data.get('purpose'),
       start_at: toISO(data.get('start')), end_at: toISO(data.get('end')), automatic_relationships: data.has('auto'),
       templates: notices(data, source?.notice_templates),
-      rules: { ...source?.rules, weights, min_other_raters: n('minOther'), max_raters: n('max'),
+      rules: { ...source?.rules, central_release: !editing || !!editing.rules.central_release, allow_exemption:data.has("allowExemption"), weights, min_other_raters: n('minOther'), max_raters: n('max'),
         relation_min: { up: 1, peer: n('peer'), down: n('down') }, uniform_ratio: n('ratio')/100,
         ...(data.has('per') ? { seconds_per_question: n('per') <= 60 && Number.isInteger(n('per')) ? n('per') : null,
           min_seconds_per_item: n('per') || null, ...(n('per') ? {} : { min_seconds: 0 }) } : { min_seconds: n('seconds') }),
@@ -120,12 +122,12 @@ export async function projects(ctx) {
     preview.innerHTML = `<h3>发布前核对 · ${esc(p.name)}</h3>
       <p>${esc(bank.name)} V${bank.version} · ${bank.items.length} 题</p>
       <p>${esc(dimensionSummary(bank.items))}</p><p>${dateText(p.start_at)} 至 ${dateText(p.end_at)}</p>
-      <p>${p.automatic_relationships ? '达标直发，缺额送审' : '全部送审'} · 自评和直属上级各 1 人，平级至少 ${r.relation_min.peer ?? 0} 人，
-      下属至少 ${r.relation_min.down ?? 0} 人，他评至少 ${r.min_other_raters} 人，共不超过 ${r.max_raters ?? 25} 人</p>
+      <p>${r.central_release ? 'HR 统一发卷' : '分批发卷'} · ${p.automatic_relationships ? '达标免审' : '全部送审'} · 自评和直属上级各 1 人，平级 ${r.relation_min.peer ?? 0} 人，
+      下属 ${r.relation_min.down ?? 0} 人，他评至少 ${r.min_other_raters} 人，共不超过 ${r.max_raters ?? 25} 人</p>
       <p>${esc(weights)} · 同分阈值 ${Number((r.uniform_ratio*100).toFixed(2))}% ·
       ${(r.min_seconds_per_item ?? r.seconds_per_question) == null ? '全卷 ' + r.min_seconds : '每道量表题 ' + (r.min_seconds_per_item ?? r.seconds_per_question)} 秒</p>
       <p>共 ${p.participants.length} 位被评人，预计排队 ${plan.expected} 条指定待办</p>
-      ${plan.needs_hr.length ? `<p class="alert warn">缺少有效主管，暂不发指定待办 · ${esc(plan.needs_hr.join('、'))}</p>` : ''}
+      ${plan.needs_hr.length ? `<p class="alert warn">缺少有效主管，请核对组织关系 · ${esc(plan.needs_hr.join('、'))}</p>` : ''}
       <div class="b-roster">${p.participants.map(u => `<span>${esc(u.name)} · ${esc(u.department)} · ${esc(u.id)}</span>`).join('')}</div>
       <div class="tools">${btn('取消发布','cancelPublish')}${btn('确认发布并锁定题本','confirmPublish',id,'primary')}</div>`
     pending = p
@@ -162,6 +164,15 @@ export async function progress({ project, main, grid, link, action, status }) {
   const total = field => people.reduce((n,u) => n + (u[field] || 0), 0)
   const submitted = people.reduce((n,u) => n + (u.ever_submitted ?? u.submitted), 0)
   const rate = value => assigned ? (100 * value / assigned).toFixed(2) + '%' : '暂无应收任务'
+  const ready = people.filter(u => u.review === 'ready').length
+  let issueKey
+  action('releaseBatch', async () => {
+    if (!confirm(`确认向 ${ready} 位被评人的全部评价人发放问卷？发放后调整须走换人或延期流程。`)) return
+    issueKey ??= operationKey()
+    const result = await request(base + '/issue', 'POST', undefined, { idempotencyKey: issueKey })
+    window.alert('已排队 ' + result.queued + ' 份问卷')
+    location.reload()
+  })
   const approved = people.filter(u => u.review === 'approved').length
   const breakdown = group => `有效 ${group.valid} · 待审 ${group.under_review} · 重填 ${group.refill} · 无效 ${group.excluded} · 待补交 ${group.outstanding}`
   const groups = new Map(relations.map(r => [r.subject_id,r]))
@@ -170,13 +181,14 @@ export async function progress({ project, main, grid, link, action, status }) {
       (u.name + ' ' + u.department).includes(keyword) && (!filter || (filter === 'missing' ?
         u.submitted < u.assigned : u.review === filter))).map(u => [
       esc(u.name) + ' · ' + esc(u.department), esc(groups.get(u.id)?.manager || '待核对'),
-      status(u.review), `${u.ever_submitted ?? u.submitted} / ${u.assigned}${u.valid == null ? '' :
+      u.review === 'ready' ? '待统一发卷' : status(u.review), `${u.ever_submitted ?? u.submitted} / ${u.assigned}${u.valid == null ? '' :
         `<details><summary>${breakdown(u)}</summary>${Object.entries(u.groups).map(([k,g]) =>
           `<p>${relationName[k]} · ${g.ever_submitted} / ${g.assigned} · ${breakdown(g)}</p>`).join('')}</details>`}`,
       link('评价关系','rel-hr',u.id,project) +
       (u.assigned ? btn('回收明细','showProgress',u.id) : '') +
       (active && ['draft','returned'].includes(u.review) ? btn('催指定','remindManager',u.id) : '') +
-      (active && u.submitted < u.assigned ? btn('催答卷','remindSubject',u.id) : '')
+      (active && u.submitted < u.assigned ? btn('催答卷','remindSubject',u.id) : '') +
+      (active && p.end_at && u.assigned ? btn('按人延期','extendSubject',u.id) : '')
     ]))
   }
   main.addEventListener('input', e => {
@@ -186,9 +198,10 @@ export async function progress({ project, main, grid, link, action, status }) {
     const tasks = await request(base + '/progress/' + enc(id))
     const el = find('#bDetails')
     el.innerHTML = `<h3>${esc(people.find(u => u.id === id).name)} · 回收明细</h3>` +
-      grid(['评价人','关系','进度','操作'], tasks.map(t => [
+      grid(['评价人','关系','进度','截止时间','操作'], tasks.map(t => [
         esc(t.name), esc(relationName[t.relation]), ({valid:'有效',pending:'待审核',excluded:'无效',refill:'待重填',in_progress:'填写中',not_started:'未开始'})[t.collection_state] || status(t.status),
-        active && t.status === 'pending' ? btn('单项催办','remindTask',t.id) : '—'
+        dateText(t.end_at), (active && t.status === 'pending' ? btn('单项催办','remindTask',t.id) : '') +
+        (active && p.end_at ? btn('单卷延期','extendTask',t.id) : '')
       ]))
     el.scrollIntoView({ block: 'center' })
   })
@@ -202,15 +215,20 @@ export async function progress({ project, main, grid, link, action, status }) {
   action('remindSubject', id => remind('/remind?subject=' + enc(id),subjectName(id) + ' 的全部待交答卷'))
   action('remindTask', (id,el) => remind('/remind?task_id=' + enc(id),find('#bDetails h3').textContent + ' · ' + el.closest('tr').cells[0].textContent + ' 的单份答卷'))
   action('remindManager', id => remind('/relations/' + enc(id) + '/reminders/queue','请 ' + (groups.get(id)?.manager || '主管') + ' 为 ' + subjectName(id) + ' 指定评价人'))
-  action('extend', async () => {
+  async function extend(scope, label) {
     const end_at = toISO(find('#bEnd').value)
-    if (!end_at || !confirm('确认延期至 ' + dateText(end_at) + '？自然到期的未交任务将重新发放。')) return
+    if (!end_at) throw new Error('请先设置新的截止时间')
+    const preview = await request(base + '/deadline','PATCH',{ ...scope, end_at, preview:true })
+    if (!confirm(`${label} 延期至 ${dateText(end_at)}，影响 ${preview.affected} 份，通知 ${preview.pending} 份待交。确认继续？`)) return
     const reason = window.prompt('请填写延期原因')
     if (!reason?.trim()) return
-    const result = await request(base + '/deadline','PATCH',{ end_at, reason })
+    const result = await request(base + '/deadline','PATCH',{ ...scope, end_at, reason })
     window.alert('已延期，重新排队 ' + result.queued + ' 项')
     location.reload()
-  })
+  }
+  action('extend', () => extend({},'全项目'))
+  action('extendSubject', id => extend({subject_id:id},subjectName(id)))
+  action('extendTask', (id,el) => extend({task_id:id},el.closest('tr').cells[0].textContent + ' 的单份答卷'))
   action('saveTemplates', async () => {
     await request(base + '/templates','PUT',notices(new FormData(find('#bTemplate')),p.notice_templates))
     toast('已更新后续通知模板')
@@ -237,7 +255,9 @@ export async function progress({ project, main, grid, link, action, status }) {
   })
   return `<section class="card b-panel"><div class="tools">${link('返回项目','projects')}<b>${esc(p.name)}</b>${status(p.status)}
     ${link('异常与计分（待审 ' + (p.pending_anomalies || 0) + '）','scores','',project)}${btn('导出基础分值','exportBasic')}</div>
-    <p>已指定 ${approved} / ${people.length} 人 · 待审 ${total('under_review')} · 待重填 ${total('refill')} · 无效 ${total('excluded')} · 待补交 ${total('outstanding')}</p>
+    ${active && p.rules?.central_release && !approved ? `<div class="tools"><b>名单已核准 ${ready} / ${people.length} 人</b>
+    ${ready === people.length ? btn('统一发卷','releaseBatch',null,'primary') : '请完成全部指定、豁免和调权后统一发卷。'}</div>` : ''}
+    <p>已发卷 ${approved} / ${people.length} 人 · 待审 ${total('under_review')} · 待重填 ${total('refill')} · 无效 ${total('excluded')} · 待补交 ${total('outstanding')}</p>
     <div class="tools"><span class="b-metric">曾提交 ${submitted} / ${assigned} · ${rate(submitted)}</span>
     <span class="b-metric">有效 ${total('valid')} / ${assigned} · ${rate(total('valid'))}</span>
     <progress value="${submitted}" max="${assigned || 1}"></progress>共 ${people.length} 位被评人 · 截止 ${dateText(p.end_at)}
@@ -245,9 +265,11 @@ export async function progress({ project, main, grid, link, action, status }) {
     ${p.status !== 'closed' ? `<details><summary>通知模板、自动提醒与延期</summary>
       <form class="b-fields" id="bTemplate">${templates(p.notice_templates)}</form>${btn('保存通知模板','saveTemplates')}
       <div class="tools"><label>截止前天数（逗号分隔，留空停用）<input id="bDays" placeholder="7,2" value="${esc(schedule.days_before.join(','))}"></label>
-      ${btn('保存自动提醒','saveSchedule')}</div>${active && p.end_at ? `<div class="tools"><label>新截止时间<input id="bEnd" type="datetime-local" value="${localTime(p.end_at)}"></label>${btn('延期','extend')}</div>` : ''}</details>` : ''}
+      ${btn('保存自动提醒','saveSchedule')}</div></details>` : ''}
+    ${active && p.end_at ? `<div class="tools"><label>新截止时间 <input id="bEnd" type="datetime-local" value="${localTime(p.end_at)}"></label>
+    ${btn('全项目延期','extend')}也可设置时间后在下方按人或按单卷延期</div>` : ''}
     <div class="tools"><input type="search" id="bFilter" placeholder="搜索被评人或部门"><select id="bState">
     <option value="">全部状态</option><option value="draft">待指定</option><option value="review">待审核</option>
-    <option value="returned">已退回</option><option value="missing">有未交答卷</option></select></div>
+    <option value="ready">待统一发卷</option><option value="returned">已退回</option><option value="missing">有未交答卷</option></select></div>
     <div id="bDetails"></div><div id="bRows">${rows()}</div></section>`
 }

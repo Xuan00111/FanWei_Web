@@ -120,15 +120,17 @@ def finish_relations(db, project, subject, kind):
 
 
 def pending_reminder(db, recipient, payload):
+    from .assessment_policy import deadline
     project = db.get(Project, payload["project_id"])
     now = timestamp()
-    if (not project or project.status != "active" or (project.end_at and project.end_at <= now)
+    if (not project or project.status != "active"
             or (project.start_at and project.start_at > now)):
         return None
     attempts = payload.get("attempts", {})
     tasks = db.scalars(select(Task).where(Task.id.in_(payload["task_ids"]), Task.project_id == project.id,
                                            Task.rater_id == recipient, Task.status == "pending").order_by(Task.id))
-    ids = [t.id for t in tasks if t.attempt == attempts.get(t.id, payload.get("attempt", 1))]
+    ids = [t.id for t in tasks if t.attempt == attempts.get(t.id, payload.get("attempt", 1))
+           and (not (end := deadline(db, project, t)) or end > now)]
     if not ids:
         return None
     current = {**payload, "task_ids": ids, "task_id": ids[0], "url": link_to("survey", ids[0])}

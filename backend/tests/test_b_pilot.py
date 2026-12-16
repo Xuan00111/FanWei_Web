@@ -115,6 +115,69 @@ class PilotTest(unittest.TestCase):
         self.assertEqual(len(scores),3)
         self.assertTrue(all(s["valid_count"] == 8 and len(s["dimensions"]) == 10 for s in scores))
 
+    def test_central_release_personal_weights_and_scoped_deadline(self):
+        from datetime import datetime, timedelta, timezone
+        from app.delivery import pending_reminder
+        from app.models import Project
+        from app.score_runs import ReportSource, ScoreRun
+        now = datetime.now(timezone.utc)
+        subject = SUBJECTS[0]
+        bank = self.call("POST", "/banks", {"name": "暂存题本", "items": ITEMS,
+                         "unified": True, "staged": True}, 201)
+        body = {"name": "统一发卷", "bank_id": bank["id"], "participants": [subject],
+                "end_at": (now + timedelta(days=1)).isoformat(), "automatic_relationships": True,
+                "rules": {"central_release": True, "seconds_per_question": 0,
+                          "relation_min": {"up": 1, "peer": 1, "down": 1}}}
+        self.call("POST", "/projects", body, 409)
+        self.call("POST", "/banks/" + bank["id"] + "/publish")
+        pid = self.call("POST", "/projects", body, 201)["id"]
+        base = "/projects/" + pid
+        rel = base + "/relations/" + subject
+        self.call("POST", base + "/publish")
+        self.login("manager-demo")
+        options = {p["id"]: p for p in self.call("GET", rel)["candidates"]}
+        self.assertFalse(options["pilot-0"]["can_down"])
+        picks = [{"rater_id": subject, "relation": "self"}, {"rater_id": "manager-demo", "relation": "up"}]
+        self.call("PUT", rel, {"assignments": picks, "reasons": {"peer": "无人", "down": "无人"}})
+        self.login("hr-demo")
+        self.call("POST", base + "/issue", status=409)
+        weights = {"up": 75, "self": 25, "peer": 0, "down": 0}
+        self.assertEqual(self.call("POST", rel + "/approve", {"weights": weights})["review"], "ready")
+        self.call("PUT", base + "/weights", {"weights": weights}, 409)
+        for _ in range(2):
+            result = self.client.post("/api" + base + "/issue", headers={"Idempotency-Key": "issue-" + pid})
+            self.assertEqual(result.json(), {"queued": 2})
+        with SessionLocal.begin() as db:
+            tasks = {t.rater_id: t.id for t in db.scalars(select(Task).where(Task.project_id == pid))}
+            db.get(Project, pid).end_at = (now - timedelta(hours=1)).isoformat()
+        key = tasks[subject]
+        extension = {"task_id": key, "end_at": (now + timedelta(days=2)).isoformat(), "reason": "补测"}
+        self.call("PATCH", base + "/deadline", extension)
+        with SessionLocal() as db:
+            def reminder(uid):
+                task = db.get(Task, tasks[uid])
+                return pending_reminder(db, uid, {"project_id": pid, "task_ids": [task.id], "attempt": task.attempt})
+            self.assertIsNone(reminder("manager-demo"))
+            self.assertEqual(reminder(subject)["task_ids"], [key])
+        self.login(subject)
+        path = "/tasks/" + key
+        detail = self.call("GET", path)
+        self.assertTrue(detail["active_clock"])
+        self.assertEqual(detail["attempt"], 2)
+        self.call("POST", path + "/start")
+        self.call("POST", path + "/clock?attempt=2&running=false")
+        detail = self.call("GET", path)
+        self.call("PUT", path + "/answers", {"answers": {q["id"]: i % 5 + 1 for i,q in enumerate(ITEMS)},
+                  "revision": detail["revision"], "attempt": 2, "submit": True})
+        self.login("hr-demo")
+        self.call("POST", base + "/close")
+        self.call("POST", base + "/score")
+        report = self.call("POST", base + "/reports/" + subject, status=201)
+        self.assertEqual(report["score"]["weights"], weights)
+        with SessionLocal() as db:
+            source = db.get(ReportSource, report["id"])
+            self.assertEqual(db.get(ScoreRun, source.run_id).rules["weights"], weights)
+
     def test_from_assignment_to_grant_revocation(self):
         from app.score_runs import ReportSource, ScoreRun
         subject = SUBJECTS[0]

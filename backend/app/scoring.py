@@ -8,6 +8,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from .auth import staff
+from .assessment_policy import central
 from .common import audit, get_or_404, locked_project
 from .db import database
 from .receipts import Operation, RetryKey
@@ -89,6 +90,8 @@ def calculate(project: str, db: Session = Depends(database), actor: User = Depen
 @router.put("/projects/{project}/weights")
 def update_weights(project: str, payload: ScoreWeights, db: Session = Depends(database), actor: User = Depends(staff)):
     config = locked_project(db, project)
+    if central(config) and config.status != "draft":
+        raise HTTPException(409, "统一发卷项目发布后锁定权重，请另建项目")
     if "weights" not in payload.model_fields_set:
         raise HTTPException(422, "请提供四组权重")
     change_rules(db, config, actor, "weights", {"weights": config.rules.get("weights")}, {"weights": payload.weights})

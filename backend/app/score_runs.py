@@ -11,6 +11,7 @@ from .db import Base, identifier, timestamp
 from .models import Participant, Project, QuestionBank, Score, Task
 from .review import SubmissionReview
 from .score_calculator import ALGORITHM, score_items, scoring_settings
+from .assessment_policy import scoring_rules
 from .score_rules import fingerprint
 
 
@@ -44,6 +45,7 @@ class ScoreInputs:
     version: str
     tasks: list[Task]
     samples: list[dict]
+    rules: dict
 
 
 def sample_status(task, review):
@@ -83,8 +85,11 @@ def load_inputs(db, project, subject=None):
             signatures.append([task.rater_id, task.answers])
             if status == "valid":
                 tasks.append(task)
-        version = fingerprint([common, person, samples, signatures])
-        inputs[person] = ScoreInputs(version, tasks, samples)
+        effective = scoring_settings(scoring_rules(db, project, person))
+        # Preserve pre-integration fingerprints for subjects without an override.
+        person_inputs = common if effective == rules else [*common, effective]
+        version = fingerprint([person_inputs, person, samples, signatures])
+        inputs[person] = ScoreInputs(version, tasks, samples, effective)
     return bank, rules, inputs
 
 
@@ -111,10 +116,10 @@ def refresh_scores(db, project, actor):
             continue
         run = runs.get(subject)
         if run is None:
-            result, suppressed = score_items(bank.items, data.tasks, rules)
+            result, suppressed = score_items(bank.items, data.tasks, data.rules)
             run = ScoreRun(project_id=project.id, subject_id=subject, actor_id=actor.id,
                 bank_id=bank.id, bank_version=bank.version, algorithm=ALGORITHM,
-                rule_version=fingerprint(rules), rules=rules, input_version=data.version,
+                rule_version=fingerprint(data.rules), rules=data.rules, input_version=data.version,
                 samples=data.samples, suppressed=suppressed, result=result)
             db.add(run)
         score = existing.pop(subject, None)

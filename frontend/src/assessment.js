@@ -32,7 +32,7 @@ export async function assessment(ctx) {
     ${t.status === 'pending' && t.total_count ? ' · 已答 ' + t.answered_count + ' / ' + t.total_count : ''}</p>
     ${t.reminder ? `<p class="alert warn">催办提醒 · ${esc(new Date(t.reminder.created_at).toLocaleString())} · ${esc(t.reminder.message || '请及时完成作答')}</p>` : ''}
     ${openTask(t)} · 第 ${t.attempt} 轮 · ${t.end_at ? esc(new Date(t.end_at).toLocaleString()) + ' 截止' : '未设截止时间'}</div>`).join('')
-  const managed = (workspace.managed || []).map(a => `<div class="card">${esc(a.project)} · ${esc(a.name)} · ${status(a.review)}
+  const managed = (workspace.managed || []).map(a => `<div class="card">${esc(a.project)} · ${esc(a.name)} · ${a.review === "ready" ? "待统一发卷" : status(a.review)}
     ${link(a.review === 'approved' ? '查看关系与换人' : '查看待审名单','todo',a.subject_id,a.project_id)}</div>`).join('')
   const alerts = (workspace.anomaly_reviews || []).map(a => `<div class="card">${esc(a.project)} · 有 ${a.count} 份异常答卷待审核
     ${link('处理异常','scores','',a.project_id)}</div>`).join('')
@@ -51,7 +51,7 @@ async function survey({ id, action, guards, main, mobile, link }) {
     ${t.receipt_id ? `<p>提交回执 ${esc(t.receipt_id)}</p>` : ''}
     <p>交卷后不能查看或修改原答案。如需更正，请联系测评管理员。</p>${link('返回任务','tasks')}</section>`
   const instructions = '按实际观察作答，带 * 为必答。被评人只能看到他评未交数量。提交后不能自行查看或修改答案。'
-  const flags = (t.return_flags?.length ? `<p class="alert warn">退回重填 · ${esc(t.return_flags.join('、'))}</p>` : '') +
+  const flags = (t.rework_mode === 'FULL_RETAKE' || t.full_retake ? '<p>本轮须重新填写整份问卷。提交后由 HR 复核。</p>' : '') + (t.return_flags?.length ? `<p class="alert warn">退回重填 · ${esc(t.return_flags.join('、'))}</p>` : '') +
     (t.return_comment ? `<p>管理员意见 · ${esc(t.return_comment)}</p><p>仅显示指定重填的题目，其余答案保持不变。</p>` : '')
   if (!t.started_at) {
     const scales = [...new Set(t.items.filter(q => q.kind === 'scale').map(q =>
@@ -61,7 +61,7 @@ async function survey({ id, action, guards, main, mobile, link }) {
       location.reload()
     })
     return `<section class="card b-panel">${title}${flags}<h3>作答说明 · 共 ${t.items.length} 题</h3>
-      <p>${t.rework_mode === 'FULL_RETAKE' ? '请重新填写整份问卷。' : ''}${instructions}</p>${scales.map(scale => `<p>${esc(scale)}</p>`).join('')}
+      <p>${instructions}</p>${scales.map(scale => `<p>${esc(scale)}</p>`).join('')}
       <p>${t.end_at ? '截止时间 ' + esc(new Date(t.end_at).toLocaleString()) : '未设截止时间'}</p>
       <div class="tools">${btn('开始作答','beginSurvey',null,'primary')}${link('返回任务','tasks')}</div></section>`
   }
@@ -82,6 +82,21 @@ async function survey({ id, action, guards, main, mobile, link }) {
     return `<fieldset class="card" ${mobile && i !== position ? "hidden" : ""} ${t.writable ? '' : 'disabled'}>
       <legend>${i + 1}. ${t.return_comment ? esc(q.id) + ' · ' : ''}${esc(q.prompt)}${q.required ? ' *' : ''}</legend>${input}</fieldset>`
   }).join('')
+  if (t.active_clock) {
+    const pulse = running => request(path + '/clock?attempt=' + t.attempt + '&running=' + running,'POST')
+      .catch(error => {
+        if (error.status === 409) {
+          clearInterval(timer)
+          const form = main.querySelector('form')
+          if (form) form.inert = true
+          toast('作答时限或任务已变化，请刷新页面', 'err')
+        }
+      })
+    const timer = setInterval(() => { if (!document.hidden) pulse(true) },15000)
+    document.addEventListener('visibilitychange', () => pulse(!document.hidden))
+    window.addEventListener('pagehide', () => clearInterval(timer))
+    pulse(!document.hidden)
+  }
   let dirty = false
   let busy = false
   function step() {
@@ -191,7 +206,7 @@ async function survey({ id, action, guards, main, mobile, link }) {
   }
   const done = t.items.filter(q => answered(q,t.answers[q.id])).length
   return `<div class="card b-panel">${title}${flags}
-    <p>${t.rework_mode === 'FULL_RETAKE' ? '请重新填写整份问卷。' : ''}${instructions}</p>
+    <p>${instructions}</p>
     <div class="tools"><span>已答 <b id="bDone">${done}</b> / ${t.items.length}</span><span id="bSaveState">${t.writable ? '自动保存已开启' : '已提交 · 只读'}</span>
     ${mobile && previous > 0 && previous < t.items.length ? btn('回到上次浏览位置','jump',previous) : ''}</div>
     <details><summary>按维度跳题 · 绿色为已答</summary>${t.items.map((q,i) =>
@@ -218,6 +233,7 @@ async function relationships({ id, project, staff, main, grid, action, status, l
   const active = data.project_status === 'active'
   const editable = active && data.can_assign && ['draft','returned'].includes(data.review)
   const replaceable = active && data.can_assign && data.review === 'approved'
+  const central = data.central_release
   const selected = new Map(data.assignments.map(a => [a.rater_id, a.relation]))
   const candidates = data.candidates.filter(u => (editable && u.active !== false) || (!editable && selected.has(u.id)))
   const choices = data.candidates.filter(u => u.active && !selected.has(u.id))
@@ -227,9 +243,9 @@ async function relationships({ id, project, staff, main, grid, action, status, l
     if (editable) selected.set(u.id, current)
     const field = fixed ? `<input type="hidden" data-rater="${esc(u.id)}" value="${fixed}">${relationName[fixed]} · 必选` :
       `<select data-rater="${esc(u.id)}" aria-label="${esc(u.name)}的评价关系"><option value="">不参与</option>${
-        ['peer','down'].map(key => `<option value="${key}" ${current === key ? 'selected' : ''}>${relationName[key]}</option>`).join('')}</select>`
+        ['peer','down'].filter(key => u['can_'+key] !== false).map(key => `<option value="${key}" ${current === key ? 'selected' : ''}>${relationName[key]}</option>`).join('')}</select>`
     const change = replaceable && Object.hasOwn(data.revisions,u.id) ? `<select aria-label="接替${esc(u.name)}">
-      <option value="">选择接替人</option>${choices.map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.department)}</option>`).join('')}</select>${btn('换人','replaceRater',u.id)}` : ''
+      <option value="">选择接替人</option>${choices.filter(c => c['can_'+selected.get(u.id)] !== false).map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.department)}</option>`).join('')}</select>${btn('换人','replaceRater',u.id)}` : ''
     return [esc(u.name), esc(u.department), editable ? field : esc(relationName[selected.get(u.id)]) + change]
   })
   const read = () => [...main.querySelectorAll('[data-rater]')].filter(el => el.value)
@@ -252,12 +268,25 @@ async function relationships({ id, project, staff, main, grid, action, status, l
       })
     }
   })
+  const empty = ['peer','down'].filter(k => data.rule.groups[k]?.required > 0 && data.rule.groups[k].selected === 0)
+  const adjust = central && staff && data.review === 'review' && empty.length
+  const reasons = {peer:'平级缺额',down:'下属缺额',other:'他评总数不足'}
+  const fields = central ? `<div class="b-fields">${Object.entries(reasons).map(([k,label]) =>
+    editable && data.allow_exemption ? `<label>${label}原因<textarea maxlength="300" data-reason="${k}">${esc(data.reasons[k])}</textarea></label>` :
+      data.reasons[k] ? `<p>${label} · ${esc(data.reasons[k])}</p>` : '').join('')}</div>` :
+    `<textarea placeholder="人数不足时，填写豁免原因" maxlength="1000" ${editable ? '' : 'disabled'}>${esc(data.exemption?.reason)}</textarea>`
+  const weights = adjust ? `<h3>整组豁免 · 核准该被评人的权重</h3>
+    <p>豁免组锁定为 0，其余组请手动调整到合计 100%。</p><div class="b-fields">
+    ${Object.entries(relationName).map(([k,label]) => `<label>${label} %
+      <input type="number" data-weight="${k}" min="0" max="100" step="0.01" value="${empty.includes(k) ? 0 : data.weights[k]}"
+      ${empty.includes(k) ? 'disabled' : ''}></label>`).join('')}</div>` : ''
   action('assign', async mode => {
     const assignments = read()
     if (assignments.length > data.max_raters) throw new Error('超过总人数上限')
-    if (mode === 'submit' && !confirm('确认提交评价关系？按项目规则可能直接发放任务。')) return
+    if (mode === 'submit' && !confirm(central ? '提交名单，待全部核准后由 HR 发卷？' : '确认提交评价关系？按项目规则可能直接发放任务。')) return
     await request(path + '?submit=' + (mode === 'submit'), 'PUT',
-      { assignments, exemption_reason: main.querySelector('textarea').value })
+      { assignments, ...(central ? {reasons: Object.fromEntries([...main.querySelectorAll('[data-reason]')].map(el => [el.dataset.reason,el.value]))}
+        : {exemption_reason: main.querySelector('textarea').value}) })
     location.reload()
   })
   action('replaceRater', async (previous, el) => {
@@ -270,19 +299,28 @@ async function relationships({ id, project, staff, main, grid, action, status, l
     location.reload()
   })
   action('review', async decision => {
-    if (!confirm(decision === 'approve' ? '确认通过并发放测评任务？' : '确认退回？')) return
-    await request(path + '/' + decision, 'POST')
+    const feedback = central && decision !== 'approve' ? window.prompt('请填写退回补正要求') : ''
+    if (central && decision !== 'approve' && !feedback?.trim()) return
+    const body = {feedback}
+    if (adjust && decision === 'approve') {
+      body.weights = Object.fromEntries([...main.querySelectorAll('[data-weight]')].map(el => [el.dataset.weight,Number(el.value)]))
+      if (Math.abs(Object.values(body.weights).reduce((a,b) => a+b,0)-100)>1e-8) throw new Error('个人权重合计必须为 100%')
+    }
+    if (!confirm(decision === 'approve' ? central ? '核准名单，等待统一发卷？' : '确认通过并发放测评任务？' : '确认退回？')) return
+    await request(path + '/' + decision, 'POST', central ? body : undefined)
     location.reload()
   })
   const subject = data.candidates.find(u => u.id === id)
   return `<div class="card b-panel">${staff ? link('返回进度','projects','',pid) : link('返回任务','tasks')}
-    <h3>${esc(subject?.name || id)} · ${status(data.review)}</h3>
+    <h3>${esc(subject?.name || id)} · ${data.review === "ready" ? "待统一发卷" : status(data.review)}</h3>
+    ${data.feedback ? `<p class="alert warn">补正要求 · ${esc(data.feedback)}</p>` : ''}
     ${data.unavailable_count ? '<p class="alert warn">名单中有人员不在当前可选范围，请核对组织变动。</p>' : ''}
-    ${editable ? '<p>请手选熟悉被评人工作的同事。平级优先选择同一直属上级的同事，下属优先选择直接下属。以下仅为选人提示。</p>' : ''}
+    ${editable && central ? `<p>平级限同部门，下属限直接下属。按名额选满，${data.allow_exemption ? '缺额须逐组书面说明' : '本项目禁止豁免'}。</p>` : editable ? '<p>请手选熟悉被评人工作的同事。平级优先选择同一直属上级的同事，下属优先选择直接下属。以下仅为选人提示。</p>' : ''}
     <p id="bShort">${summary(candidates.map(u => selected.get(u.id)).filter(Boolean))}</p>
-    <textarea placeholder="人数不足时，填写豁免原因" maxlength="1000" ${editable ? '' : 'disabled'}>${esc(data.exemption?.reason)}</textarea>
+    ${fields}${weights}
     <div class="tools">${editable ? btn('保存草稿','assign','draft') + btn('提交关系','assign','submit','primary') : ''}
-    ${active && staff && data.review === 'review' ? btn('退回','review','reject') + btn('通过并发放','review','approve','primary') : ''}
+    ${active && staff && data.review === 'review' ? btn('退回','review','reject') + btn(central ? '核准名单' : '通过并发放','review','approve','primary') : ''}
+    ${central && active && staff && data.review === 'ready' ? btn('退回补正','review','reopen/list') : ''}
     <input id="bCandidate" type="search" placeholder="搜索姓名、部门或编号"></div>
     <div id="bCandidates">${grid(['评价人','部门','关系'],rows)}</div></div>`
 }
