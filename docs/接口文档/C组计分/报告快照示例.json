@@ -1,0 +1,48 @@
+{
+  "overall": 4.02,
+  "items": {
+    "q1": 4.05,
+    "q2": 3.8,
+    "q3": 4.2
+  },
+  "dimensions": {
+    "战略理解": {
+      "other": 4,
+      "self": 4,
+      "weighted": 4.05,
+      "groups": {
+        "up": 5,
+        "peer": 4,
+        "down": 3
+      }
+    },
+    "协同沟通": {
+      "other": 3.67,
+      "self": 4,
+      "weighted": 3.8,
+      "groups": {
+        "up": 4,
+        "peer": 3,
+        "down": 4
+      }
+    },
+    "团队发展": {
+      "other": 4,
+      "self": 5,
+      "weighted": 4.2,
+      "groups": {
+        "up": 3,
+        "peer": 4,
+        "down": 5
+      }
+    }
+  },
+  "other_overall": 3.89,
+  "valid_count": 4,
+  "weights": {
+    "up": 30,
+    "self": 25,
+    "peer": 20,
+    "down": 25
+  }
+}
