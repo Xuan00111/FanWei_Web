@@ -1,6 +1,6 @@
 # A 组公共接口 0.2.0
 
-2026-12-14 · 本地联调版本。[OpenAPI](openapi-0.2.0.json) · [四种模拟身份](模拟身份.json) · [总览](../README.md)
+2026-12-16 · 四组本地整合版。完整路由以生成的 OpenAPI 为准。[OpenAPI](openapi-0.2.0.json) · [四种模拟身份](模拟身份.json) · [总览](../README.md)
 
 运行 `python tools/run_demo.py`。预览模式不写入数据库。以下路径均省略 `/api`，由 `frontend/src/api.ts` 统一添加。正式环境关闭演示和在线 OpenAPI。静态清单来自演示配置，未开放真实 OA 或外部模型。
 

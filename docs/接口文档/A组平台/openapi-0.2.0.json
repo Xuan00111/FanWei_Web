@@ -601,6 +601,112 @@
         }
       }
     },
+    "/api/organization/batches": {
+      "get": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Batches",
+        "operationId": "batches_api_organization_batches_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/organization/batches/{batch_id}": {
+      "get": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Batch Detail",
+        "operationId": "batch_detail_api_organization_batches__batch_id__get",
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/audit": {
       "get": {
         "tags": [
@@ -608,12 +714,86 @@
         ],
         "summary": "List Audit",
         "operationId": "list_audit_api_audit_get",
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Actor"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Action"
+            }
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Reference"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 150,
+              "title": "Limit"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -727,6 +907,41 @@
               ],
               "title": "Status"
             }
+          },
+          {
+            "name": "task_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "attempt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attempt"
+            }
           }
         ],
         "responses": {
@@ -766,6 +981,102 @@
             "schema": {
               "type": "string",
               "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/competency-models": {
+      "get": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Competency Models",
+        "operationId": "competency_models_api_competency_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Save Competencies",
+        "operationId": "save_competencies_api_competency_models_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/competency-models/{model_id}": {
+      "get": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Competency Model",
+        "operationId": "competency_model_api_competency_models__model_id__get",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model Id"
             }
           }
         ],
@@ -847,6 +1158,46 @@
         }
       }
     },
+    "/api/banks/{bank}/publish": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Publish Bank",
+        "operationId": "publish_bank_api_banks__bank__publish_post",
+        "parameters": [
+          {
+            "name": "bank",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Bank"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects": {
       "get": {
         "tags": [
@@ -904,12 +1255,100 @@
       }
     },
     "/api/projects/{project}": {
+      "patch": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Edit Project",
+        "operationId": "edit_project_api_projects__project__patch",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceProjectInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "tags": [
           "assessments"
         ],
         "summary": "Project Detail",
         "operationId": "project_detail_api_projects__project__get",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project}/precheck": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Precheck",
+        "operationId": "precheck_api_projects__project__precheck_post",
         "parameters": [
           {
             "name": "project",
@@ -1490,6 +1929,65 @@
         }
       }
     },
+    "/api/projects/{project}/relations/{subject}/replacements": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Replace Rater",
+        "operationId": "replace_rater_api_projects__project__relations__subject__replacements_post",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          },
+          {
+            "name": "subject",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Subject"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplacementInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project}/relations/{subject}/{decision}": {
       "post": {
         "tags": [
@@ -1544,6 +2042,140 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReviewInput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project}/issue": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Issue Project",
+        "operationId": "issue_project_api_projects__project__issue_post",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project}/relations/{subject}/reopen/list": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Reopen List",
+        "operationId": "reopen_list_api_projects__project__relations__subject__reopen_list_post",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          },
+          {
+            "name": "subject",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Subject"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewInput"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1831,6 +2463,56 @@
         }
       }
     },
+    "/api/projects/{project}/deadline": {
+      "patch": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Extend Deadline",
+        "operationId": "extend_deadline_api_projects__project__deadline_patch",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtensionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project}/close": {
       "post": {
         "tags": [
@@ -1970,6 +2652,64 @@
         }
       }
     },
+    "/api/tasks/{task}/clock": {
+      "post": {
+        "tags": [
+          "assessments"
+        ],
+        "summary": "Clock Event",
+        "operationId": "clock_event_api_tasks__task__clock_post",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task"
+            }
+          },
+          {
+            "name": "attempt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Attempt"
+            }
+          },
+          {
+            "name": "running",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean",
+              "title": "Running"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks/{task}/answers": {
       "put": {
         "tags": [
@@ -2038,10 +2778,98 @@
         }
       }
     },
+    "/api/projects/{project}/review-rules": {
+      "get": {
+        "tags": [
+          "scoring"
+        ],
+        "summary": "Get Review Rules",
+        "operationId": "get_review_rules_api_projects__project__review_rules_get",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "scoring"
+        ],
+        "summary": "Update Review Rules",
+        "operationId": "update_review_rules_api_projects__project__review_rules_put",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRuleUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project}/anomalies": {
       "get": {
         "tags": [
-          "results"
+          "scoring"
         ],
         "summary": "Anomalies",
         "operationId": "anomalies_api_projects__project__anomalies_get",
@@ -2081,7 +2909,7 @@
     "/api/projects/{project}/anomalies/{task}/{decision}": {
       "post": {
         "tags": [
-          "results"
+          "scoring"
         ],
         "summary": "Review Anomaly",
         "operationId": "review_anomaly_api_projects__project__anomalies__task___decision__post",
@@ -2114,6 +2942,23 @@
             }
           },
           {
+            "name": "attempt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attempt"
+            }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
@@ -2132,6 +2977,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DecisionInput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2157,7 +3019,7 @@
     "/api/projects/{project}/score": {
       "post": {
         "tags": [
-          "results"
+          "scoring"
         ],
         "summary": "Calculate",
         "operationId": "calculate_api_projects__project__score_post",
@@ -2197,7 +3059,7 @@
     "/api/projects/{project}/weights": {
       "put": {
         "tags": [
-          "results"
+          "scoring"
         ],
         "summary": "Update Weights",
         "operationId": "update_weights_api_projects__project__weights_put",
@@ -2247,7 +3109,7 @@
     "/api/projects/{project}/scores": {
       "get": {
         "tags": [
-          "results"
+          "scoring"
         ],
         "summary": "Scores",
         "operationId": "scores_api_projects__project__scores_get",
@@ -2262,6 +3124,201 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project}/score-runs": {
+      "get": {
+        "tags": [
+          "scoring"
+        ],
+        "summary": "Score Runs",
+        "operationId": "score_runs_api_projects__project__score_runs_get",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          },
+          {
+            "name": "subject_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Subject Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project}/answers.csv": {
+      "get": {
+        "tags": [
+          "scoring"
+        ],
+        "summary": "Export Answers",
+        "operationId": "export_answers_api_projects__project__answers_csv_get",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/{report}/grants": {
+      "get": {
+        "tags": [
+          "report grants"
+        ],
+        "summary": "Grant List",
+        "operationId": "grant_list_api_reports__report__grants_get",
+        "parameters": [
+          {
+            "name": "report",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "report grants"
+        ],
+        "summary": "Patch Grants",
+        "operationId": "patch_grants_api_reports__report__grants_patch",
+        "parameters": [
+          {
+            "name": "report",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantPatch"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2478,6 +3535,86 @@
         }
       }
     },
+    "/api/reports/{report}/record-download": {
+      "post": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Download Report",
+        "operationId": "download_report_api_reports__report__record_download_post",
+        "parameters": [
+          {
+            "name": "report",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/{report}/file": {
+      "get": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Download Report",
+        "operationId": "download_report_api_reports__report__file_get",
+        "parameters": [
+          {
+            "name": "report",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/reports/{report}/{action}": {
       "post": {
         "tags": [
@@ -2590,86 +3727,6 @@
             }
           }
         },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/reports/{report}/record-download": {
-      "post": {
-        "tags": [
-          "results"
-        ],
-        "summary": "Download Report",
-        "operationId": "download_report_api_reports__report__record_download_post",
-        "parameters": [
-          {
-            "name": "report",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Report"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/projects/{project}/answers.csv": {
-      "get": {
-        "tags": [
-          "results"
-        ],
-        "summary": "Export Answers",
-        "operationId": "export_answers_api_projects__project__answers_csv_get",
-        "parameters": [
-          {
-            "name": "project",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3156,6 +4213,14 @@
       },
       "BatchInput": {
         "properties": {
+          "grant_revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "maxProperties": 250,
+            "title": "Grant Revisions"
+          },
           "revisions": {
             "additionalProperties": {
               "type": "integer"
@@ -3179,6 +4244,91 @@
           "report_ids"
         ],
         "title": "BatchInput"
+      },
+      "Change": {
+        "properties": {
+          "recipient_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Recipient Id"
+          },
+          "can_view": {
+            "type": "boolean",
+            "title": "Can View"
+          },
+          "can_download": {
+            "type": "boolean",
+            "title": "Can Download",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "recipient_id",
+          "can_view"
+        ],
+        "title": "Change"
+      },
+      "CompetencyInput": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Category"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1500,
+            "title": "Description",
+            "default": ""
+          },
+          "low": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Low",
+            "default": ""
+          },
+          "middle": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Middle",
+            "default": ""
+          },
+          "high": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "High",
+            "default": ""
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "code",
+          "name"
+        ],
+        "title": "CompetencyInput"
       },
       "Config": {
         "properties": {
@@ -3283,6 +4433,109 @@
           "y"
         ],
         "title": "Cuts"
+      },
+      "DecisionInput": {
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DecisionInput"
+      },
+      "ExtensionInput": {
+        "properties": {
+          "subject_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "preview": {
+            "type": "boolean",
+            "title": "Preview",
+            "default": false
+          },
+          "end_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End At"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "end_at"
+        ],
+        "title": "ExtensionInput"
+      },
+      "GrantPatch": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "grant_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Grant Revision"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "type": "array",
+            "maxItems": 250,
+            "minItems": 1,
+            "title": "Changes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "grant_revision",
+          "changes"
+        ],
+        "title": "GrantPatch"
       },
       "HTTPValidationError": {
         "properties": {
@@ -3404,6 +4657,31 @@
         ],
         "title": "InputRow"
       },
+      "ModelInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CompetencyInput"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "items"
+        ],
+        "title": "ModelInput"
+      },
       "NoticeInput": {
         "properties": {
           "task": {
@@ -3465,72 +4743,6 @@
         ],
         "title": "PolicyInput"
       },
-      "Question": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 1,
-            "pattern": "^[a-zA-Z0-9_-]+$",
-            "title": "Id"
-          },
-          "dimension": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Dimension"
-          },
-          "prompt": {
-            "type": "string",
-            "maxLength": 600,
-            "minLength": 1,
-            "title": "Prompt"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "scale",
-              "text"
-            ],
-            "title": "Kind",
-            "default": "scale"
-          },
-          "role_prompts": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "propertyNames": {
-              "enum": [
-                "self",
-                "up",
-                "peer",
-                "down"
-              ]
-            },
-            "type": "object",
-            "title": "Role Prompts"
-          },
-          "options": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Options"
-          },
-          "required": {
-            "type": "boolean",
-            "title": "Required",
-            "default": true
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "dimension",
-          "prompt"
-        ],
-        "title": "Question"
-      },
       "ReminderScheduleInput": {
         "properties": {
           "days_before": {
@@ -3544,6 +4756,36 @@
         },
         "type": "object",
         "title": "ReminderScheduleInput"
+      },
+      "ReplacementInput": {
+        "properties": {
+          "previous": {
+            "type": "string",
+            "title": "Previous"
+          },
+          "replacement": {
+            "type": "string",
+            "title": "Replacement"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Reason",
+            "default": ""
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "previous",
+          "replacement",
+          "revision"
+        ],
+        "title": "ReplacementInput"
       },
       "ReportText": {
         "properties": {
@@ -3586,6 +4828,95 @@
           "actions"
         ],
         "title": "ReportText"
+      },
+      "ReviewInput": {
+        "properties": {
+          "feedback": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Feedback",
+            "default": ""
+          },
+          "weights": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weights"
+          }
+        },
+        "type": "object",
+        "title": "ReviewInput"
+      },
+      "ReviewRuleUpdate": {
+        "properties": {
+          "flag_empty_feedback": {
+            "type": "boolean",
+            "title": "Flag Empty Feedback",
+            "default": false
+          },
+          "min_seconds": {
+            "type": "integer",
+            "maximum": 600.0,
+            "minimum": 0.0,
+            "title": "Min Seconds",
+            "default": 20
+          },
+          "uniform_ratio": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Uniform Ratio",
+            "default": 0.9
+          },
+          "missing_ratio": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Missing Ratio",
+            "default": 0.5
+          },
+          "min_seconds_per_item": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 600.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Seconds Per Item"
+          },
+          "blank_subjective_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Blank Subjective Ids"
+          },
+          "expected_version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Expected Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ReviewRuleUpdate"
       },
       "RosterItem": {
         "properties": {
@@ -3693,90 +5024,6 @@
           "department"
         ],
         "title": "RosterItem"
-      },
-      "Rules": {
-        "properties": {
-          "weights": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "propertyNames": {
-              "enum": [
-                "self",
-                "up",
-                "peer",
-                "down"
-              ]
-            },
-            "type": "object",
-            "title": "Weights"
-          },
-          "group_min": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "propertyNames": {
-              "enum": [
-                "up",
-                "peer",
-                "down"
-              ]
-            },
-            "type": "object",
-            "title": "Group Min"
-          },
-          "relation_min": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "propertyNames": {
-              "enum": [
-                "up",
-                "peer",
-                "down"
-              ]
-            },
-            "type": "object",
-            "title": "Relation Min"
-          },
-          "min_other_raters": {
-            "type": "integer",
-            "maximum": 20.0,
-            "minimum": 1.0,
-            "title": "Min Other Raters",
-            "default": 1
-          },
-          "dimension_weights": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object",
-            "title": "Dimension Weights"
-          },
-          "min_seconds": {
-            "type": "integer",
-            "maximum": 600.0,
-            "minimum": 0.0,
-            "title": "Min Seconds",
-            "default": 20
-          },
-          "uniform_ratio": {
-            "type": "number",
-            "maximum": 1.0,
-            "exclusiveMinimum": 0.0,
-            "title": "Uniform Ratio",
-            "default": 0.9
-          },
-          "missing_ratio": {
-            "type": "number",
-            "maximum": 1.0,
-            "exclusiveMinimum": 0.0,
-            "title": "Missing Ratio",
-            "default": 0.5
-          }
-        },
-        "type": "object",
-        "title": "Rules"
       },
       "ScoreWeights": {
         "properties": {
@@ -3939,12 +5186,22 @@
           },
           "items": {
             "items": {
-              "$ref": "#/components/schemas/Question"
+              "$ref": "#/components/schemas/WorkspaceQuestion"
             },
             "type": "array",
             "maxItems": 200,
             "minItems": 1,
             "title": "Items"
+          },
+          "staged": {
+            "type": "boolean",
+            "title": "Staged",
+            "default": false
+          },
+          "pilot": {
+            "type": "boolean",
+            "title": "Pilot",
+            "default": false
           },
           "unified": {
             "type": "boolean",
@@ -4005,7 +5262,19 @@
             "title": "End At"
           },
           "rules": {
-            "$ref": "#/components/schemas/Rules"
+            "$ref": "#/components/schemas/WorkspaceRules"
+          },
+          "expected_rules_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Rules Version"
           },
           "purpose": {
             "type": "string",
@@ -4030,6 +5299,115 @@
         ],
         "title": "WorkspaceProjectInput"
       },
+      "WorkspaceQuestion": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Id"
+          },
+          "dimension": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Dimension"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "scale",
+              "text"
+            ],
+            "title": "Kind",
+            "default": "scale"
+          },
+          "role_prompts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "self",
+                "up",
+                "peer",
+                "down"
+              ]
+            },
+            "type": "object",
+            "title": "Role Prompts"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Options"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": true
+          },
+          "model_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Model Id",
+            "default": ""
+          },
+          "competency_code": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Competency Code",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Category",
+            "default": ""
+          },
+          "subdimension": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Subdimension",
+            "default": ""
+          },
+          "definition": {
+            "type": "string",
+            "maxLength": 1500,
+            "title": "Definition",
+            "default": ""
+          },
+          "benchmark": {
+            "type": "string",
+            "maxLength": 1500,
+            "title": "Benchmark",
+            "default": ""
+          },
+          "max_chars": {
+            "type": "integer",
+            "maximum": 2000.0,
+            "minimum": 1.0,
+            "title": "Max Chars",
+            "default": 2000
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "dimension",
+          "prompt"
+        ],
+        "title": "WorkspaceQuestion"
+      },
       "WorkspaceRelationInput": {
         "properties": {
           "assignments": {
@@ -4040,6 +5418,14 @@
             "maxItems": 25,
             "minItems": 1,
             "title": "Assignments"
+          },
+          "reasons": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "maxProperties": 3,
+            "title": "Reasons"
           },
           "exemption_reason": {
             "type": "string",
@@ -4053,6 +5439,146 @@
           "assignments"
         ],
         "title": "WorkspaceRelationInput"
+      },
+      "WorkspaceRules": {
+        "properties": {
+          "flag_empty_feedback": {
+            "type": "boolean",
+            "title": "Flag Empty Feedback",
+            "default": false
+          },
+          "min_seconds": {
+            "type": "integer",
+            "maximum": 600.0,
+            "minimum": 0.0,
+            "title": "Min Seconds",
+            "default": 20
+          },
+          "uniform_ratio": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Uniform Ratio",
+            "default": 0.9
+          },
+          "missing_ratio": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Missing Ratio",
+            "default": 0.5
+          },
+          "min_seconds_per_item": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 600.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Seconds Per Item"
+          },
+          "blank_subjective_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Blank Subjective Ids"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "self",
+                "up",
+                "peer",
+                "down"
+              ]
+            },
+            "type": "object",
+            "title": "Weights"
+          },
+          "group_min": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "up",
+                "peer",
+                "down"
+              ]
+            },
+            "type": "object",
+            "title": "Group Min"
+          },
+          "relation_min": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "up",
+                "peer",
+                "down"
+              ]
+            },
+            "type": "object",
+            "title": "Relation Min"
+          },
+          "min_other_raters": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Min Other Raters",
+            "default": 1
+          },
+          "dimension_weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Dimension Weights"
+          },
+          "central_release": {
+            "type": "boolean",
+            "title": "Central Release",
+            "default": false
+          },
+          "allow_exemption": {
+            "type": "boolean",
+            "title": "Allow Exemption",
+            "default": true
+          },
+          "max_raters": {
+            "type": "integer",
+            "maximum": 25.0,
+            "minimum": 2.0,
+            "title": "Max Raters",
+            "default": 25
+          },
+          "seconds_per_question": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 60.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds Per Question"
+          }
+        },
+        "type": "object",
+        "title": "WorkspaceRules"
       }
     }
   }
