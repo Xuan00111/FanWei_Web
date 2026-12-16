@@ -1,0 +1,83 @@
+import { test, expect, type Page } from '@playwright/test'
+
+async function mock(page: Page, role: string, endpoints: Record<string,unknown>) {
+  const calls: {path:string, body:any}[] = []
+  await page.route('**/api/**', async route => {
+    const r = route.request()
+    const path = new URL(r.url()).pathname.slice(4)
+    const response = path === '/auth/me' ? { name:'示例',role } : path === '/auth/capabilities' ? {} : endpoints[path]
+    if (r.postData()) calls.push({ path, body:r.postDataJSON() })
+    await route.fulfill({status:response === undefined ? 404 : 200, json:response ?? {detail:'未配置'}})
+  })
+  page.on('dialog', async d => { await d.accept() })
+  return calls
+}
+
+test('题本先预检、选择维度、保存统一版本', async ({page}) => {
+  const calls = await mock(page,'hr',{'/projects':[], '/banks':[], '/assignable':[]})
+  await page.goto('/?page=projects')
+  await page.getByText('题本管理 · 导入、预览与新版本').click()
+  const csv = '共 3 题\n题号,一级维度,二级维度,子维度,子维度定义,题目陈述,1几乎从不,2很少,3有时,4经常,5几乎总是\nB-01,管理,执行,交付,定义,按时交付\nB-02,管理,协同,分工,定义,明确分工'
+  await page.locator('#bankFile').setInputFiles({name:'样例.csv',mimeType:'text/csv',buffer:Buffer.from(csv)})
+  await page.getByText('读取题本').click()
+  await expect(page.locator('#bankNotes')).toContainText('实际读取 2 题')
+  await page.getByText('保存为新版本').click()
+  expect(calls).toHaveLength(0)
+  await page.locator('#bankNotes input').check()
+  await page.locator('#bankGroups input').last().uncheck()
+  await page.getByText('保存为新版本').click()
+  await expect.poll(() => calls.length).toBe(1)
+  expect(calls[0].body.unified).toBe(true)
+  expect(calls[0].body.items).toHaveLength(1)
+  expect(calls[0].body.items[0].id).toBe('B-01')
+})
+
+test('发布前保存项目含达标直发、被评人和阈值', async ({page}) => {
+  const calls = await mock(page,'hr',{'/projects':[], '/banks':[{id:'v',name:'统一',version:1,items:[]}],
+    '/assignable':[{id:'s',name:'示例对象',department:'技术部'}]})
+  await page.goto('/?page=projects')
+  await page.getByText('新建项目').click()
+  await page.locator('[name=name]').fill('测试项目')
+  await page.locator('[name=bank]').selectOption('v')
+  await page.locator('[name=end]').fill('2035-01-01T12:30')
+  await page.getByText('选中筛选结果').click()
+  await page.getByText('保存项目草稿').click()
+  await expect.poll(() => calls.length).toBe(1)
+  expect(calls[0].body).toMatchObject({automatic_relationships:true,participants:['s'],rules:{max_raters:12,seconds_per_question:3}})
+})
+
+test('主管名单锁定自评和上级，筛选后保留全部选择', async ({page}) => {
+  const calls = await mock(page,'manager',{'/projects/p/relations/s':{
+    assignments:[{rater_id:'s',relation:'self'},{rater_id:'m',relation:'up'}],manager_id:'m',can_assign:true,
+    project_status:'active', review:'draft',max_raters:8,rule:{groups:{peer:{required:1}},min_other:1},
+    candidates:['s','m','other'].map(id => ({id,name:id,department:'部门',active:true}))
+  }})
+  await page.goto('/?page=todo&project=p&id=s')
+  await expect(page.locator('select[data-rater]')).toHaveCount(1)
+  await page.locator('#bCandidate').fill('other')
+  await page.locator('select[data-rater]').selectOption('peer')
+  await expect(page.locator('#bShort')).toContainText('已选 3/8')
+  await page.getByText('提交关系').click()
+  await expect.poll(() => calls.length).toBe(1)
+  expect(calls[0].body.assignments).toHaveLength(3)
+})
+
+test('移动端首个漏答、空文本、自动暂存与二次交卷', async ({page}) => {
+  await page.setViewportSize({width:390,height:844})
+  const calls = await mock(page,'employee',{'/tasks/t':{
+    project:'示例',subject:'示例对象',relation:'peer',writable:true,started_at:'2026',attempt:2,revision:4,
+    items:[{id:'a',kind:'scale',dimension:'执行',prompt:'完成任务',options:{1:'很少',2:'有时'},required:true},
+      {id:'b',kind:'text',dimension:'沟通',prompt:'举例',required:true,max_chars:10}],answers:{a:2,b:'  '}
+  },'/tasks/t/answers':{revision:5},'/tasks':[], '/tasks/workspace':{assignments:[],progress:[]}})
+  await page.goto('/mobile.html?page=survey&id=t')
+  await expect(page.locator('#step')).toContainText('第 2 / 2')
+  await expect(page.locator('#bDone')).toHaveText('1')
+  await page.getByText('提交答卷').click()
+  await expect(page.locator('#bConfirm')).toBeHidden()
+  await page.locator('textarea').fill('模拟')
+  await expect(page.locator('#bSaveState')).toContainText('草稿已保存')
+  await page.getByText('提交答卷').click()
+  await page.getByText('确认交卷').click()
+  await expect.poll(() => calls.length).toBe(2)
+  expect(calls[1].body).toEqual({answers:{a:2,b:'模拟'},revision:5,submit:true})
+})
