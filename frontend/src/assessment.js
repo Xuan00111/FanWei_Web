@@ -1,5 +1,5 @@
 import { projects } from './projects.js'
-import { request, relationName } from './api.ts'
+import { operationKey, request, relationName } from './api.ts'
 
 const enc = encodeURIComponent
 
@@ -53,7 +53,7 @@ async function survey({ id, action, guards, main, mobile }) {
   function step() {
     return '第 ' + (position + 1) + ' / ' + t.items.length + ' 题'
   }
-  const controls = mobile ? `<div class="tools">
+  const controls = mobile && t.items.length > 1 ? `<div class="tools">
     ${btn('上一题', 'step', '-1')}<span id="step">${step()}</span>${btn('下一题', 'step', '1')}
     </div>` : ''
   action('step', delta => {
@@ -65,10 +65,12 @@ async function survey({ id, action, guards, main, mobile }) {
   if (t.writable) {
     let timer
     let edits = 0
+    let submitKey
     guards.register(() => !dirty && !busy)
     main.addEventListener('input', () => {
       dirty = true
       edits++
+      submitKey = undefined
       clearTimeout(timer)
       timer = setTimeout(() => save('auto').catch(error => toast(error.message, 'err')), 800)
     })
@@ -92,7 +94,9 @@ async function survey({ id, action, guards, main, mobile }) {
       busy = true
       form.inert = submit
       try {
-        const result = await request(path + '/answers', 'PUT', { answers, submit, revision: t.revision, attempt: t.attempt })
+        if (submit) submitKey ??= operationKey()
+        const result = await request(path + '/answers', 'PUT', { answers, submit, revision: t.revision, attempt: t.attempt },
+          { idempotencyKey: submit ? submitKey : undefined })
         t.revision = result.revision
         dirty = edits !== version
         if (submit) location.replace('?page=tasks')
