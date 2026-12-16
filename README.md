@@ -9,6 +9,8 @@
 
 **[B、C、D 组接口总览](docs/接口文档/README.md)** · [B 组测评与交卷](docs/接口文档/B组测评/README.md) · [C 组异常与计分](docs/接口文档/C组计分/README.md) · [D 组报告与联调](docs/接口文档/D组报告/README.md)
 
+[向乙方演示的操作步骤与进度汇报稿](docs/功能与验收/乙方演示方案-20261216.md)
+
 ## 本地启动（Windows PowerShell）
 
 已安装前后端依赖后，在仓库根目录用后端虚拟环境的 Python 运行 `python tools/run_demo.py`，可同时启动网页、独立临时数据库和本机模拟 OA。演示结束按 Ctrl+C，重启会重置数据。详见 [A 组 OA 联调与验收](docs/功能与验收/A组OA联调与验收.md)。
