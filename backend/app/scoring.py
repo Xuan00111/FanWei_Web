@@ -8,7 +8,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from .auth import staff
-from .assessment_policy import central
+from .assessment_policy import central, expiry_map
 from .common import audit, get_or_404, locked_project
 from .db import database
 from .receipts import Operation, RetryKey
@@ -46,7 +46,8 @@ def update_review_rules(project: str, payload: ReviewRuleUpdate, db: Session = D
 
 @router.get("/projects/{project}/anomalies")
 def anomalies(project: str, db: Session = Depends(database), _: User = Depends(staff)):
-    get_or_404(db, Project, project)
+    config = get_or_404(db, Project, project)
+    windows = expiry_map(db, config)
     rows = db.execute(select(Task, User.name, SubmissionReview).join(User, Task.subject_id == User.id)
         .outerjoin(SubmissionReview, and_(SubmissionReview.task_id == Task.id,
                                          SubmissionReview.attempt == Task.attempt))
@@ -54,6 +55,8 @@ def anomalies(project: str, db: Session = Depends(database), _: User = Depends(s
     return [{"id": t.id, "subject": name, "relation": t.relation,
              "flags": t.flags, "disposition": t.disposition, "answers": t.answers, "attempt": t.attempt,
              "rework_mode": rework_mode(t.flags), "evidence": review.evidence if review else {},
+             "end_at": max(config.end_at or "", windows.get(t.id, "")) or None,
+             "decision_reason": review.reason if review else None,
              "resubmitted": bool(review and review.previous_attempt)}
             for t, name, review in rows if t.flags or t.disposition == "pending" or (review and review.previous_attempt)]
 

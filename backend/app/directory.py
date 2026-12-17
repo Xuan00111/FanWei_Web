@@ -142,18 +142,22 @@ def roster(db):
             for u, e in db.execute(select(User, DirectoryEntry).outerjoin(DirectoryEntry))}
 
 
+def permitted(people, subject, key, actor_id):
+    person, target = people.get(key), people.get(subject)
+    if not person or not target or not person["active"] or not target["active"]:
+        return False
+    if person["department_id"] == target["department_id"]:
+        return True
+    return (settings.demo and person.get("synthetic") and target.get("synthetic")
+            and people.get(actor_id, {}).get("synthetic"))
+
+
 def eligible_ids(db, project, subject, actor):
-    """Apply the same allowlist on read, write and approval. Imports never inherit demo access."""
+    """Use the same allowlist for preview, selection, submission and approval."""
     current = roster(db)
     frozen = db.get(Publication, project)
-    def permitted(people, key):
-        person, target = people.get(key), people.get(subject)
-        if not person or not target or not person["active"] or not target["active"]:
-            return False
-        if person["department_id"] == target["department_id"]:
-            return True
-        return settings.demo and person["synthetic"] and target["synthetic"] and people.get(actor.id, {}).get("synthetic")
-    return {key for key in current if permitted(current, key) and (not frozen or permitted(frozen.roster, key))}
+    return {key for key in current if permitted(current, subject, key, actor.id)
+            and (not frozen or permitted(frozen.roster, subject, key, actor.id))}
 
 
 def candidates(db, project, subject, actor, keyword="", relation=None):

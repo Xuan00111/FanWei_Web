@@ -56,6 +56,8 @@ class ReviewFlow(CProjectCase):
 
     def decide(self, action, attempt, status=200, key=None, **extra):
         self.login("hr-demo")
+        if action in {"resend", "excluded"}:
+            extra.setdefault("reason", "按复核记录处理")
         headers = {"Idempotency-Key": key} if key else {}
         return self.api("POST", PROJECT + f"/anomalies/{self.task}/{action}",
                         {"attempt": attempt, **extra}, status, headers=headers)
@@ -224,7 +226,10 @@ class ReviewFlow(CProjectCase):
         self.answer(RATINGS)
         self.login("hr-demo")
         path = PROJECT + f"/anomalies/{self.task}/"
-        self.api("POST", path + "resend")
+        for decision in ("resend", "excluded"):
+            self.api("POST", path + decision, status=422)
+            self.api("POST", path + decision, {"reason": "  "}, status=422)
+        self.api("POST", path + "resend", {"reason": "请核对"})
         progress = next(p for p in self.api("GET", PROJECT + "/progress") if p["id"] == "subject-one")
         self.assertEqual((progress["submitted"], progress["ever_submitted"], progress["refill"]), (3, 4, 1))
         self.answer(RATINGS)
@@ -236,7 +241,7 @@ class ReviewFlow(CProjectCase):
         self.api("POST", path + "valid?attempt=2", {"attempt": 1}, status=422)
         second, = self.api("GET", PROJECT + "/anomalies")
         self.assertEqual((second["attempt"], second["disposition"]), (2, "pending"))
-        self.api("POST", path + "excluded?attempt=2")
+        self.api("POST", path + "excluded?attempt=2", {"reason": "复核后不计分"})
 
     def test_submission_receipt_and_queued_notice_are_attempt_scoped(self):
         from app.delivery import cycle_once

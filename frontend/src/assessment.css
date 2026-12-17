@@ -26,3 +26,20 @@
 .connected .b-survey label:has(input:checked) { color: #1759a2; font-weight: 600 }
 .connected .b-survey textarea { width: 100%; min-height: 90px }
 .connected .b-panel .tools > * { max-width: 100% }
+
+.connected .task-card .tools { margin-top: 12px }
+.connected [data-view=tasks] h2 { font-size: 18px; margin: 16px 0 }
+.connected .phone .survey-head { padding: 10px 12px; margin: 8px 0 }
+.connected .phone .survey-head .tools { margin: 4px 0; gap: 8px }
+.connected .phone [data-view=survey] .tools { margin-bottom: 6px }
+.connected .phone [data-view=survey] .page-head { margin-bottom: 6px }
+.connected .phone .b-survey fieldset { margin: 8px 0; padding: 6px 12px }
+.connected .phone .b-survey label { margin: 4px 0; min-height: 44px; padding: 9px 10px }
+.connected [data-act=step]:disabled { opacity: .5; cursor: default }
+.connected .b-survey label:has([value=na]) { border-style: dashed; color: #455469; background: #f7f8fb }
+@media (min-width: 760px) {
+  .connected .main .scale-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(105px,1fr)); gap: 8px }
+  .connected .main .scale-options label { padding: 12px 8px; border: 1px solid var(--line); border-radius: 6px }
+  .connected .main .scale-options label:has([value=na]) { border-style: dashed }
+}
+.connected .phone #bProject .tools :is(input[type=search],select) { width: 100% }

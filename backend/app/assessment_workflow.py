@@ -99,10 +99,15 @@ def direct_manager(db, subject_id):
     return manager if manager and manager.active else None
 
 def issue_tasks(db, project: Project, tasks: list[Task]):
+    labels = {"self": "自评", "up": "上级", "peer": "平级", "down": "下属"}
+    names = dict(db.execute(select(User.id, User.name).where(
+        User.id.in_({task.subject_id for task in tasks}))).all())
+    extra = project.notice_templates.get("task", "").strip()
     for task in tasks:
+        prompt = f"《{project.name}》请为{names[task.subject_id]}完成{labels[task.relation]}评价（第 {task.attempt} 轮）。"
         enqueue(db, f"task:{task.id}:{task.attempt}", "task_create", task.rater_id, {
             "task_id": task.id, "project_id": project.id, "attempt": task.attempt,
-            "message": project.notice_templates.get("task", ""), "url": link_to("survey", task.id),
+            "message": prompt + extra, "url": link_to("survey", task.id),
         })
 
 def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str):

@@ -187,6 +187,8 @@ def decide_review(db, project, task, actor, decision, command):
             or (task.attempt > 1 and command.attempt is None)
             or (command.attempt is not None and task.attempt != command.attempt)):
         raise HTTPException(409, "答卷轮次或待审状态已变，请刷新后再处理")
+    if decision in {"resend", "excluded"} and not command.reason.strip():
+        raise HTTPException(422, "退回或判无效时必须填写处置原因")
     if db.get(Score, (project.id, task.subject_id)):
         raise HTTPException(409, "该答卷已用于计分，请先确认重算流程")
     review = db.get(SubmissionReview, (task.id, task.attempt))

@@ -149,7 +149,7 @@ class AssessmentRevision(unittest.TestCase):
         self.assertTrue(any(r["project_id"] == self.pid for r in self.call("GET", "/tasks/workspace")["anomaly_reviews"]))
         anomaly = self.call("GET", self.base + "/anomalies")[0]
         self.assertEqual(set(anomaly["flags"]), {"作答过快", "重复分值", "开放题疑似无效"})
-        self.call("POST", self.base + "/anomalies/" + anomaly["id"] + "/resend")
+        self.call("POST", self.base + "/anomalies/" + anomaly["id"] + "/resend", {"reason": "请重新评价"})
         self.login("peer-demo")
         self.assertNotIn("anomaly_reviews", self.call("GET", "/tasks/workspace"))
         retake = self.call("GET", path)

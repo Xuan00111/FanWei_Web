@@ -40,3 +40,25 @@
 .project-form fieldset { max-height: 240px; overflow: auto }
 .project-form input, .project-form select { max-width: 100% }
 .connected summary { color: var(--brand); cursor: pointer }
+
+#app.platform .login-card h1 { font-size: 22px; margin: 8px 0 }
+#app.platform .login-card .sub, .connected .empty { color: #526074 }
+.connected .phone .ph-head { height: auto; min-height: 52px; padding: 8px 12px; flex-wrap: wrap }
+.connected .phone .ph-body { min-width: 0 }
+.connected .phone .ph-body a { display: inline-flex; align-items: center; min-height: 44px; padding: 5px 8px }
+.connected .phone .ph-body .btn { justify-content: center }
+.connected .phone .ph-body .empty { padding: 26px 0; text-align: center }
+.connected .phone .tbl-wrap { min-width: 0 }
+.connected .phone .tbl, .connected .phone .tbl tbody { display: block; min-width: 0; width: 100%; }
+.connected .phone .tbl thead {
+  position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%)
+}
+.connected .phone .tbl tbody tr:not([hidden]) { display: block; padding: 10px; border-bottom: 2px solid var(--line) }
+.connected .phone .tbl td {
+  display: block; padding: 5px; border: 0; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere
+}
+.connected .phone .tbl td[data-label]::before {
+  display: block; content: attr(data-label); color: #526074; font-size: 12px; font-weight: 600; margin-bottom: 2px
+}
+.connected .phone .tbl :is(select,input,details) { max-width: 100%; min-width: 0 }
+.connected .phone [hidden] { display: none }

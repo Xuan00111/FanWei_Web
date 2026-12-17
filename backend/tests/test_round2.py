@@ -77,3 +77,36 @@ class RoundTwo(TestCase):
         self.assertEqual(len(self.call("GET", "/tasks/workspace")["anomaly_reviews"]), 1)
         jobs = self.call("GET", "/deliveries?event=anomaly_review")
         self.assertEqual([x["recipient_id"] for x in jobs], ["hr-demo"])
+
+    def test_precheck_manager_scope_and_minimum_not_fixed_quota(self):
+        self.login("admin-demo")
+        people = [dict(id="a", name="主管", department="研发"), dict(id="b", name="被评人", department="销售", manager_id="a")]
+        people += [dict(id=f"{prefix}{n}", name=f"{prefix}{n}", department="销售", manager_id=mgr)
+                   for prefix, mgr in [("p", "a"), ("d", "b")] for n in range(6)]
+        self.call("POST", "/organization/import", people)
+        self.login("hr-demo")
+        body = dict(name="下限与上限", bank_id="demo-bank", participants=["b"], end_at="2099-12-31T00:00:00Z",
+                    automatic_relationships=True, rules=dict(central_release=True, max_raters=12,
+                    relation_min=dict(peer=3, down=3, up=1)))
+        path = "/projects/" + self.call("POST", "/projects", body, 201)["id"]
+        self.assertIn("角色", self.call("POST", path + "/precheck")["issues"][0]["reason"])
+        self.login("admin-demo")
+        self.call("PUT", "/people/a/role?role=manager")
+        self.login("hr-demo")
+        self.assertIn("范围", self.call("POST", path + "/precheck")["issues"][0]["reason"])
+        self.call("POST", path + "/publish", status=409)
+        self.login("admin-demo")
+        self.call("POST", "/organization/import", [{**people[0], "department": "销售"}])
+        self.login("hr-demo")
+        self.assertEqual(self.call("POST", path + "/publish")["queued"], 1)
+        self.login("a")
+        url = path + "/relations/b"
+        def choices(p, d):
+            return {"assignments": [dict(rater_id="a", relation="up"), dict(rater_id="b", relation="self")]
+                    + [dict(rater_id="p" + str(i), relation="peer") for i in range(p)]
+                    + [dict(rater_id="d" + str(i), relation="down") for i in range(d)]}
+        self.assertIn("平级缺 1 人", self.call("PUT", url, choices(2, 4), 400)["detail"])
+        self.assertIn("上限", self.call("PUT", url, choices(6, 5), 400)["detail"])
+        self.assertEqual(self.call("PUT", url, choices(5, 5))["review"], "ready")
+        self.login("hr-demo")
+        self.assertEqual(self.call("POST", path + "/issue")["queued"], 12)

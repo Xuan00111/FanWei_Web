@@ -21,6 +21,7 @@ export async function projects(ctx) {
   const { esc, btn } = window.App
   const [list, banks, roster] = await Promise.all([request('/projects'), request('/banks'), request('/assignable')])
   const find = selector => main.querySelector(selector)
+  if (![list, banks, roster].every(Array.isArray)) throw new Error('读取失败，项目、题本或人员列表格式异常，请重新读取。')
   const project = id => list.find(p => p.id === id)
   const version = id => banks.find(b => b.id === id)
   const departments = [...new Set(roster.map(u => u.department))]
@@ -45,9 +46,9 @@ export async function projects(ctx) {
       <b id="bCount">已选 ${chosen.size} 人</b></div>
       <div class="b-roster">${roster.map(u => `<label><input type="checkbox" name="person" value="${esc(u.id)}" ${chosen.has(u.id) ? 'checked' : ''}>
         ${esc(u.name)} · ${esc(u.department)} · ${esc(u.position || '')} ${esc(u.id)}</label>`).join('')}</div>
-      <h3>3　人数与评分规则</h3><p>自评和直属上级各 1 人。${central ? '统一发卷 · 主管按指定名额选人，HR 核准名单后统一下发。' : '历史项目 · 按被评人分批发卷。'}</p>
-      <div class="b-fields">${number('peer',central ? '平级指定人数' : '平级最少人数',rules.relation_min?.peer ?? 3,0,20)}
-      ${number('down',central ? '下属指定人数' : '下属最少人数',rules.relation_min?.down ?? 3,0,20)}
+      <h3>3　人数与评分规则</h3><p>自评和直属上级各 1 人。${central ? '统一发卷 · 主管按各组最低人数选人，HR 核准名单后统一下发。' : '历史项目 · 按被评人分批发卷。'}</p>
+      <div class="b-fields">${number('peer','平级最少人数',rules.relation_min?.peer ?? 3,0,20)}
+      ${number('down','下属最少人数',rules.relation_min?.down ?? 3,0,20)}
       ${number('minOther','他评最少人数',rules.min_other_raters ?? 1,1,20)}
       ${number('max','总人数上限（含自评）',rules.max_raters ?? 12,2,25)}
       ${Object.entries(relationName).map(([k,v]) => number(k+'Weight', v+'权重 %', rules.weights?.[k] ?? defaultWeights[k],0,100,0.01)).join('')}</div>
@@ -119,18 +120,21 @@ export async function projects(ctx) {
     if (!bank) throw new Error('题本已变化，请刷新页面后再试')
     const r = p.rules
     const preview = find('#bReview')
+    const blocked = r.central_release && plan.needs_hr.length > 0
     const weights = Object.entries(r.weights).map(([k,n]) => relationName[k] + ' ' + n + '%').join('、')
     preview.innerHTML = `<h3>发布前核对 · ${esc(p.name)}</h3>
       <p>${esc(bank.name)} V${bank.version} · ${bank.items.length} 题</p>
       <p>${esc(dimensionSummary(bank.items))}</p><p>${dateText(p.start_at)} 至 ${dateText(p.end_at)}</p>
-      <p>${r.central_release ? 'HR 统一发卷' : '分批发卷'} · ${p.automatic_relationships ? '达标免审' : '全部送审'} · 自评和直属上级各 1 人，平级 ${r.relation_min.peer ?? 0} 人，
-      下属 ${r.relation_min.down ?? 0} 人，他评至少 ${r.min_other_raters} 人，共不超过 ${r.max_raters ?? 25} 人</p>
+      <p>${r.central_release ? 'HR 统一发卷' : '分批发卷'} · ${p.automatic_relationships ? '达标免审' : '全部送审'} · 自评和直属上级各 1 人，平级至少 ${r.relation_min.peer ?? 0} 人，
+      下属至少 ${r.relation_min.down ?? 0} 人，他评至少 ${r.min_other_raters} 人，共不超过 ${r.max_raters ?? 25} 人</p>
       <p>${esc(weights)} · 同分阈值 ${Number((r.uniform_ratio*100).toFixed(2))}% ·
       ${(r.min_seconds_per_item ?? r.seconds_per_question) == null ? '全卷 ' + r.min_seconds : '每道量表题 ' + (r.min_seconds_per_item ?? r.seconds_per_question)} 秒</p>
-      <p>共 ${p.participants.length} 位被评人，预计排队 ${plan.expected} 条指定待办</p>
-      ${plan.needs_hr.length ? `<p class="alert warn">缺少有效主管，请核对组织关系 · ${esc(plan.needs_hr.join('、'))}</p>` : ''}
+      <p>共 ${p.participants.length} 位被评人，符合条件 ${plan.expected} 人，预计排队 ${blocked ? 0 : plan.expected} 条指定待办</p>
+      ${plan.issues?.length ? '<div class="alert warn">请核对组织关系<ul>' +
+        plan.issues.map(i => `<li>${esc(i.subject)}（${esc(i.subject_id)}） · ${esc(i.manager || '无上级')} · ${esc(i.reason)}</li>`).join('') +
+        '</ul></div>' : plan.needs_hr.length ? '<p class="alert warn">缺少有效主管 · ' + esc(plan.needs_hr.join('、')) + '</p>' : ''}
       <div class="b-roster">${p.participants.map(u => `<span>${esc(u.name)} · ${esc(u.department)} · ${esc(u.id)}</span>`).join('')}</div>
-      <div class="tools">${btn('取消发布','cancelPublish')}${btn('确认发布并锁定题本','confirmPublish',id,'primary')}</div>`
+      <div class="tools">${btn('取消发布','cancelPublish')}${blocked ? '请先更正人员名单或主管权限' : btn('确认发布并锁定题本','confirmPublish',id,'primary')}</div>`
     pending = p
     preview.hidden = false
     preview.scrollIntoView({block:'start'})
@@ -255,11 +259,13 @@ export async function progress({ project, main, grid, link, action, status }) {
     setTimeout(() => URL.revokeObjectURL(a.href),1000)
   })
   return `<section class="card b-panel"><div class="tools">${link('返回项目','projects')}<b>${esc(p.name)}</b>${status(p.status)}
-    ${link('异常与计分（待审 ' + (p.pending_anomalies || 0) + '）','scores','',project)}${btn('导出基础分值','exportBasic')}</div>
+    ${link('异常与计分（待审 ' + (p.pending_anomalies || 0) + '）','scores','',project)}${btn('导出基础分值','exportBasic')}
+    <a class="btn" href="/api${esc(base)}/answers.csv" download>导出已交答卷（匿名明细）</a></div>
     ${active && p.rules?.central_release && !approved ? `<div class="tools"><b>名单已核准 ${ready} / ${people.length} 人</b>
     ${ready === people.length ? btn('统一发卷','releaseBatch',null,'primary') : '请完成全部指定、豁免和调权后统一发卷。'}</div>` : ''}
     <p>已发卷 ${approved} / ${people.length} 人 · 待审 ${total('under_review')} · 待重填 ${total('refill')} · 无效 ${total('excluded')} · 待补交 ${total('outstanding')}</p>
     <div class="tools"><span class="b-metric">曾提交 ${submitted} / ${assigned} · ${rate(submitted)}</span>
+    <span class="b-metric">当前已交 ${total('submitted')} / ${assigned} · ${rate(total('submitted'))}</span>
     <span class="b-metric">有效 ${total('valid')} / ${assigned} · ${rate(total('valid'))}</span>
     <progress value="${submitted}" max="${assigned || 1}"></progress>共 ${people.length} 位被评人 · 截止 ${dateText(p.end_at)}
     ${active ? btn('催办全部未交','remindAll',null,'primary') : ''}</div>

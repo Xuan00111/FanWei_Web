@@ -124,7 +124,7 @@ class OAIntegration(unittest.TestCase):
         cycle_once()
         self.assertEqual(self.oa.get(inbox).json(), [])
         self.login("hr-demo")
-        self.client.post(f"{path}/anomalies/{task}/resend").raise_for_status()
+        self.client.post(f"{path}/anomalies/{task}/resend", json={"reason": "请重新评价"}).raise_for_status()
         cycle_once()
         events = self.oa.get("/events").json()
         complete, = [row for row in events if row["event"] == "task_complete"]

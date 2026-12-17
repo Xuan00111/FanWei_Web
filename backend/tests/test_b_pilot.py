@@ -92,7 +92,7 @@ class PilotTest(unittest.TestCase):
                 self.submit(key[1],task,key == special)
         self.totals((24,23,22,1,0,1))
         path = self.base+"/anomalies/"+tasks[special]
-        self.call("POST",path+"/resend")
+        self.call("POST",path+"/resend", {"reason": "请重新评价"})
         self.totals((24,23,22,0,1,2))
         self.login(special[1])
         url = "/tasks/"+tasks[special]
@@ -187,7 +187,7 @@ class PilotTest(unittest.TestCase):
         self.login("hr-demo")
         flagged = tasks[subject, "pilot-0"]
         path = self.base + "/anomalies/" + flagged
-        self.call("POST", path + "/resend", {"attempt": 1})
+        self.call("POST", path + "/resend", {"attempt": 1, "reason": "请重新评价"})
         self.submit("pilot-0", flagged)
         self.login("hr-demo")
         self.call("POST", self.base + "/close")
@@ -232,7 +232,7 @@ class PilotTest(unittest.TestCase):
         self.totals((10,8,6,2,0,2))
         task = tasks[subject,"pilot-0"]
         path = self.base+"/anomalies/"+task
-        self.call("POST",path+"/resend")
+        self.call("POST",path+"/resend", {"reason": "请重新评价"})
         self.totals((10,8,6,1,1,3))
         self.submit("pilot-0",task,True)
         self.totals((10,8,6,2,0,2))
@@ -261,7 +261,7 @@ class PilotTest(unittest.TestCase):
         self.call("PUT", url + "/answers", {"answers": original, "submit": True})
         self.login("hr-demo")
         path = self.base + "/anomalies/" + task_id
-        self.call("POST", path + "/resend", {"attempt": 1})
+        self.call("POST", path + "/resend", {"attempt": 1, "reason": "请重新评价"})
         self.login(uid)
         detail = self.call("GET", url)
         self.assertTrue(detail["return_comment"])

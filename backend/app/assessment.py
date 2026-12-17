@@ -24,7 +24,7 @@ from .assessment_policy import (BankRelease, StaffingDecision, SlotWindow, absen
 from .review import assess_submission, correction_for
 from .score_rules import check_review_items, fingerprint
 from .receipts import Operation, RetryKey
-from .directory import Publication, roster, candidates, eligible_ids, page
+from .directory import Publication, roster, candidates, eligible_ids, page, permitted
 from .schemas import Question, Rules, Relation, AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
 
 logger = logging.getLogger(__name__)
@@ -290,7 +290,7 @@ def project_detail(project: str, db: Session = Depends(database), actor: User = 
         raise HTTPException(404, "项目不存在")
     return project_view(db, row, actor)
 
-def publication_plan(db, row):
+def publication_plan(db, row, actor):
     if row.status != "draft" or (row.end_at and row.end_at <= timestamp()):
         raise HTTPException(409, "仅可发布未到截止时间的草稿项目")
     require_bank(db, row.bank_id)
@@ -298,9 +298,10 @@ def publication_plan(db, row):
     if not people:
         raise HTTPException(409, "项目未设置被评人")
     subjects = {u.id: u for u in db.scalars(select(User).where(User.id.in_([p.subject_id for p in people])))}
-    managers = {u.id: u for u in db.scalars(select(User).where(User.active.is_(True),
+    managers = {u.id: u for u in db.scalars(select(User).where(
                 User.id.in_([u.manager_id for u in subjects.values() if u.manager_id])))}
-    invitations, needs_hr = [], []
+    directory = roster(db) if central(row) else {}
+    invitations, issues = [], []
     for person in people:
         user = subjects[person.subject_id]
         if not user.active:
@@ -308,16 +309,30 @@ def publication_plan(db, row):
         if person.review not in {"draft", "returned"}:
             continue
         manager = managers.get(user.manager_id)
-        if not manager or manager.id == user.id or manager.role not in {"manager", "hr", "admin"}:
-            needs_hr.append(user.name)
+        if not user.manager_id:
+            reason = "未设置直属上级"
+        elif not manager or not manager.active:
+            reason = "直属上级不存在或已停用"
+        elif manager.id == user.id:
+            reason = "直属上级不能是本人"
+        elif manager.role not in {"manager", "hr", "admin"}:
+            reason = "直属上级账号角色没有指定权限"
+        elif central(row) and not all(permitted(directory, user.id, manager.id, viewer)
+                                      for viewer in (manager.id, actor.id)):
+            reason = "直属上级不在可选范围内，请核对部门及汇报关系"
         else:
             invitations.append((person, manager, user.name))
-    return invitations, needs_hr
+            continue
+        issues.append({"subject_id": user.id, "subject": user.name,
+                       "manager": manager.name if manager else None, "reason": reason})
+    return invitations, issues
+
 
 @router.post("/projects/{project}/precheck")
-def precheck(project: str, db: Session = Depends(database), _: User = Depends(staff)):
-    invitations, needs_hr = publication_plan(db, get_or_404(db, Project, project))
-    return {"expected": len(invitations), "needs_hr": needs_hr}
+def precheck(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
+    invitations, issues = publication_plan(db, get_or_404(db, Project, project), actor)
+    return {"expected": len(invitations), "needs_hr": [i["subject"] for i in issues],
+            **({"issues": issues} if issues else {})}
 
 @router.post("/projects/{project}/publish")
 def publish_project(project: str, key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(initiator)):
@@ -325,9 +340,10 @@ def publish_project(project: str, key: RetryKey = None, db: Session = Depends(da
     op = Operation(db, actor, key, "publish_project", project)
     if op.previous is not None:
         return op.previous
-    invitations, needs_hr = publication_plan(db, row)
+    invitations, issues = publication_plan(db, row, actor)
+    needs_hr = [i["subject"] for i in issues]
     if central(row) and needs_hr:
-        raise HTTPException(409, "请先更正主管或移除缺少有效主管的人员：" + "、".join(needs_hr))
+        raise HTTPException(409, "请先核对组织关系：" + "；".join(f"{i['subject']}（{i['reason']}）" for i in issues))
     snapshot = Publication(project_id=project, roster=roster(db))
     db.add(snapshot)
     for person, manager, name in invitations:
@@ -520,8 +536,6 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
     incomplete = bool(rule["shortages"] or rule["other_needed"])
     validate_candidates(db, config, subject, assignments)
     if central(config):
-        if any(rule["groups"][k]["selected"] > rule["groups"][k]["required"] for k in ("peer","down")):
-            raise HTTPException(400, "统一发卷时平级和下属不得超过指定名额")
         gaps = set(rule["shortages"])
         if rule["other_needed"]:
             gaps.add("other")
@@ -529,7 +543,11 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
         if any(len(v) > 300 for v in reasons.values()):
             raise HTTPException(400, "单项原因最多 300 字")
         if submit and incomplete and (not config.rules.get("allow_exemption", True) or not all(reasons.values())):
-            raise HTTPException(400, "请补足人数，允许豁免时须逐组说明原因")
+            labels = {"up": "上级", "peer": "平级", "down": "下属", "other": "他评"}
+            counts = {**rule["shortages"], "other": rule["other_needed"]}
+            missing = "、".join(f"{labels[k]}缺 {counts[k]} 人" for k in labels if k in gaps)
+            hint = "请补足人数或逐组填写豁免原因" if config.rules.get("allow_exemption", True) else "本项目不允许豁免"
+            raise HTTPException(400, f"{missing}，{hint}")
         reason = " / ".join(reasons.values()).strip()
         db.merge(StaffingDecision(project_id=project, subject_id=subject, reasons=reasons, feedback="", weights={}))
     if submit and incomplete and not reason:
