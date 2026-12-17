@@ -12,9 +12,11 @@ const localTime = value => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0,16)
 }
 const toISO = value => value ? new Date(value).toISOString() : null
-const templates = (current = {}) => ['task','reminder'].map((k,i) =>
-  `<label>${['发卷通知','催办通知'][i]}<textarea name="${k}" maxlength="500">${window.App.esc(current[k])}</textarea></label>`).join('')
-const notices = (form, current = {}) => ({ ...current, task: form.get('task'), reminder: form.get('reminder') })
+const noticeLabels = {task:'发卷通知',assignment_title:'催指定标题',assignment_reminder:'催指定补充说明',reminder_title:'催答卷标题',reminder:'催办通知'}
+const templates = (current = {}) => Object.entries(noticeLabels).map(([k,label]) =>
+  `<label>${label}${k.endsWith('_title') ? `<input name="${k}" maxlength="80" value="${window.App.esc(current[k] || '')}">` :
+    `<textarea name="${k}" maxlength="500">${window.App.esc(current[k] || '')}</textarea>`}</label>`).join('')
+const notices = (form, current = {}) => ({ ...current, ...Object.fromEntries(Object.keys(noticeLabels).map(k=>[k,form.get(k)])) })
 
 export async function projects(ctx) {
   const { grid, status, link, action, main } = ctx
@@ -234,10 +236,47 @@ export async function progress({ project, main, grid, link, action, status }) {
   const approved = people.filter(u => u.review === 'approved').length
   const breakdown = group => `有效 ${group.valid} · 待审 ${group.under_review} · 重填 ${group.refill} · 无效 ${group.excluded} · 待补交 ${group.outstanding}`
   const groups = new Map(relations.map(r => [r.subject_id,r]))
-  function rows(keyword = '', filter = '') {
-    return grid(['被评人 / 部门','指定人','关系','曾提交 / 应收','操作'],people.filter(u =>
-      (u.name + ' ' + u.department).includes(keyword) && (!filter || (filter === 'missing' ?
-        u.submitted < u.assigned : u.review === filter))).map(u => [
+  const departments = [...new Set(people.map(u => u.department))]
+  const selectPeople = (keyword, state, department) => people.filter(u =>
+    (!department || u.department === department) && (u.name + ' ' + u.department + ' ' + u.id).includes(keyword) &&
+    (!state || (state === 'missing' ? u.submitted < u.assigned : u.review === state)))
+  const selection = () => selectPeople(find('#bFilter').value.trim(), find('#bState').value, find('#bScopeDept').value)
+  function scope(list) {
+    const counts = new Map()
+    for (const u of list) {
+      const info = groups.get(u.id)
+      if (!info?.manager_id || !['draft','returned'].includes(u.review)) continue
+      if (!counts.has(info.manager_id)) counts.set(info.manager_id,{name:info.manager,subjects:[]})
+      counts.get(info.manager_id).subjects.push(u.name)
+    }
+    const outstanding = list.reduce((n,u)=>n+(u.outstanding ?? Math.max(0,u.assigned-u.submitted)),0)
+    const managers = [...counts].map(([id,item])=>`<label><input type="checkbox" name="bSupervisor" value="${esc(id)}">
+      ${esc(item.name)}（${esc(id)}）· 待指定 ${item.subjects.length} 人 · ${esc(item.subjects.join('、'))}</label>`)
+    return `<div class="tools">当前范围 ${list.length} 位被评人 · 待补交 ${outstanding} 份
+      ${active && outstanding ? btn('催当前范围未交答卷','remindFiltered') : ''}</div>
+      ${active && managers.length ? `<details><summary>按主管催指定（${managers.length} 位主管）</summary>
+        <div class="b-roster">${managers.join('')}</div>
+        <div class="tools">${btn('全选当前主管','selectManagers')}${btn('催选中主管','remindSelected')}</div></details>` : ''}`
+  }
+  action('selectManagers', () => main.querySelectorAll('[name=bSupervisor]').forEach(el => { el.checked = true }))
+  async function sendFor(kind) {
+    const chosen = new Set(Array.from(main.querySelectorAll('[name=bSupervisor]:checked'), el => el.value))
+    const list = selection().filter(u=>kind === 'answers' ? u.submitted < u.assigned :
+      ['draft','returned'].includes(u.review) && chosen.has(groups.get(u.id)?.manager_id))
+    if (!list.length) throw new Error(kind === 'answers' ? '当前范围没有待交答卷' : '请先选择主管')
+    if (list.length>250) throw new Error('每次最多 250 位被评人，请继续按部门或姓名缩小范围')
+    const subjects = Object.fromEntries(list.map(u => [u.id,kind === 'answers' ? null : groups.get(u.id).manager_id]))
+    const actionText = kind === 'answers' ? '只催未交和待重填答卷' : '催 '+chosen.size+' 位主管完成指定'
+    if (!confirm(`项目「${p.name}」· ${actionText}。范围为 ${list.length} 位被评人，24 小时内跳过重复项。\n${list.map(u=>u.name+'（'+u.id+'）').join('、')}`)) return
+    const result = await request(base + '/reminders/scoped','POST',{kind,subjects},{idempotencyKey:operationKey()})
+    const issues = list.filter(u=>result.results[u.id] && !['queued','recent'].includes(result.results[u.id]))
+    find('#bScopeResult').textContent = `已排队 ${result.queued} 项，跳过 ${result.skipped} 项。` +
+      issues.map(u=>u.name+' · '+result.results[u.id]).join('。')
+  }
+  action('remindSelected', () => sendFor('assignment'))
+  action('remindFiltered', () => sendFor('answers'))
+  function rows(list) {
+    return grid(['被评人 / 部门','指定人','关系','曾提交 / 应收','操作'],list.map(u => [
       esc(u.name) + ' · ' + esc(u.department), esc(groups.get(u.id)?.manager || '待核对'),
       u.review === 'ready' ? '待统一发卷' : status(u.review), `${u.ever_submitted ?? u.submitted} / ${u.assigned}${u.valid == null ? '' :
         `<details><summary>${breakdown(u)}</summary>${Object.entries(u.groups).map(([k,g]) =>
@@ -250,7 +289,13 @@ export async function progress({ project, main, grid, link, action, status }) {
     ]))
   }
   main.addEventListener('input', e => {
-    if (e.target.matches('#bFilter,#bState')) find('#bRows').innerHTML = rows(find('#bFilter').value.trim(),find('#bState').value)
+    if (e.target.matches('#bFilter,#bState,#bScopeDept')) {
+      const list = selection()
+      find('#bRows').innerHTML = rows(list)
+      find('#bScope').innerHTML = scope(list)
+      find('#bScopeResult').textContent = ''
+      find('#bDetails').textContent = ''
+    }
   })
   action('showProgress', async id => {
     const tasks = await request(base + '/progress/' + enc(id))
@@ -292,10 +337,14 @@ export async function progress({ project, main, grid, link, action, status }) {
     toast('已更新后续通知模板')
   })
   action('saveSchedule', async () => {
-    const days_before = find('#bDays').value.split(/[,，\s]+/).filter(Boolean).map(Number)
-    if (days_before.some(n => !Number.isInteger(n) || n < 1 || n > 30)) throw new Error('请输入 1–30 之间的整数')
-    const result = await request(base + '/reminder-schedule','PUT',{ days_before })
+    const days = field => [...new Set(find(field).value.split(/[,，\s]+/).filter(Boolean).map(Number))]
+    const days_before = days('#bDays'), assignment_days_before = days('#bAssignmentDays')
+    for (const values of [days_before,assignment_days_before]) {
+      if (values.length > 10 || values.some(n => !Number.isInteger(n) || n < 1 || n > 30)) throw new Error('每类最多 10 项，请填 1 至 30 之间的整数')
+    }
+    const result = await request(base + '/reminder-schedule','PUT',{days_before,assignment_days_before})
     find('#bDays').value = result.days_before.join(',')
+    find('#bAssignmentDays').value = (result.assignment_days_before || []).join(',')
     toast('已更新自动提醒')
   })
   action('exportBasic', async () => {
@@ -324,12 +373,17 @@ export async function progress({ project, main, grid, link, action, status }) {
     ${active ? btn('催办全部未交','remindAll',null,'primary') : ''}</div>
     ${p.status !== 'closed' ? `<details><summary>通知模板、自动提醒与延期</summary>
       <form class="b-fields" id="bTemplate">${templates(p.notice_templates)}</form>${btn('保存通知模板','saveTemplates')}
-      <div class="tools"><label>截止前天数（逗号分隔，留空停用）<input id="bDays" placeholder="7,2" value="${esc(schedule.days_before.join(','))}"></label>
+      <p>分别设置截止前天数，逗号分隔，留空停用。仅提醒未完成事项，24 小时内不重复。</p>
+      <div class="tools"><label>催指定<input id="bAssignmentDays" placeholder="5,3" value="${esc((schedule.assignment_days_before || []).join(','))}"></label>
+      <label>催答卷<input id="bDays" placeholder="7,2" value="${esc(schedule.days_before.join(','))}"></label>
       ${btn('保存自动提醒','saveSchedule')}</div></details>` : ''}
     ${active && p.end_at ? `<div class="tools"><label>新截止时间 <input id="bEnd" type="datetime-local" value="${localTime(p.end_at)}"></label>
     ${btn('全项目延期','extend')}也可设置时间后在下方按人或按单卷延期</div>` : ''}
-    <div class="tools"><input type="search" id="bFilter" placeholder="搜索被评人或部门"><select id="bState">
+    <div class="tools"><input type="search" id="bFilter" placeholder="搜索被评人或部门">
+    <select id="bScopeDept" aria-label="按被评人部门筛选"><option value="">全部部门</option>${departments.map(d=>`<option>${esc(d)}</option>`).join('')}</select>
+    <select id="bState" aria-label="按进度筛选">
     <option value="">全部状态</option><option value="draft">待指定</option><option value="review">待审核</option>
     <option value="ready">待统一发卷</option><option value="returned">已退回</option><option value="missing">有未交答卷</option></select></div>
-    <div id="bDetails"></div><div id="bRows">${rows()}</div></section>`
+    <div id="bScope">${scope(people)}</div><div id="bScopeResult" role="status"></div>
+    <div id="bDetails"></div><div id="bRows">${rows(people)}</div></section>`
 }

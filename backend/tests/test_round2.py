@@ -323,6 +323,51 @@ class RoundTwo(TestCase):
         self.call("GET", self.plan_url, status=404)
         self.call("POST", self.plan_url, body, 404)
 
+    def test_scoped_reminders_check_current_manager_and_prevent_duplicates(self):
+        self.login("hr-demo")
+        path = self.project()
+        self.call("POST", path + "/publish")
+        route = path + "/reminders/scoped"
+        self.call("POST", route, {"kind": "assignment", "subjects": {"subject-two": "manager-demo"}}, 422)
+        payload = {"kind": "assignment", "subjects": {"subject-one": "peer-demo"}}
+        self.assertEqual(self.call("POST", route, payload)["queued"], 0)
+        payload["subjects"]["subject-one"] = "manager-demo"
+        first = self.call("POST", route, payload, key="remind-chosen")
+        self.assertEqual(first["queued"], 1)
+        self.assertEqual(first, self.call("POST", route, payload, key="remind-chosen"))
+        self.assertEqual(self.call("POST", route, payload)["skipped"], 1)
+        self.login("manager-demo")
+        self.call("POST", route, payload, 403)
+
+    def test_assignment_schedule_compatible_with_old_clients_and_expired_messages(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        from app import assessment
+        from app.models import User
+        self.login("hr-demo")
+        end = (datetime.now(timezone.utc) + timedelta(hours=22)).isoformat()
+        data = dict(name="催指定", bank_id="demo-bank", participants=["subject-one"], end_at=end,
+                    templates={"assignment_title": "请核对下属名单", "assignment_reminder": "请及时处理"})
+        row = self.call("POST", "/projects", data, 201)
+        path = "/projects/" + row["id"]
+        self.call("POST", path + "/publish")
+        url = path + "/reminder-schedule"
+        self.call("PUT", url, {"assignment_days_before": [0]}, 400)
+        self.call("PUT", url, {"assignment_days_before": [2, 1, 2]})
+        self.call("PUT", url, {"days_before": [2]})
+        self.assertEqual(self.call("GET", url), {"assignment_days_before": [2, 1], "days_before": [2]})
+        with patch("app.assessment.SessionLocal", self.sessions):
+            assessment.apply_scheduled_reminders()
+            assessment.apply_scheduled_reminders()
+        self.login("manager-demo")
+        items = self.call("GET", "/messages")["items"]
+        match = [item for item in items if item["title"] == "请核对下属名单"]
+        self.assertEqual(len(match), 1)
+        self.assertIn("请及时处理", match[0]["message"])
+        with self.sessions.begin() as db:
+            db.get(User, "subject-one").manager_id = None
+        self.assertFalse([m for m in self.call("GET", "/messages")["items"] if m["project_id"] == row["id"]])
+
     def test_reader_plan_handover_even_when_reassigned_same_second(self):
         self.second_hr()
         url, report, check, body = self.reader_fixture(include_self=True)

@@ -68,6 +68,11 @@ class ReminderSchedule(Base):
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
     days_before: Mapped[list[int]] = mapped_column(JSON)
 
+class AssignmentSchedule(Base):
+    __tablename__ = "assignment_reminder_schedule"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    days_before: Mapped[list[int]] = mapped_column(JSON)
+
 class QuestionBankSettings(Base):
     __tablename__ = "assessment_bank_settings"
     bank_id: Mapped[str] = mapped_column(ForeignKey("question_banks.id"), primary_key=True)
@@ -110,9 +115,9 @@ def issue_tasks(db, project: Project, tasks: list[Task]):
             "message": prompt + extra, "url": link_to("survey", task.id),
         })
 
-def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str):
+def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str, title: str = ""):
     enqueue(db, key, "relation_assignment", manager.id, {
-        "project_id": project.id, "subject_id": subject_id, "message": message,
+        "project_id": project.id, "subject_id": subject_id, "message": message, **({"title": title} if title else {}),
         "url": link_to("todo", subject_id, project=project.id),
     })
 

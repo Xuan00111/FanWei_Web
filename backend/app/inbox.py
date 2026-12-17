@@ -71,7 +71,7 @@ def message(db, actor, job):
         page, key = "scores", payload["task_id"]
     elif kind == "report_release":
         page, key = "my-report", payload["report_id"]
-    return {"id": job.id, "created_at": job.created_at, "title": TITLES[kind], "project": project.name,
+    return {"id": job.id, "created_at": job.created_at, "title": payload.get("title") or TITLES[kind], "project": project.name,
             "message": payload.get("message", ""), "page": page, "target": key, "project_id": pid,
             "actionable": kind not in {"report_release", "task_complete"}}
 

@@ -151,6 +151,17 @@ def current_payload(db, job):
             return None
         grant = db.get(grants.Grant, (report.id, job.recipient_id))
         return payload if grant.notification_id == job.id else None
+    if job.kind == "relation_assignment":
+        manager = db.get(User, job.recipient_id)
+        subject = db.get(User, payload["subject_id"])
+        project = db.get(Project, payload["project_id"])
+        person = db.get(Participant, (payload["project_id"], payload["subject_id"]))
+        if (not manager or not manager.active or manager.role not in {"hr", "manager", "admin"}
+                or not subject or not subject.active or subject.manager_id != manager.id
+                or not person or person.review not in {"draft", "returned"}
+                or not project or project.status != "active" or (project.end_at and project.end_at <= timestamp())
+                or db.get(Delivery, "done:" + sha256(job.id.encode()).hexdigest())):
+            return None
     if job.kind == "relation_exemption_review":
         recipient = db.get(User, job.recipient_id)
         if not recipient or not project_staff(db, recipient, payload["project_id"]):
