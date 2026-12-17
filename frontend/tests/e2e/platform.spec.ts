@@ -105,3 +105,24 @@ test('消息投递按任务与作答轮次核对，投递尝试次数独立显�
   await expect(row).toContainText('t1 / 第 2 轮')
   await expect(row.getByText('3',{exact:true})).toBeVisible()
 })
+
+test('通过模板链接下载并预检真实 XLSX，未确认前不能写入', async ({page}) => {
+  const calls = await mock(page, {'/auth/capabilities':{}, '/auth/me':{id:'admin',name:'测试管理员',role:'admin'},
+    '/people':[], '/integrations/status':{}, '/organization/batches':[],
+    '/organization/import-preview':{revision:'v1',counts:{added:10,changed:0,disabled:0,restored:0,unchanged:0}}})
+  await page.goto('/?page=people')
+  const download = page.waitForEvent('download')
+  await page.getByText('下载花名册模板').click()
+  const data = await (await download).createReadStream()
+  const bytes = []
+  for await (const chunk of data) bytes.push(chunk)
+  await page.locator('#rosterFile').setInputFiles({name:'名册.xlsx',
+    mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.concat(bytes)})
+  const request = page.waitForRequest(r => r.url().endsWith('/import-preview'))
+  await page.getByText('预检并导入花名册').click()
+  const body = (await request).postDataJSON()
+  expect(body).toHaveLength(10)
+  expect(body[1]).toMatchObject({id:'r2-subject',manager_id:'r2-lead',position:'项目主管'})
+  await expect(page.locator('#rosterPreview')).toContainText('尚未写入')
+  expect(calls).not.toContain('/organization/import')
+})

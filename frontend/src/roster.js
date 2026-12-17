@@ -25,7 +25,7 @@ export function parseRoster(sheets) {
   for (const [i, row] of body.entries()) {
     const values = Array.from(row,cell)
     if (!values.some(Boolean)) continue
-    const line = i + 2
+    const line = filled[0].lineNumbers?.[i+1] ?? i + 2
     const fail = msg => { throw new Error('第 ' + line + ' 行' + msg) }
     const entry = {}
     values.forEach((value, col) => {
