@@ -141,3 +141,35 @@ class RoundTwo(TestCase):
             u, = self.call("GET", url + "?keyword=产品管理")
             self.assertEqual(u["level"], "业务主管")
             self.assertNotIn("email", u)
+
+    def test_model_and_bank_switches_restrict_new_use_only(self):
+        self.login("hr-demo")
+        payload = dict(name="测试模型", audience="一线主管", items=[dict(category="协同", code="CA", name="交接")])
+        a, b = [self.call("POST", "/competency-models", payload, 201) for _ in range(2)]
+        self.assertEqual((a["audience"], b["version"]), ("一线主管", 2))
+        question = dict(id="q1", category="协同", dimension="交接", prompt="测试", model_id=a["id"], competency_code="CA")
+        data = dict(name="协同题本", items=[question], staged=True)
+        bank = self.call("POST", "/banks", data, 201)
+        base = "/banks/" + bank["id"]
+        model = "/competency-models/" + a["id"]
+        self.assertEqual(bank["model"]["version"], 1)
+        self.call("PUT", model + "/availability", dict(active=False))
+        self.call("POST", base + "/publish", status=409)
+        self.call("POST", "/banks", data, 409)
+        self.assertTrue(self.call("GET", "/competency-models/" + b["id"])["active"])
+        self.call("PUT", model + "/availability", dict(active=True, previous=True), 409)
+        self.call("PUT", model + "/availability", dict(active=True, previous=False))
+        self.call("POST", base + "/publish")
+        body = dict(name="沿用原题本", participants=["subject-one"], bank_id=bank["id"])
+        path = "/projects/" + self.call("POST","/projects",body,201)["id"]
+        self.call("PUT", base + "/availability", dict(active=False))
+        self.call("POST", path + "/precheck", status=409)
+        self.call("POST", "/projects", body, 409)
+        self.call("PUT", base + "/availability", dict(active=True))
+        self.call("POST", path + "/publish")
+        self.call("PUT", model + "/availability", dict(active=False))
+        self.call("POST", "/projects", body, 409)
+        self.assertEqual(self.call("GET", path)["bank_id"], bank["id"])
+        self.login("peer-demo")
+        self.call("PUT", model + "/availability", dict(active=True),403)
+        self.call("PUT", base + "/availability", dict(active=False),403)

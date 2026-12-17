@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .auth import current_user, initiator, staff
+from .catalog import ModelOptions, bank_options, check_available, model_view, require_model
 from .common import managed_projects, project_staff, reviewers
 from .models import ProjectOfficer
 from .common import audit, get_or_404, is_staff, locked_project, manages, participants
@@ -72,16 +73,18 @@ class CompetencyInput(BaseModel):
     active: bool = True
 
 class ModelInput(BaseModel):
+    audience: str = Field(default="", max_length=100)
     name: str = Field(min_length=1, max_length=100)
     items: list[CompetencyInput] = Field(min_length=1, max_length=200)
 
 @router.get("/competency-models")
 def competency_models(db: Session = Depends(database), _: User = Depends(staff)):
-    return db.scalars(select(CompetencyModel).order_by(CompetencyModel.name, CompetencyModel.version.desc())).all()
+    models = db.scalars(select(CompetencyModel).order_by(CompetencyModel.name, CompetencyModel.version.desc()))
+    return [model_view(db, model) for model in models]
 
 @router.get("/competency-models/{model_id}")
 def competency_model(model_id: str, db: Session = Depends(database), _: User = Depends(staff)):
-    return get_or_404(db, CompetencyModel, model_id)
+    return model_view(db, get_or_404(db, CompetencyModel, model_id))
 
 @router.post("/competency-models", status_code=201)
 def save_competencies(payload: ModelInput, db: Session = Depends(database), actor: User = Depends(staff)):
@@ -95,9 +98,10 @@ def save_competencies(payload: ModelInput, db: Session = Depends(database), acto
     model = CompetencyModel(name=name, version=(version or 0)+1, items=[item.model_dump() for item in payload.items])
     db.add(model)
     db.flush()
+    db.add(ModelOptions(model_id=model.id, audience=payload.audience.strip()))
     audit(db, actor.id, "新增能力模型版本", model.id)
     db.commit()
-    return model
+    return model_view(db, model)
 
 class WorkspaceQuestion(Question):
     model_id: str = Field(default="", max_length=64)
@@ -137,7 +141,7 @@ class WorkspaceAnswerInput(AnswerInput):
 
 def bank_view(db, bank):
     release = db.get(BankRelease, bank.id)
-    return {**{key: getattr(bank, key) for key in ("id", "name", "version", "items", "created_at")},
+    return {**bank_options(db, bank), **{key: getattr(bank, key) for key in ("id", "name", "version", "items", "created_at")},
         "published": not release or bool(release.published_at), "batch": release.batch if release else None,
         "pilot": bool(release and release.pilot), "unified": bool(db.get(QuestionBankSettings, bank.id))}
 
@@ -162,7 +166,7 @@ def create_bank(payload: WorkspaceBankInput, db: Session = Depends(database), ac
     if models:
         if len(models) != 1:
             raise HTTPException(400, "同一题本只可引用一个能力模型版本")
-        model = get_or_404(db, CompetencyModel, models.pop())
+        model = require_model(db, models.pop())
         allowed = {item["code"]: (item["category"], item["name"]) for item in model.items if item["active"]}
         for q in payload.items:
             if q.kind == "text" and not q.model_id and not q.competency_code:
@@ -190,6 +194,7 @@ def create_bank(payload: WorkspaceBankInput, db: Session = Depends(database), ac
 @router.post("/banks/{bank}/publish")
 def publish_bank(bank: str, db: Session = Depends(database), actor: User = Depends(staff)):
     version = get_or_404(db, QuestionBank, bank)
+    check_available(db, version)
     release = db.scalar(select(BankRelease).where(BankRelease.bank_id == bank).with_for_update())
     if not release or release.published_at:
         raise HTTPException(409, "题本版本已发布")
@@ -201,7 +206,7 @@ def publish_bank(bank: str, db: Session = Depends(database), actor: User = Depen
     return bank_view(db, version)
 
 def require_bank(db, key):
-    get_or_404(db, QuestionBank, key)
+    check_available(db, get_or_404(db, QuestionBank, key))
     state = db.get(BankRelease, key)
     if state and not state.published_at:
         raise HTTPException(409, "须先核对并发布题本版本")

@@ -38,6 +38,7 @@ export function bankEditor({ main, action, guards }, banks) {
       q.competency_code = bindings[i]?.code || ''
     })
     redraw(-1)
+    find('#boundModel').textContent = '已绑定 ' + model.name + ' V' + model.version + ' · ' + (model.audience || '通用')
     window.App.toast('已绑定 ' + model.name + ' V' + model.version + '，请保存题本新版本')
   }
   function render() {
@@ -108,6 +109,7 @@ export function bankEditor({ main, action, guards }, banks) {
     find('#bankNotes').innerHTML = errors.length ? `<div class="alert danger">${errors.map(esc).join('<br>')}</div>` :
       warnings.map(w => `<label class="alert warn"><input type="checkbox" required> ${esc(w)} 我已核对</label>`).join('')
     items = errors.length ? [] : rows
+    find('#boundModel').textContent = ''
     find('#bankName').value = file.name.replace(/\.[^.]+$/, '').slice(0,100)
     render()
     reviewSelection()
@@ -119,9 +121,17 @@ export function bankEditor({ main, action, guards }, banks) {
     if (dirty && !confirm('放弃当前编辑内容并载入所选版本？')) return
     find('#bankNotes').textContent = '按通用题干复制，统一为五级量表、全部必答，原版本保留。'
     find('#bankName').value = bank.name
+    find('#boundModel').textContent = boundLabel(bank)
     items = structuredClone(bank.items).map(q => ({ ...q, options: { ...anchors, ...q.options }, required: true, role_prompts: {} }))
     render()
     reviewSelection()
+  })
+  action('toggleBank', async id => {
+    const bank = banks.find(b => b.id === id)
+    const active = bank.active === false
+    if (!confirm(`确认${active ? '启用' : '停用'}题本「${bank.name}」V${bank.version}？停用后不可再建项或发布。已发布项目不受影响。`)) return
+    await request('/banks/' + encodeURIComponent(id) + '/availability','PUT',{ active, previous:!active })
+    location.reload()
   })
   action('publishBank', async id => {
     const bank = banks.find(b => b.id === id)
@@ -158,18 +168,25 @@ export function bankEditor({ main, action, guards }, banks) {
     sync()
     return items.filter(q => q.include)
   }, applyModel)
+  const boundLabel = b => b.model ? `模型 ${b.model.name} V${b.model.version} · ${b.model.audience || '通用'}${b.model.active === false ? '（模型停用）' : ''}` : '未绑定能力模型'
   return models + `<details class="card b-panel"><summary>题本管理 · 导入、预览与新版本</summary>
+    <a class="btn" href="/templates/questions.xlsx" download="测评题本模板.xlsx">下载题本模板</a>
+    <details><summary>题本版本与启停</summary>
+      ${banks.map(b => `<div class="tools"><span>${esc(b.name)} V${b.version} · ${b.items.length} 题 ·
+      ${esc(boundLabel(b))} · ${b.published ? '已发布' : '未发布'} · ${b.active === false ? '已停用' : '已启用'}</span>
+      ${btn(b.active === false ? '启用题本' : '停用题本','toggleBank',b.id)}</div>`).join('') || '暂无题本'}
+    </details>
     ${banks.filter(b => b.published === false).map(b => `<details class="b-question">
       <summary>待发布 · ${esc(b.name)} V${b.version} · ${b.items.length} 题</summary>
       <p>批次 ${esc(b.batch)} · ${b.pilot ? '一期 85 题' : '通用题本'}</p>
       <p>${esc(dimensionSummary(b.items))}</p>
       <div class="b-roster">${b.items.map(q => `<p>${esc(q.id)} · ${esc(q.dimension)} · ${esc(q.competency_code || '未绑定编码')}<br>
         ${esc(q.prompt)} · ${q.required ? '必答' : '选答'}<br>${q.kind === 'scale' ? esc(Object.values(q.options).join(' / ')) : '开放题'}</p>`).join('')}</div>
-      ${btn('核对并发布题本','publishBank',b.id,'primary')}</details>`).join('')}
-    <p>表头按题号、一级维度、二级维度、子维度、子维度定义、题目陈述、1–5 分锚点排列。请勿上传已填写的答卷。</p>
-    <div class="tools"><input id="bankFile" type="file" accept=".xlsx,.xls,.csv">${btn('读取题本','readBank')}
-    <select id="bankSource"><option value="">已有版本</option>${banks.map(b => `<option value="${esc(b.id)}">${esc(b.name)} · V${b.version}</option>`).join('')}</select>
-    ${btn('复制并编辑','copyBank')}</div><div id="bankNotes"></div>
+      <p>${esc(boundLabel(b))}</p>${b.active === false || b.model?.active === false ? '请先启用关联版本' : btn('核对并发布题本','publishBank',b.id,'primary')}</details>`).join('')}
+    <details open><summary>从文件导入</summary><p>表头按题号、一级维度、二级维度、子维度、子维度定义、题目陈述、1–5 分锚点排列。请勿上传已填写的答卷。</p>
+    <div class="tools"><input id="bankFile" type="file" accept=".xlsx,.xls,.csv">${btn('读取题本','readBank')}</div></details>
+    <details><summary>复制已有版本</summary><div class="tools"><select id="bankSource"><option value="">已有版本</option>${banks.map(b => `<option value="${esc(b.id)}">${esc(b.name)} · V${b.version}</option>`).join('')}</select>
+    ${btn('复制并编辑','copyBank')}</div></details><div id="bankNotes"></div><p id="boundModel"></p>
     <div class="tools"><label>题本名称 <input id="bankName" maxlength="100"></label>${btn('添加量表题','addItem','scale')}
     ${btn('添加开放题','addItem','text')}</div><div id="bankGroups"></div>
     <div class="tools">${btn('选取一期 10 个维度','pilotSelect')}

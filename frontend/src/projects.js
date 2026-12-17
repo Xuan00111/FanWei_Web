@@ -37,8 +37,8 @@ export async function projects(ctx) {
     const chosen = new Set(copy ? [] : p.participants?.map(u => u.id))
     return `<form id="bProject" data-source="${esc(p.id)}"><h3>1　项目与题本</h3><div class="b-fields">
       <label>项目名称<input required maxlength="150" name="name" value="${esc(p.name || '')}${copy ? ' 副本' : ''}"></label>
-      <label>题本版本<select name="bank" required><option value="">请选择已发布题本</option>${banks.filter(b => b.published !== false).map(b =>
-        `<option value="${esc(b.id)}" ${p.bank_id === b.id ? 'selected' : ''}>${esc(b.name)} · V${b.version} · ${b.items.length} 题${b.unified ? '' : '（旧规则）'}</option>`).join('')}</select></label>
+      <label>题本版本<select name="bank" required><option value="">请选择已发布题本</option>${banks.filter(b => b.published !== false && b.active !== false && b.model?.active !== false).map(b =>
+        `<option value="${esc(b.id)}" ${p.bank_id === b.id ? 'selected' : ''}>${esc(b.name)} · V${b.version} · ${b.items.length} 题${b.unified ? '' : '（旧规则）'}${b.model ? ' · ' + esc(b.model.name) + ' V' + b.model.version + ' · ' + esc(b.model.audience || '通用') : ''}</option>`).join('')}</select></label>
       <label>开始时间<input name="start" type="datetime-local" value="${copy ? '' : localTime(p.start_at)}"></label>
       <label>截止时间<input required name="end" type="datetime-local" value="${copy ? '' : localTime(p.end_at)}"></label></div>
       <p id="bBankBreakdown">${esc(dimensionSummary(version(p.bank_id)?.items || []))}</p>
@@ -166,7 +166,8 @@ export async function projects(ctx) {
     const blocked = r.central_release && plan.needs_hr.length > 0
     const weights = Object.entries(r.weights).map(([k,n]) => relationName[k] + ' ' + n + '%').join('、')
     preview.innerHTML = `<h3>发布前核对 · ${esc(p.name)}</h3>
-      <p>${esc(bank.name)} V${bank.version} · ${bank.items.length} 题</p>
+      <p>${esc(bank.name)} V${bank.version} · ${bank.items.length} 题
+      ${bank.model ? ' · 模型 ' + esc(bank.model.name) + ' V' + bank.model.version + ' · ' + esc(bank.model.audience || '通用') : ' · 未绑定能力模型'}</p>
       <p>${esc(dimensionSummary(bank.items))}</p><p>${dateText(p.start_at)} 至 ${dateText(p.end_at)}</p>
       <p>${r.central_release ? 'HR 统一发卷' : '分批发卷'} · ${p.automatic_relationships ? '达标免审' : '全部送审'} · 自评和直属上级各 1 人，平级至少 ${r.relation_min.peer ?? 0} 人，
       下属至少 ${r.relation_min.down ?? 0} 人，他评至少 ${r.min_other_raters} 人，共不超过 ${r.max_raters ?? 25} 人</p>
