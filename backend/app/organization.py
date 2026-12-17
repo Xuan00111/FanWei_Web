@@ -1,16 +1,16 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .auth import admin, public_user, staff
 from .config import settings
-from .common import audit, get_or_404
+from .common import audit, get_or_404, managed_projects, require_project_staff
 from .db import database
 from .delivery import current_payload
 from .directory import departments, search_people, page
 from .roster_sync import SyncBatch, synchronize
-from .models import Audit, Delivery, Task, User
+from .models import Audit, Delivery, Participant, ProjectOfficer, Report, Task, User
 from .schemas import Role, RosterItem
 
 router = APIRouter(tags=["organization"])
@@ -37,6 +37,8 @@ def set_role(person: str, role: Role, db: Session = Depends(database), actor: Us
     if account.id == actor.id and role != "admin":
         raise HTTPException(400, "当前管理员不能移除自己的管理权限")
     previous = account.role
+    if previous != role:
+        db.execute(delete(ProjectOfficer).where(ProjectOfficer.user_id == person))
     account.role = role
     audit(db, actor.id, "更新权限", person, f"{previous} → {role}")
     db.commit()
@@ -67,8 +69,17 @@ def batch_detail(batch_id: str, cursor: int = Query(0, ge=0), limit: int = Query
 @router.get("/audit")
 def list_audit(actor: str = Query("", max_length=100), action: str = Query("", max_length=100),
                reference: str = Query("", max_length=200), before: int | None = Query(None, ge=1),
-               limit: int = Query(150, ge=1, le=200), db: Session = Depends(database), _: User = Depends(staff)):
+               limit: int = Query(150, ge=1, le=200), db: Session = Depends(database), viewer: User = Depends(staff)):
     query = select(Audit)
+    if viewer.role != "admin":
+        scope = managed_projects(viewer)
+        assignments = select(Participant.project_id + "/" + Participant.subject_id).where(Participant.project_id.in_(scope))
+        query = query.where(or_(
+            Audit.reference.in_(scope), Audit.reference.in_(assignments),
+            Audit.reference.in_(select(Task.id).where(Task.project_id.in_(scope))),
+            Audit.reference.in_(select(Report.id).where(Report.project_id.in_(scope))),
+            Audit.action.in_(["初始化九宫格", "新增能力模型版本", "新增题本版本", "确认发布题本"]),
+        ))
     if actor:
         query = query.where(Audit.actor == actor)
     if action:
@@ -96,14 +107,16 @@ def delivery_list(project: str | None = None, event: str | None = None, batch_id
                   report_id: str | None = None, status: str | None = None,
                   task_id: str | None = Query(None, min_length=1, max_length=64),
                   attempt: int | None = Query(None, ge=1),
-                  db: Session = Depends(database), _: User = Depends(staff)):
+                  db: Session = Depends(database), viewer: User = Depends(staff)):
     # Old task_complete payloads only carry task_id and attempt. Keep the wire
     # format intact and recover the project for local delivery diagnostics.
     primary = Delivery.payload["task_id"].as_string()
     project_id = func.coalesce(Delivery.payload["project_id"].as_string(), Task.project_id)
     round_no = Delivery.payload["attempt"].as_integer()
     query = select(Delivery, project_id).outerjoin(
-        Task, and_(Delivery.kind == "task_complete", Task.id == primary))
+        Task, Task.id == primary)
+    if viewer.role != "admin":
+        query = query.where(project_id.in_(managed_projects(viewer)))
     if project:
         query = query.where(project_id == project)
     if task_id:
@@ -132,6 +145,13 @@ def delivery_list(project: str | None = None, event: str | None = None, batch_id
 @router.post("/deliveries/{key}/retry")
 def retry_delivery(key: str, db: Session = Depends(database), actor: User = Depends(staff)):
     job = get_or_404(db, Delivery, key)
+    if actor.role != "admin":
+        project = job.payload.get("project_id")
+        if not project and job.payload.get("task_id"):
+            project = db.scalar(select(Task.project_id).where(Task.id == job.payload["task_id"]))
+        if not project:
+            raise HTTPException(403, "无法确定项目，请由平台管理员处理")
+        require_project_staff(db, actor, project)
     if job.status == "failed" and current_payload(db, job) is None:
         raise HTTPException(409, "任务轮次、处理状态或接收人权限已变化，不能重试该通知")
     changed = db.execute(update(Delivery).where(Delivery.id == key, Delivery.status == "failed")

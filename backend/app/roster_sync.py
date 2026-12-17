@@ -13,7 +13,7 @@ from .db import Base, SessionLocal, identifier, timestamp
 from .directory import DirectoryEntry, DirectoryVersion, directory_id, record_import
 from .integrations import fetch_roster
 from .grants import reconcile
-from .models import EmployeeProfile, Login, User
+from .models import EmployeeProfile, Login, ProjectOfficer, User
 
 
 class SyncBatch(Base):
@@ -108,6 +108,7 @@ def apply_rows(db, rows, operator):
     inactive = [r.id for r in rows if not existing[r.id].active]
     if inactive:
         db.execute(delete(Login).where(Login.user_id.in_(inactive)))
+        db.execute(delete(ProjectOfficer).where(ProjectOfficer.user_id.in_(inactive)))
 
 
 def synchronize(db, operator, rows=None, day=None):

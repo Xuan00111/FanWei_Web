@@ -8,7 +8,7 @@ from sqlalchemy import JSON, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .auth import current_user, staff
-from .common import audit, get_or_404, is_staff, manages
+from .common import audit, get_or_404, is_staff, manages, require_project_staff
 from .db import Base, database, identifier, timestamp
 from .models import EmployeeProfile, Project, Score, User
 from .talent import TalentValue, Text, source_id, sources, year_of
@@ -146,6 +146,11 @@ def axis_data(db, axis, project, catalog):
 
 
 def distribution(db, config, project, actor):
+    if is_staff(actor):
+        require_project_staff(db, actor, project.id)
+        for axis in (config.x, config.y):
+            if axis.src != "ext" and not axis.follow:
+                require_project_staff(db, actor, axis.pid)
     catalog = sources(db, year_of(project))
     xlabel, xs = axis_data(db, config.x, project, catalog)
     ylabel, ys = axis_data(db, config.y, project, catalog)

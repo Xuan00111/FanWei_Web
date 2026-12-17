@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import database, timestamp
 from .directory import identity
-from .models import Login, User
+from .models import Login, Report, User
+from .common import get_or_404, require_project_staff
 
 router = APIRouter(prefix="/auth", tags=["identity"])
 COOKIE = "assessment_session"
@@ -34,9 +35,21 @@ def current_user(request: Request, db: Session = Depends(database)) -> User:
             raise HTTPException(403, "请求来源不匹配")
     return user
 
-def staff(user: User = Depends(current_user)) -> User:
+def staff(request: Request, user: User = Depends(current_user), db: Session = Depends(database)) -> User:
     if user.role not in {"hr", "admin"}:
         raise HTTPException(403, "需要测评管理员权限")
+    # Do this before reading a cached idempotency response, even on retries.
+    project = request.path_params.get("project")
+    if "report" in request.path_params:
+        project = get_or_404(db, Report, request.path_params["report"]).project_id
+    if project is not None:
+        require_project_staff(db, user, project)
+    return user
+
+
+def initiator(user: User = Depends(staff)) -> User:
+    if user.role != "hr":
+        raise HTTPException(403, "仅测评管理员可以发起测评")
     return user
 
 def admin(user: User = Depends(current_user)) -> User:

@@ -17,6 +17,7 @@ const notices = (form, current = {}) => ({ ...current, task: form.get('task'), r
 
 export async function projects(ctx) {
   const { grid, status, link, action, main } = ctx
+  const canLaunch = ctx.user.role === 'hr'
   const { esc, btn } = window.App
   const [list, banks, roster] = await Promise.all([request('/projects'), request('/banks'), request('/assignable')])
   const find = selector => main.querySelector(selector)
@@ -143,13 +144,13 @@ export async function projects(ctx) {
     window.alert(`已排队 ${result.queued} 条指定待办` + (result.needs_hr.length ? '\n以下人员缺少有效主管，请核对组织关系：' + result.needs_hr.join('、') : ''))
     location.reload()
   })
-  return bankEditor(ctx,banks) + `<div class="tools">${btn('新建项目','newProject',null,'primary')}</div>
+  return bankEditor(ctx,banks) + `<div class="tools">${canLaunch ? btn('新建项目','newProject',null,'primary') : '请由测评管理员新建或发起项目。'}</div>
     <section id="bReview" class="card b-panel" hidden></section><section id="bDraft" class="card b-panel" hidden></section>` +
     grid(['项目 / 题本','被评人数','状态','截止时间','操作'], list.map(p => [
       esc(p.name) + '<br>' + esc(version(p.bank_id)?.name) + ' · V' + version(p.bank_id)?.version, p.participants.length,
       status(p.status), dateText(p.end_at),
-      (p.status === 'draft' ? btn('续编','editProject',p.id) + btn('发布项目','publish',p.id) : '') +
-      btn('复制配置','copyProject',p.id) +
+      (canLaunch && p.status === 'draft' ? btn('续编','editProject',p.id) + btn('发布项目','publish',p.id) : '') +
+      (canLaunch ? btn('复制配置','copyProject',p.id) : '') +
       [link('测评进度','projects','',p.id), link(p.pending_anomalies ? '待审异常 ' + p.pending_anomalies : '计分','scores','',p.id), link('报告','reports','',p.id)].join(' · ')
     ]))
 }

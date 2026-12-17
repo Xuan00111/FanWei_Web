@@ -6,7 +6,7 @@ from sqlalchemy import String, cast, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from .common import locked_project
+from .common import locked_project, project_staff, reviewers
 from . import grants
 from .db import SessionLocal, timestamp, identifier
 from .integrations import deliver, link_to
@@ -40,8 +40,7 @@ def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
     if (not task or task.rater_id != recipient or task.attempt != payload.get("attempt")
             or not review_pending(task)):
         return
-    reviewers = db.scalars(select(User.id).where(User.role == "hr", User.active.is_(True)))
-    for uid in reviewers:
+    for uid in reviewers(db, task.project_id):
         _enqueue_once(db, f"anomaly:{task.id}:{task.attempt}:{uid}", "anomaly_review", uid, {
             "project_id": task.project_id, "task_id": task.id, "attempt": task.attempt,
             "url": link_to("scores", task.id, project=task.project_id),
@@ -152,6 +151,10 @@ def current_payload(db, job):
             return None
         grant = db.get(grants.Grant, (report.id, job.recipient_id))
         return payload if grant.notification_id == job.id else None
+    if job.kind == "relation_exemption_review":
+        recipient = db.get(User, job.recipient_id)
+        if not recipient or not project_staff(db, recipient, payload["project_id"]):
+            return None
     if job.kind not in ("task_create", "task_reminder", "anomaly_review"):
         return payload
     user = db.get(User, job.recipient_id)
@@ -166,7 +169,8 @@ def current_payload(db, job):
             or task.attempt != payload.get("attempt")):
         return None
     if job.kind == "anomaly_review":
-        if user.role != "hr" or not review_pending(task) or not payload.get("url"):
+        if (user.role != "hr" or not project_staff(db, user, task.project_id)
+                or not review_pending(task) or not payload.get("url")):
             return None
         # Never forward questionnaire contents or review notes to OA.
         return {k: payload[k] for k in ("project_id", "task_id", "attempt", "url")}

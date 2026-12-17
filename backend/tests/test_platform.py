@@ -105,6 +105,8 @@ class PlatformTests(TestCase):
         self.call("PUT", rel, risky)
         self.login("admin-demo")
         self.call("POST", "/organization/import", [{"id": "rater-demo", "name": "模拟调岗", "department": "新部门"}])
+        self.call("GET", rel + "/candidates", status=403)  # admin has no assignment for this project
+        self.login("hr-demo")
         self.assertNotIn("rater-demo", choices())
         changes = self.call("GET", path + "/organization-changes")
         self.assertEqual(changes["org_snapshot_id"], outcome["org_snapshot_id"])

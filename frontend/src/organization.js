@@ -1,4 +1,5 @@
 import { request } from './api.ts'
+import { officerPanel } from './officers.js'
 
 export async function organization({ page, user, roles, action, grid, status, main }) {
   const { esc, btn, toast } = window.App
@@ -64,7 +65,7 @@ export async function organization({ page, user, roles, action, grid, status, ma
       window.alert(`已更新 ${result.imported} 条员工记录`)
       location.reload()
     })
-    tools = `<div class="card tools">${btn('从 OA 同步', 'roster', 'sync', 'primary')}
+    tools = officerPanel(main, action) + `<div class="card tools">${btn('从 OA 同步', 'roster', 'sync', 'primary')}
       <input type="file" aria-label="JSON 花名册" accept=".json,application/json">
       ${btn('导入花名册', 'roster', 'import')}</div>`
   }

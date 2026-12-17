@@ -11,6 +11,7 @@ from sqlalchemy import ForeignKey, JSON, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .auth import staff
+from .common import require_project_staff
 from .common import audit, get_or_404
 from .db import Base, database, identifier, timestamp
 from .models import EmployeeProfile, Project, User
@@ -78,7 +79,8 @@ def source_id(key, year):
 
 
 @router.get("/sources")
-def source_list(project: str, db: Session = Depends(database), _: User = Depends(staff)):
+def source_list(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
+    require_project_staff(db, actor, project)
     year = year_of(get_or_404(db, Project, project))
     catalog = sources(db, year)
     ids = {source_id(k, year): k for k in catalog}
@@ -146,6 +148,7 @@ def matched_rows(db, rows, maximum):
 
 @router.post("/import")
 def import_values(payload: ImportInput, db: Session = Depends(database), actor: User = Depends(staff)):
+    require_project_staff(db, actor, payload.project)
     year = year_of(get_or_404(db, Project, payload.project))
     catalog = sources(db, year)
     key = payload.target

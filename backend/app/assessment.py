@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .auth import current_user, staff
+from .auth import current_user, initiator, staff
+from .common import managed_projects, project_staff, reviewers
+from .models import ProjectOfficer
 from .common import audit, get_or_404, is_staff, locked_project, manages, participants
 from .db import SessionLocal, database, timestamp, identifier
 from .delivery import cancel_pending_tasks, enqueue, finish_relations
@@ -221,14 +223,20 @@ def project_view(db, row, actor):
             "review": p.review, "manual_only": p.manual_only if is_staff(actor) else False} for p in people]}
 
 def visible_project(db, row, actor):
-    return is_staff(actor) or any(p.subject_id == actor.id or manages(db, actor, p.subject_id) for p in participants(db, row.id))
+    if is_staff(actor):
+        return project_staff(db, actor, row.id)
+    return any(p.subject_id == actor.id or manages(db, actor, p.subject_id) for p in participants(db, row.id))
 
 @router.get("/projects")
 def projects(db: Session = Depends(database), actor: User = Depends(current_user)):
-    return [project_view(db, row, actor) for row in db.scalars(select(Project).order_by(Project.name)) if visible_project(db, row, actor)]
+    query = select(Project).order_by(Project.name, Project.id)
+    if is_staff(actor):
+        query = query.where(Project.id.in_(managed_projects(actor)))
+    return [project_view(db, row, actor) for row in db.scalars(query)
+            if is_staff(actor) or visible_project(db, row, actor)]
 
 @router.post("/projects", status_code=201)
-def create_project(payload: WorkspaceProjectInput, db: Session = Depends(database), actor: User = Depends(staff)):
+def create_project(payload: WorkspaceProjectInput, db: Session = Depends(database), actor: User = Depends(initiator)):
     return save_draft(db, actor, payload, None)
 
 @router.patch("/projects/{project}")
@@ -263,6 +271,8 @@ def save_draft(db, actor, payload, project):
     project.start_at, project.end_at = to_timestamp(payload.start_at), to_timestamp(payload.end_at)
     project.notice_templates = payload.templates.model_dump()
     db.flush()
+    if creating:
+        db.add(ProjectOfficer(project_id=project.id, user_id=actor.id, granted_by=actor.id))
     existing = {p.subject_id: p for p in participants(db, project.id)}
     for key in existing.keys() - ids:
         db.delete(existing[key])
@@ -310,7 +320,7 @@ def precheck(project: str, db: Session = Depends(database), _: User = Depends(st
     return {"expected": len(invitations), "needs_hr": needs_hr}
 
 @router.post("/projects/{project}/publish")
-def publish_project(project: str, key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(staff)):
+def publish_project(project: str, key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(initiator)):
     row = locked_project(db, project)
     op = Operation(db, actor, key, "publish_project", project)
     if op.previous is not None:
@@ -395,8 +405,8 @@ def can_assign(db, actor, subject):
     manager = direct_manager(db, subject)
     return actor.role in {"manager", "hr", "admin"} and manager is not None and manager.id == actor.id and subject != actor.id
 
-def check_scope(db, actor, subject):
-    if not is_staff(actor) and not can_assign(db, actor, subject):
+def check_scope(db, actor, subject, project):
+    if not project_staff(db, actor, project) and not can_assign(db, actor, subject):
         raise HTTPException(403, "仅直属上级或测评管理员可管理评价关系")
 
 def editable_assignments(db, project_id, subject):
@@ -419,13 +429,14 @@ def relation_overview(db, row, project, assignments=None):
 @router.get("/projects/{project}/relationship-status")
 def relationship_status(project: str, db: Session = Depends(database), actor: User = Depends(current_user)):
     config = get_or_404(db, Project, project)
-    if not is_staff(actor) and actor.role != "manager":
+    scoped = project_staff(db, actor, project)
+    if not scoped and actor.role != "manager":
         raise HTTPException(403, "需要评价关系管理权限")
     people = participants(db, project)
     subjects = {u.id: u for u in db.scalars(select(User).where(User.id.in_([p.subject_id for p in people])))}
     managers = {u.id: u for u in db.scalars(select(User).where(User.active.is_(True),
                 User.id.in_([u.manager_id for u in subjects.values() if u.manager_id])))}
-    visible = [p for p in people if is_staff(actor) or subjects[p.subject_id].manager_id == actor.id]
+    visible = [p for p in people if scoped or subjects[p.subject_id].manager_id == actor.id]
     choices = defaultdict(list)
     for item in db.execute(select(Task.subject_id, Task.rater_id, Task.relation).where(
             Task.project_id == project, Task.subject_id.in_([p.subject_id for p in visible]))):
@@ -449,7 +460,7 @@ def relationship_status(project: str, db: Session = Depends(database), actor: Us
 
 @router.get("/projects/{project}/relations/{subject}")
 def relations(project: str, subject: str, db: Session = Depends(database), actor: User = Depends(current_user)):
-    check_scope(db, actor, subject)
+    check_scope(db, actor, subject, project)
     row = get_or_404(db, Participant, (project, subject))
     config = get_or_404(db, Project, project)
     assignments = editable_assignments(db, project, subject)
@@ -461,7 +472,7 @@ def relations(project: str, subject: str, db: Session = Depends(database), actor
             "unavailable_count": sum(item.rater_id not in ids for item in assignments),
         "central_release": central(config), "allow_exemption": config.rules.get("allow_exemption", True),
         "reasons": decision.reasons if decision else {}, "feedback": decision.feedback if decision else "",
-        "weights": (decision.weights if decision and decision.weights else config.rules["weights"]) if is_staff(actor) else None,
+        "weights": (decision.weights if decision and decision.weights else config.rules["weights"]) if project_staff(db, actor, project) else None,
         "revisions": {t.rater_id: t.revision for t in group_tasks(db, project, subject)
                       if t.rater_id in ids and t.relation in {"peer", "down"}} if row.review == "approved" and can_assign(db, actor, subject) else {},
         "can_assign": can_assign(db, actor, subject), "project_status": config.status,
@@ -475,7 +486,7 @@ def relation_candidates(project: str, subject: str, relation: Relation | None = 
                         keyword: str = Query("", max_length=100), cursor: int = Query(0, ge=0),
                         limit: int = Query(50, ge=1, le=200), db: Session = Depends(database),
                         actor: User = Depends(current_user)):
-    check_scope(db, actor, subject)
+    check_scope(db, actor, subject, project)
     get_or_404(db, Participant, (project, subject))
     return page(candidates(db, project, subject, actor, keyword, relation), cursor, limit)
 
@@ -553,7 +564,7 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
         finish_relations(db, project, subject, "relation_assignment")
     if submit and incomplete:
         request_id = identifier()
-        for reviewer_id in db.scalars(select(User.id).where(User.role == "hr", User.active.is_(True))):
+        for reviewer_id in reviewers(db, project):
             enqueue(db, f"relation-review:{request_id}:{reviewer_id}", "relation_exemption_review", reviewer_id, {
                 "project_id": project, "subject_id": subject, "message": "有评价关系豁免申请待审核。",
                 "url": link_to("rel-hr", subject, project=project),
@@ -784,7 +795,7 @@ def my_workspace(db: Session = Depends(database), actor: User = Depends(current_
     workspace = {"progress": progress, "assignments": assignments, "managed": managed}
     if is_staff(actor):
         alerts = db.execute(select(Project.id, Project.name, func.count(Task.id)).join(Task)
-            .where(Task.status == "submitted", Task.disposition == "pending")
+            .where(Project.id.in_(managed_projects(actor)), Task.status == "submitted", Task.disposition == "pending")
             .group_by(Project.id, Project.name).order_by(Project.name))
         workspace["anomaly_reviews"] = [{"project_id": key, "project": name, "count": count}
                                         for key, name, count in alerts]

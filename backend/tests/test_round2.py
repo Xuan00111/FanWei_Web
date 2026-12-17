@@ -1,0 +1,79 @@
+"""Acceptance boundaries on a fresh SQLite fixture; no external services."""
+from unittest import TestCase
+import test_platform as fixture
+
+
+class RoundTwo(TestCase):
+    setUp = fixture.PlatformTests.setUp
+    call = fixture.PlatformTests.call
+    login = fixture.PlatformTests.login
+    project = fixture.PlatformTests.project
+
+    def second_hr(self):
+        self.login("admin-demo")
+        self.call("POST", "/organization/import", [{"id": "other-hr", "name": "另一经办人", "department": "HR"}])
+        self.call("PUT", "/people/other-hr/role?role=hr")
+
+    def test_officer_handover_revokes_old_paths_and_cached_actions(self):
+        self.second_hr()
+        path = self.project()
+        pid = path.split("/")[-1]
+        self.call("POST", path + "/publish", key="publish-same")
+        self.login("other-hr")
+        self.assertEqual(self.call("GET", "/projects"), [])
+        self.assertEqual(self.call("GET", "/deliveries?project=" + pid), [])
+        for endpoint in ("", "/answers.csv", "/anomalies", "/scores", "/progress", "/relationship-status"):
+            self.call("GET", path + endpoint, status=403 if endpoint == "/relationship-status" else 404)
+        self.call("POST", path + "/close", status=404)
+        self.login("admin-demo")
+        self.call("GET", path + "/answers.csv", status=404)
+        self.call("POST", "/projects", dict(name="拒绝", bank_id="demo-bank", participants=["subject-one"]), 403)
+        self.call("POST", "/projects/demo-project/publish", status=403)
+        scope = "/project-officers/" + pid
+        handover = dict(previous=["hr-demo"], people=["other-hr"])
+        self.call("PUT", scope, {**handover, "people": ["peer-demo"]}, 422)
+        self.call("PUT", scope, handover)
+        self.call("PUT", scope, handover, 409)
+        self.login("hr-demo")
+        self.call("GET", path, status=404)
+        self.call("POST", path + "/publish", status=404, key="publish-same")
+        self.login("other-hr")
+        self.assertEqual(self.call("GET", path)["status"], "active")
+        self.assertEqual([x["id"] for x in self.call("GET", "/projects")], [pid])
+        self.call("GET", "/project-officers", status=403)
+        self.login("admin-demo")
+        self.call("PUT", "/people/other-hr/role?role=employee")
+        self.call("PUT", "/people/other-hr/role?role=hr")
+        self.login("other-hr")
+        self.call("GET", path, status=404)
+
+    def test_unassigned_hr_report_detail_edit_grant_audit_and_export(self):
+        self.second_hr()
+        self.login("hr-demo")
+        path = "/projects/demo-project"
+        self.call("POST", path + "/close")
+        self.call("POST", path + "/score")
+        report = self.call("POST", path + "/reports/subject-one", status=201)
+        url = "/reports/" + report["id"]
+        self.login("other-hr")
+        self.assertEqual(self.call("GET", "/reports"), [])
+        for extra in ("", "/file", "/grants"):
+            self.call("GET", url + extra, status=404)
+        self.call("POST", url + "/review?revision=1", status=404)
+        self.call("GET", path + "/answers.csv", status=404)
+        self.assertEqual(self.call("GET", "/audit?reference=" + report["id"]), [])
+        self.call("GET", "/talent/boxes/NB1/grid?project=demo-project", status=404)
+        self.call("GET", "/talent/sources?project=demo-project", status=404)
+
+    def test_anomaly_notification_is_confined_to_assigned_hr(self):
+        self.second_hr()
+        self.login("rater-demo")
+        t = next(t for t in self.call("GET", "/tasks") if t["status"] == "pending")
+        self.call("PUT", "/tasks/" + t["id"] + "/answers",
+                  {"submit": True, "answers": {"q1": None, "q2": None, "q3": None}})
+        self.login("other-hr")
+        self.assertEqual(self.call("GET", "/tasks/workspace")["anomaly_reviews"], [])
+        self.login("hr-demo")
+        self.assertEqual(len(self.call("GET", "/tasks/workspace")["anomaly_reviews"]), 1)
+        jobs = self.call("GET", "/deliveries?event=anomaly_review")
+        self.assertEqual([x["recipient_id"] for x in jobs], ["hr-demo"])

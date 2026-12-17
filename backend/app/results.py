@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .common import project_staff
 from .auth import current_user, staff
 from .config import settings
 from .common import audit, get_or_404, is_staff, locked_project
@@ -19,7 +20,7 @@ router = APIRouter(tags=["results"])
 def report_view(db, row, actor):
     person = db.get(User, row.subject_id)
     project = db.get(Project, row.project_id)
-    staff_view = is_staff(actor)
+    staff_view = project_staff(db, actor, row.project_id)
     audience = grants.entries(db, row) if staff_view else {}
     jobs = [db.get(Delivery, g.notification_id) for g in audience.values()
             if g.status == "active" and g.notification_id]

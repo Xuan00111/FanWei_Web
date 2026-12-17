@@ -46,6 +46,14 @@ class Project(Base):
     rules: Mapped[dict] = mapped_column(JSON)
     notice_templates: Mapped[dict] = mapped_column(JSON, default=dict)
 
+class ProjectOfficer(Base):
+    __tablename__ = "project_officers"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    granted_by: Mapped[str]
+    granted_at: Mapped[str] = mapped_column(default=timestamp)
+
+
 class Participant(Base):
     __tablename__ = "participants"
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)

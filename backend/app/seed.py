@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import EmployeeProfile, Participant, Project, QuestionBank, Task, User
+from .models import EmployeeProfile, Participant, Project, ProjectOfficer, QuestionBank, Task, User
 from .directory import record_import
 from .schemas import Question, Rules
 
@@ -41,6 +41,9 @@ def seed(db: Session):
         status="active", rules=rules)
     db.add(project)
     db.flush()
+    # These two synthetic identities are explicitly assigned to the demo only.
+    for uid in ("hr-demo", "admin-demo"):
+        db.add(ProjectOfficer(project_id=project.id, user_id=uid, granted_by="demo"))
     for index, (uid, _) in enumerate(subjects):
         db.add(Participant(project_id=project.id, subject_id=uid, review="approved"))
         for rater, relation, values in [

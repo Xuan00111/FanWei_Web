@@ -5,7 +5,7 @@ from sqlalchemy import ForeignKey, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .auth import staff
-from .common import audit, get_or_404, is_staff, locked_project
+from .common import audit, get_or_404, project_staff, locked_project
 from .db import Base, database, identifier, timestamp
 from .directory import DirectoryVersion
 from .models import Delivery, Report, User
@@ -88,7 +88,7 @@ def has_grant(db, row, uid):
 
 
 def can_read(db, row, actor):
-    return is_staff(actor) or has_grant(db, row, actor.id)
+    return project_staff(db, actor, row.project_id) or has_grant(db, row, actor.id)
 
 
 def log(db, actor, row, action, uid="", result="success", request_id=""):
