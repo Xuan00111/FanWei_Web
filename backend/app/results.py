@@ -33,10 +33,10 @@ def report_view(db, row, actor):
         "status": row.status, "source": row.source, "content": row.content, "score": row.score,
         "confirmed_at": row.confirmed_at, "published_at": row.published_at, "notification_status": delivery_state,
         "access": {"can_view": True, "can_download": False, "can_edit": editable,
-                   "can_manage_grants": staff_view and row.status in {"confirmed", "published"}},
+                   "can_manage_delivery": staff_view, "can_manage_grants": staff_view and row.status in {"confirmed", "published"}},
         **({"grant_revision": grants.revision(db, row),
             "recipient_count": sum(g.status != "revoked" for g in audience.values())} if staff_view else {}),
-        "manual_only": participant.manual_only if participant else False}
+        "manual_only": participant.manual_only if participant and staff_view else False}
 
 @router.get("/reports")
 def reports(project: str | None = None, db: Session = Depends(database), actor: User = Depends(current_user)):

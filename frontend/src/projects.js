@@ -1,6 +1,7 @@
 import { request, relationName, defaultWeights, operationKey } from './api.ts'
 import { bankEditor } from './bankEditor.js'
 import { dimensionSummary } from './bankTemplate.js'
+import { readerControls, readPreset, readerInput, describePreset } from './readerRules.js'
 import './assessment.css'
 
 const enc = encodeURIComponent
@@ -64,7 +65,8 @@ export async function projects(ctx) {
       ${(rules.min_seconds_per_item ?? rules.seconds_per_question) == null && p.id ? number('seconds','全卷最少秒数',rules.min_seconds ?? 20,0,600) : number('per','每道量表题最少秒数',rules.min_seconds_per_item ?? rules.seconds_per_question ?? 3,0,600,'any')}
       ${number('ratio','同分占比达到 %（至少 5 题）',Number(((rules.uniform_ratio ?? 0.95)*100).toFixed(2)),0.01,100,0.01)}</div>
       <label><input type="checkbox" name="feedback" ${rules.flag_empty_feedback ? 'checked' : ''}> 标记开放题仅填符号、无、没有、暂无或不知道</label>
-      <div class="b-fields">${templates(p.notice_templates)}</div></form>
+      <div class="b-fields">${templates(p.notice_templates)}</div>
+      ${readerControls(copy ? null : p.reader_rule, roster, personLabel)}</form>
       <div class="tools">${btn('保存项目草稿','createProject')}${btn('保存并核对发布','reviewDraft',null,'primary')}</div>`
   }
   function filter() {
@@ -94,6 +96,7 @@ export async function projects(ctx) {
   })
   main.addEventListener('submit', event => event.preventDefault())
   main.addEventListener('input', e => {
+    readerInput(e, main)
     if (e.target.matches('#bProject [name=bank]'))
       find('#bBankBreakdown').textContent = dimensionSummary(version(e.target.value)?.items || [])
     if (e.target.matches('#bProject [name]')) resetPreview()
@@ -130,7 +133,7 @@ export async function projects(ctx) {
       expected_rules_version: editing?.rules_version,
       name: data.get('name').trim(), bank_id: data.get('bank'), participants, purpose: data.get('purpose'),
       start_at: toISO(data.get('start')), end_at: toISO(data.get('end')), automatic_relationships: data.has('auto'),
-      templates: notices(data, source?.notice_templates),
+      templates: notices(data, source?.notice_templates), reader_rule: readPreset(data),
       rules: { ...source?.rules, central_release: !editing || !!editing.rules.central_release, allow_exemption:data.has("allowExemption"), weights, min_other_raters: n('minOther'), max_raters: n('max'),
         relation_min: { up: 1, peer: n('peer'), down: n('down') }, uniform_ratio: n('ratio')/100,
         ...(data.has('per') ? { seconds_per_question: n('per') <= 60 && Number.isInteger(n('per')) ? n('per') : null,
@@ -173,6 +176,7 @@ export async function projects(ctx) {
       下属至少 ${r.relation_min.down ?? 0} 人，他评至少 ${r.min_other_raters} 人，共不超过 ${r.max_raters ?? 25} 人</p>
       <p>${esc(weights)} · 同分阈值 ${Number((r.uniform_ratio*100).toFixed(2))}% ·
       ${(r.min_seconds_per_item ?? r.seconds_per_question) == null ? '全卷 ' + r.min_seconds : '每道量表题 ' + (r.min_seconds_per_item ?? r.seconds_per_question)} 秒</p>
+      <p>报告读者 · ${esc(describePreset(p.reader_rule, roster))}</p>
       <p>共 ${p.participants.length} 位被评人，符合条件 ${plan.expected} 人，预计排队 ${blocked ? 0 : plan.expected} 条指定待办</p>
       ${plan.issues?.length ? '<div class="alert warn">请核对组织关系<ul>' +
         plan.issues.map(i => `<li>${esc(i.subject)}（${esc(i.subject_id)}） · ${esc(i.manager || '无上级')} · ${esc(i.reason)}</li>`).join('') +

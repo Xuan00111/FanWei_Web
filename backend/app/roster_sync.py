@@ -114,6 +114,8 @@ def apply_rows(db, rows, operator, previous=None):
     db.flush()
     inactive = [r.id for r in rows if not existing[r.id].active]
     if inactive:
+        from .reader_plans import invalidate_officers
+        invalidate_officers(db, inactive)
         db.execute(delete(Login).where(Login.user_id.in_(inactive)))
         db.execute(delete(ProjectOfficer).where(ProjectOfficer.user_id.in_(inactive)))
 

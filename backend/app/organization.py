@@ -8,6 +8,7 @@ from .config import settings
 from .common import audit, get_or_404, managed_projects, require_project_staff
 from .db import database
 from .delivery import current_payload
+from .reader_plans import invalidate_officers
 from .directory import departments, search_people, page
 from .roster_sync import SyncBatch, preview_import, synchronize
 from .models import Audit, Delivery, Participant, ProjectOfficer, Report, Task, User
@@ -40,6 +41,7 @@ def set_role(person: str, role: Role, db: Session = Depends(database), actor: Us
         raise HTTPException(400, "当前管理员不能移除自己的管理权限")
     previous = account.role
     if previous != role:
+        invalidate_officers(db, [person])
         db.execute(delete(ProjectOfficer).where(ProjectOfficer.user_id == person))
     account.role = role
     audit(db, actor.id, "更新权限", person, f"{previous} → {role}")

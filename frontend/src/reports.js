@@ -19,7 +19,7 @@ async function listReports(ctx) {
   const all = await call('/reports' + (project ? '?project=' + encodeURIComponent(project) : ''))
   const visible = staff ? all : all.filter(r => r.status === 'published')
   const latest = staff ? latestReports(visible) : latestPublished(visible)
-  const panel = staff && project ? await deliveryPanel(ctx,latest) : ''
+  const panel = staff && project && (!latest.length || latest.some(r=>r.access?.can_manage_delivery!==false)) ? await deliveryPanel(ctx,latest) : ''
   const options = entries => Array.from(entries, ([key, label]) =>
     `<option value="${esc(key)}">${esc(label)}</option>`).join('')
   function rows(pid = '', query = '', state = '', history = false) {
@@ -30,7 +30,7 @@ async function listReports(ctx) {
     return grid(['测评项目','被评人','部门','版本','报告状态', ...(staff ? ['生成来源','通知'] : []),'操作'],
       filtered.map(r => [esc(r.project), esc(r.subject), esc(r.department), 'V' + esc(r.version), status(r.status),
         ...(staff ? [esc(({ai:'AI',template:'模板',template_fallback:'降级模板'})[r.source] || '—'), status(r.notification_status || '—')] : []),
-        link('查看报告', 'my-report', r.id) + (staff && !project ? ' · '+link('发送管理','reports','',r.project_id) : '')]))
+        link('查看报告', 'my-report', r.id) + (staff && !project && r.access?.can_manage_delivery!==false ? ' · '+link('发送管理','reports','',r.project_id) : '')]))
   }
   main.addEventListener('input', event => {
     if (event.target.closest('#deliveryPanel')) return

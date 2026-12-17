@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from .common import locked_project, project_staff, reviewers
-from . import grants
+from . import grants, reader_plans
 from .db import SessionLocal, timestamp, identifier
 from .integrations import deliver, link_to
 from .models import Delivery, Participant, Project, Report, Task, User
@@ -182,10 +182,12 @@ def current_payload(db, job):
 
 def cycle_once():
     with SessionLocal() as db:
-        projects = list(db.scalars(select(Project.id).where(Project.send_mode == "auto")))
+        projects = set(db.scalars(select(Project.id).where(Project.send_mode == "auto"))) | reader_plans.due_projects(db)
     for project in projects:
         with SessionLocal.begin() as db:
-            auto_release(db, locked_project(db, project))
+            config = locked_project(db, project)
+            reader_plans.process_due(db, config)
+            auto_release(db, config)
 
     now = timestamp()
     ready = or_(

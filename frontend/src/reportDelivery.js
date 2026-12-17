@@ -1,6 +1,7 @@
 import { operationKey } from './reportGrants.js'
 import { reportReleasePayload } from './reportLogic.ts'
 import { request } from './api.ts'
+import { readerPanel } from './readerPlans.js'
 
 export const outcomes = {
   report_grant_required:'请先在报告详情保存授权名单', grant_revision_conflict:'授权名单已变化，请刷新',
@@ -66,6 +67,11 @@ export async function deliveryPanel({main,project,action,guards}, latest) {
     window.alert(list.map(r=>r.subject+'：'+(labels.get(r.id)||'请核对状态')).join('\n'))
     location.reload()
   })
+  const readers = await readerPanel({main, action, base, config, write, initial, ready() {
+    if (dirty) throw new Error('请先保存发送设置并重新预览')
+    if (uncertain) throw new Error('请刷新核对最新状态后再操作')
+    return !busy
+  }})
   return `<section id="deliveryPanel" class="card"><h3>${esc(config.name)}</h3>
     <details id="sendPolicy"><summary>报告发送设置</summary>
       <div class="tools"><select aria-label="发送模式" name="mode"><option value="manual">手动开放</option>
@@ -73,6 +79,7 @@ export async function deliveryPanel({main,project,action,guards}, latest) {
       <label>开放时间 <input type="datetime-local" step="1" name="open" value="${localTime(config.open_at)}"></label></div>
       <p>仅手动发送</p><div class="tools">${people.join(' ')}</div>
       ${btn('保存发送设置','saveReportPolicy')}</details>
+    ${readers}
     ${initial.length?`<details><summary>批量开放（已确认 ${initial.length} 份）</summary><div class="tools">${initial.map(r=>
       `<label><input name="recipient" type="checkbox" value="${esc(r.id)}"> ${esc(r.subject)} · ${esc(r.department)} V${esc(r.version)} · 拟授权 ${esc(r.recipient_count || 0)} 人</label>`).join(' ')}</div>
       ${btn('开放选中报告','batchReports',null,'primary')}</details>`:''}

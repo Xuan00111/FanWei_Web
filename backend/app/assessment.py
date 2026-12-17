@@ -13,6 +13,7 @@ from .auth import current_user, initiator, staff
 from .catalog import ModelOptions, bank_options, check_available, model_view, require_model
 from .common import managed_projects, project_staff, reviewers
 from .models import ProjectOfficer
+from .reader_rules import ReaderRule, preset, save_preset
 from .common import audit, get_or_404, is_staff, locked_project, manages, participants
 from .db import SessionLocal, database, timestamp, identifier
 from .delivery import cancel_pending_tasks, enqueue, finish_relations
@@ -125,6 +126,7 @@ class WorkspaceBankInput(BankInput):
     unified: bool = False
 
 class WorkspaceProjectInput(ProjectInput):
+    reader_rule: ReaderRule | None = None
     expected_rules_version: str | None = Field(default=None, max_length=64)
     rules: WorkspaceRules = Field(default_factory=WorkspaceRules)
     purpose: str = Field(default="", max_length=1500)
@@ -217,6 +219,7 @@ def project_view(db, row, actor):
     setup = db.get(ProjectSetup, row.id)
     alerts = {}
     if is_staff(actor):
+        alerts["reader_rule"] = preset(db, row.id)
         alerts["rules_version"] = fingerprint(row.rules)
         alerts["pending_anomalies"] = db.scalar(select(func.count()).select_from(Task).where(
             Task.project_id == row.id, Task.status == "submitted", Task.disposition == "pending"))
@@ -278,6 +281,8 @@ def save_draft(db, actor, payload, project):
     db.flush()
     if creating:
         db.add(ProjectOfficer(project_id=project.id, user_id=actor.id, granted_by=actor.id))
+    if "reader_rule" in payload.model_fields_set:
+        save_preset(db, project.id, payload.reader_rule)
     existing = {p.subject_id: p for p in participants(db, project.id)}
     for key in existing.keys() - ids:
         db.delete(existing[key])

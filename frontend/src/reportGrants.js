@@ -1,4 +1,5 @@
 import { request } from './api.ts'
+import { readerType } from './readerRules.js'
 
 export function operationKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('')
@@ -51,7 +52,7 @@ export async function grantPanel({main, action, guards, status}, report, editing
     const g=grants.get(p.id)
     const state = {pending:'拟授权',active:'已授权',revoked:'已撤销'}[g?.status] || '未授权'
     return `<label><input type="checkbox" value="${esc(p.id)}" ${g?.can_view?'checked':''}>
-      <b>${esc(p.name)}</b> · ${p.type==='self'?'本人':'上级'} · ${esc(p.id)}
+      <b>${esc(p.name)}</b> · ${readerType(p.type)} · ${esc(p.id)}
       <span>${p.active?state:'已不符合条件，请撤销'}${g?.status==='active'&&g.notification_status?' · '+status(g.notification_status):''}</span></label>`
   })
   return {dirty, html:`<section class="card" id="grantList">

@@ -10,6 +10,7 @@ from .db import Base, database, identifier, timestamp
 from .directory import DirectoryVersion
 from .models import Delivery, Report, User
 from .receipts import Operation, RetryKey
+from .reader_rules import resolve
 
 router = APIRouter(tags=["report grants"])
 
@@ -49,13 +50,7 @@ class GrantPatch(BaseModel):
 
 
 def candidates(db, row):
-    person = db.get(User, row.subject_id)
-    people = {}
-    while person and person.active and person.id not in people:
-        people[person.id] = {"id": person.id, "name": person.name, "active": True,
-                             "type": "self" if person.id == row.subject_id else "manager"}
-        person = db.get(User, person.manager_id) if person.manager_id else None
-    return people
+    return resolve(db, row)[0]
 
 
 def entries(db, row):

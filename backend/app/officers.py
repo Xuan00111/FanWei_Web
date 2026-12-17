@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from .auth import admin
 from .common import audit, locked_project
 from .db import database
+from .reader_plans import invalidate_officers
 from .models import Project, ProjectOfficer, User
 
 router = APIRouter(tags=["project scope"])
@@ -41,6 +42,7 @@ def handover(project: str, payload: Handover, db: Session = Depends(database), a
                                                     User.active.is_(True)).with_for_update()))
     if wanted != permitted or len(wanted) != len(payload.people):
         raise HTTPException(422, "项目须分配给在职测评管理员，不能重复选择")
+    invalidate_officers(db, rows.keys() - wanted, project)
     for uid in rows.keys() - wanted:
         db.delete(rows[uid])
     for uid in wanted - rows.keys():

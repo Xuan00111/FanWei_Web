@@ -206,3 +206,133 @@ class RoundTwo(TestCase):
         self.assertNotIn("不应进入消息", str(view))
         msg, = view["items"]
         self.assertEqual((msg["target"],msg["actionable"]),(t["id"],False))
+
+    plan_url = "/projects/demo-project/reader-plans"
+
+    def reader_fixture(self, **rule):
+        from app.reader_rules import ReaderRule, save_preset
+        with self.sessions.begin() as db:
+            save_preset(db, "demo-project", ReaderRule(**rule))
+        url, report = fixture.PlatformTests.confirmed_report(self)
+        preview = self.call("POST", self.plan_url + "/preview", {"report_ids": [report["id"]]})[0]
+        body = {"items": [{"id": report["id"], "snapshot": preview.get("snapshot")}]}
+        return url, report, preview, body
+
+    def test_project_preset_private_explicit_and_copy_safe(self):
+        self.login("hr-demo")
+        data = dict(name="分级", bank_id="demo-bank", participants=["subject-one"])
+        for value in ({"specified_ids": ["unknown"]}, {"manager_levels": [0]},
+                      {"manager_levels": [1], "all_managers": True}, {}, {"include_self": "true"}):
+            self.call("POST", "/projects", dict(data, reader_rule=value), status=422)
+        good = dict(include_self=True, manager_levels=[2], specified_ids=["peer-demo"])
+        created = self.call("POST", "/projects", dict(data, reader_rule=good), 201)
+        path = "/projects/" + created["id"]
+        self.assertEqual(self.call("PATCH", path, data)["reader_rule"]["manager_levels"], [2])
+        self.login("subject-one")
+        self.assertNotIn("reader_rule", self.call("GET", path))
+        self.login("hr-demo")
+        self.assertIsNone(self.call("PATCH", path, dict(data, reader_rule=None))["reader_rule"])
+
+    def test_named_reader_only_no_inherited_grants_no_regrant(self):
+        url, report, check, body = self.reader_fixture(specified_ids=["peer-demo"])
+        self.assertEqual([(p["id"], p["type"]) for p in check["readers"]], [("peer-demo", "specified")])
+        self.assertEqual(self.call("GET", url + "/grants")["grants"], [])
+        fixture.PlatformTests.change_grants(self, url, {"subject-one": True}, 422)
+        self.assertEqual(self.call("POST", self.plan_url, body)[0]["status"], "pending")
+        self.assertEqual(self.call("POST", self.plan_url, body)[0]["status"], "stale")
+        self.login("peer-demo")
+        self.call("GET", url, status=404)
+        self.login("hr-demo")
+        self.assertEqual(fixture.PlatformTests.publish(self, report, 1)["authorized_count"], 1)
+        for uid in ("manager-demo", "subject-one"):
+            self.login(uid)
+            self.call("GET", url, status=404)
+        self.login("peer-demo")
+        self.call("GET", url + "/file", status=403)
+        self.assertFalse(self.call("GET", url)["access"]["can_manage_grants"])
+        self.login("hr-demo")
+        fixture.PlatformTests.change_grants(self, url, {"peer-demo": False})
+        self.assertEqual(self.call("POST", self.plan_url, body)[0]["status"], "stale")
+        self.login("peer-demo")
+        self.call("GET", url, status=404)
+
+    def test_partial_batch_missing_level_and_multi_level(self):
+        from app.models import User
+        url, report, check, body = self.reader_fixture(include_self=True, manager_levels=[2],
+                                                       specified_ids=["peer-demo"])
+        self.assertTrue(check["issues"])
+        self.assertNotIn("snapshot", check)
+        with self.sessions.begin() as db:
+            db.get(User, "manager-demo").manager_id = "peer-demo"
+        rows = self.call("POST", self.plan_url + "/preview", {"report_ids": [report["id"], "missing"]})
+        self.assertEqual([p["id"] for p in rows[0]["readers"]], ["subject-one", "peer-demo"])
+        self.assertNotIn("snapshot", rows[1])
+        body["items"][0]["snapshot"] = rows[0]["snapshot"]
+        body["items"].append({"id": "missing", "snapshot": "0" * 64})
+        self.assertEqual([r["status"] for r in self.call("POST", self.plan_url, body)], ["pending", "stale"])
+        self.assertEqual(len(self.call("GET", url + "/grants")["grants"]), 2)
+
+    def reader_tick(self):
+        from app import delivery
+        from unittest.mock import patch
+        with patch("app.delivery.SessionLocal", self.sessions), patch("app.delivery.deliver", return_value="simulated"), \
+                patch("app.reader_plans.timestamp", return_value="2099-12-31T23:59:59+00:00"):
+            delivery.cycle_once()
+
+    def test_timed_plan_manual_release_cancel_replay_and_run_once(self):
+        url, report, check, body = self.reader_fixture(include_self=True, all_managers=True)
+        self.assertEqual(len(check["readers"]), 2)
+        for bad in ("2020-01-01T00:00:00Z", "2099-01-01T00:00:00"):
+            self.call("POST", self.plan_url, dict(body, at=bad), 422)
+        body["at"] = "2099-01-01T00:00:00+08:00"
+        self.call("POST", self.plan_url, body)
+        self.assertEqual(self.call("GET", url + "/grants")["grants"], [])
+        token = self.call("GET", self.plan_url)[0]["token"]
+        cancel = self.plan_url + "/" + token + "/cancel"
+        self.call("POST", cancel)
+        self.reader_tick()
+        self.assertEqual(self.call("GET", url + "/grants")["grants"], [])
+        self.call("POST", self.plan_url, body)
+        self.call("POST", cancel, status=409)
+        self.reader_tick()
+        self.reader_tick()
+        self.assertEqual(self.call("GET", self.plan_url)[0]["status"], "applied")
+        after = self.call("GET", url + "/grants")
+        self.assertEqual([p["status"] for p in after["grants"]], ["pending"] * 2)
+        self.assertEqual(after["grant_revision"], 1)
+        self.assertEqual(self.call("GET", url)["status"], "confirmed")
+
+    def test_timed_plan_rechecks_chain_policy_and_scope(self):
+        from app.models import Project, User
+        url, report, check, body = self.reader_fixture(all_managers=True)
+        body["at"] = "2099-01-01T00:00:00Z"
+        with self.sessions.begin() as db:
+            db.get(Project, "demo-project").send_mode = "auto"
+        self.assertEqual(self.call("POST", self.plan_url, body)[0]["status"], "stale")
+        check = self.call("POST", self.plan_url + "/preview", {"report_ids": [report["id"]]})[0]
+        body["items"][0]["snapshot"] = check["snapshot"]
+        self.call("POST", self.plan_url, body)
+        with self.sessions.begin() as db:
+            db.get(User, "subject-one").manager_id = "peer-demo"
+        self.reader_tick()
+        self.assertEqual(self.call("GET", self.plan_url)[0]["status"], "stale")
+        self.assertEqual(self.call("GET", url + "/grants")["grants"], [])
+        self.assertEqual(self.call("GET", url)["status"], "confirmed")
+        self.second_hr()
+        self.login("other-hr")
+        self.call("GET", self.plan_url, status=404)
+        self.call("POST", self.plan_url, body, 404)
+
+    def test_reader_plan_handover_even_when_reassigned_same_second(self):
+        self.second_hr()
+        url, report, check, body = self.reader_fixture(include_self=True)
+        self.call("POST", self.plan_url, dict(body, at="2099-01-01T00:00:00Z"))
+        self.login("admin-demo")
+        path = "/project-officers/demo-project"
+        current = next(r["people"] for r in self.call("GET", "/project-officers")["projects"] if r["id"] == "demo-project")
+        self.call("PUT", path, {"previous": current, "people": ["other-hr"]})
+        self.call("PUT", path, {"previous": ["other-hr"], "people": ["hr-demo"]})
+        self.login("hr-demo")
+        self.reader_tick()
+        self.assertEqual(self.call("GET", self.plan_url)[0]["status"], "stale")
+        self.assertEqual(self.call("GET", url + "/grants")["grants"], [])
