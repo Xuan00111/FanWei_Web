@@ -62,3 +62,9 @@
 }
 .connected .phone .tbl :is(select,input,details) { max-width: 100%; min-width: 0 }
 .connected .phone [hidden] { display: none }
+
+.connected [data-inbox] { display: inline-flex; align-items: center; gap: 4px; color: inherit; white-space: nowrap; min-height: 44px }
+.connected [data-inbox] span { min-width: 1.5em; text-align: center; font-weight: 600; background: white; color: #25486e; border-radius: 1em }
+.connected .phone .ph-head { font-size: 13px; gap: 8px }
+.connected .phone .ph-head .logout { margin-left: 5px }
+.connected .phone .ph-head [data-inbox] { margin-left: auto }

@@ -173,3 +173,36 @@ class RoundTwo(TestCase):
         self.login("peer-demo")
         self.call("PUT", model + "/availability", dict(active=True),403)
         self.call("PUT", base + "/availability", dict(active=False),403)
+
+    def test_message_read_is_private_and_does_not_finish_task(self):
+        path = self.project()
+        self.call("POST", path + "/publish")
+        self.login("manager-demo")
+        msg, = self.call("GET", "/messages")["items"]
+        self.assertEqual((msg["page"], msg["target"]), ("todo", "subject-one"))
+        self.assertEqual(self.call("GET","/messages?summary=true"), {"unread": 1})
+        link = "/messages/read"
+        payload = dict(id=msg["id"])
+        stamp = self.call("PUT", link, payload)
+        self.assertEqual(stamp, self.call("PUT", link, payload))
+        self.assertEqual(self.call("GET","/messages?summary=true"), {"unread": 0})
+        self.assertIn("subject-one", [p["subject_id"] for p in self.call("GET","/tasks/workspace")["assignments"]])
+        self.login("peer-demo")
+        self.call("PUT", link, payload,404)
+        self.assertEqual(self.call("GET","/messages")["items"], [])
+        self.login("manager-demo")
+        rel = path + "/relations/subject-one"
+        data = self.call("GET",rel)
+        self.call("PUT",rel,dict(assignments=data["assignments"]))
+        self.assertNotIn(msg["id"], [m["id"] for m in self.call("GET","/messages")["items"]])
+        self.call("PUT", link, payload,404)
+
+    def test_personal_receipts_never_contain_answers(self):
+        self.login("rater-demo")
+        t = next(t for t in self.call("GET", "/tasks") if t["status"] == "pending")
+        self.call("PUT", "/tasks/" + t["id"] + "/answers",
+                  {"submit": True, "answers": {"q1": 5, "q2": 2, "q3": 3, "q4": "不应进入消息"}})
+        view = self.call("GET","/messages")
+        self.assertNotIn("不应进入消息", str(view))
+        msg, = view["items"]
+        self.assertEqual((msg["target"],msg["actionable"]),(t["id"],False))

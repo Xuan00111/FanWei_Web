@@ -91,7 +91,7 @@ def departments(db):
 def identity(db, user):
     entry = db.get(DirectoryEntry, user.id)
     sync = db.get(DirectoryVersion, 1)
-    permissions = ["tasks.own", "reports.read"]
+    permissions = ["tasks.own", "reports.read", "messages.own"]
     if user.role == "manager" or is_staff(user):
         permissions.append("relations.assign")
     if is_staff(user):

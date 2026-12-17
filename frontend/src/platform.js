@@ -4,6 +4,7 @@ import { organization } from './organization.js'
 import { assessment } from './assessment.js'
 import { scoring } from './scoring.js'
 import { reports } from './reports.js'
+import { inbox, updateBadge } from './inbox.js'
 
 const { esc, on, toast, pageHead, table, alert } = window.App
 const root = document.getElementById('app')
@@ -62,7 +63,7 @@ export async function workspace(user, flags, mobile, query) {
   const menu = { tasks: '我的测评任务', reports: '测评报告' }
   if (staff) Object.assign(menu, { projects: '项目管理', scores: '异常与计分', talent: '人才盘点',
     people: '组织与权限', deliveries: '消息投递', audit: '操作日志' })
-  const label = { ...menu, survey: '问卷作答', 'my-report': '报告详情',
+  const label = { ...menu, inbox: '个人消息', survey: '问卷作答', 'my-report': '报告详情',
     todo: '指定评价人', 'rel-hr': '关系审核' }
   const page = query.get('page') || 'tasks'
   document.title = (Object.hasOwn(label, page) ? label[page] : '工作台') + ' · 360 人才测评'
@@ -70,14 +71,18 @@ export async function workspace(user, flags, mobile, query) {
   const project = query.get('project') || ''
   const nav = Object.entries(menu).map(([key, title]) =>
     `<a href="?page=${key}" class="${page === key ? 'on' : ''}">${title}</a>`).join('')
+  const hasMessages = user.permissions?.includes('messages.own')
+  const messages = hasMessages ? `<a data-inbox href="?page=inbox" title="个人消息，数字为未读数">
+    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 9a6 6 0 0 1 12 0l2 5H2zM8 17q2 2 4 0"/></svg>消息 <span aria-live="polite">…</span></a>` : ''
   const who = `${esc(user.name)} · ${esc(roles[user.role])} <button class="logout" data-act="exit">退出</button>`
   const preview = flags.demo ? '<a class="demo-flag" href="?preview=1">联调中 · 查看原型</a>' : ''
   const brand = window.logoHtml(26, true)
   root.className = 'connected'
-  root.innerHTML = mobile ? `<div class="phone"><header class="ph-head"><span>${who}</span> ${preview}</header>
+  root.innerHTML = mobile ? `<div class="phone"><header class="ph-head"><span>${who}</span>${messages}
+    ${flags.demo ? '<a class="demo-flag" href="?preview=1">原型</a>' : ''}</header>
     <main class="ph-body"></main><nav class="tabbar">${nav}</nav></div>` :
     `<header class="topbar"><div class="logo">${brand}<span class="sys-name">360人才测评系统</span></div>
-    <div class="right">${preview}<div class="me">${who}</div></div></header>
+    <div class="right">${preview}${messages}<div class="me">${who}</div></div></header>
     <div class="layout"><nav class="sidebar"><div class="grp">工作台</div>${nav}</nav><main class="main"></main></div>`
   const main = root.querySelector('main')
   main.dataset.view = page
@@ -114,7 +119,9 @@ export async function workspace(user, flags, mobile, query) {
     link: (title, page, id = '', project = '', style = '') =>
       `<a${style ? ' class="' + esc(style) + '"' : ''} href="?${esc(new URLSearchParams({ page, id, project }))}">${esc(title)}</a>`,
   }
-  const views = { tasks: assessment, survey: assessment, todo: assessment,
+  if (hasMessages && page !== 'inbox')
+    request('/messages?summary=true').then(r => updateBadge(r.unread)).catch(() => updateBadge(null))
+  const views = { inbox, tasks: assessment, survey: assessment, todo: assessment,
     reports, 'my-report': reports }
   if (staff) Object.assign(views, { 'rel-hr': assessment, projects: assessment,
     scores: scoring, talent: reports, people: organization, deliveries: organization, audit: organization })
