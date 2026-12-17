@@ -1,0 +1,38 @@
+/* Keep preview tools outside the prototype's app and modal roots. */
+.mock-scope:not(:empty) { display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:12px;max-height:180px;overflow:auto }
+.mock-counts { color:#365c78; margin:0 0 12px; background:#eef6fc; border-radius:6px; padding:10px 12px }
+.mock-entry {
+  position: fixed; bottom: 12px; left: 14px; z-index: 12;
+  cursor: pointer; border: 1px solid #afc9db; border-radius: 18px;
+  padding: 6px 12px; color: #1f4e79; background: #f7fbff;
+  box-shadow: 0 2px 9px #13355414; font-size: 12px;
+}
+.mock-entry::before { content:''; display:inline-block; width:7px; height:7px; background:#258168; border-radius:50%; margin-right:7px }
+.mock-entry:hover { background:#e6f2ff }
+.mock-review { position:fixed; margin:auto; padding:0; border:0; color:#233c51; width:min(500px,94vw); border-radius:14px; box-shadow:0 20px 70px #14294129 }
+.mock-review[open] { display:flex; flex-direction:column; max-height:min(750px,90dvh) }
+.mock-review::backdrop { background:#12294168 }
+.mock-review header,.mock-review footer,.mock-review article div { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.mock-review header { padding:16px 22px; color:white; background:#1f4e79 }
+.mock-review h2 { margin:4px 0 0; font-size:19px; color:inherit }
+.mock-review header small { color:#cee7ff }
+.mock-review main { padding:16px 22px; overflow:auto; line-height:1.65; font-size:13px }
+.mock-review footer { border-top:1px solid #d9e2ec; padding:13px 22px }
+.mock-review button { font-size:13px; font-weight:600; color:#1f4e79; border:1px solid #d1dfeb; background:#fff; padding:7px 12px; cursor:pointer; border-radius:6px }
+.mock-review [data-close] { font-size:23px; background:none; color:white; border:0 }
+.mock-review [data-reset],.mock-review .mock-error { color:#ab4337 }
+.mock-review .mock-pass { color:#137664 }
+.mock-review .selected { background:#eaf4ff; border-color:#93b7d9 }
+.mock-review main p { margin:3px 0; overflow-wrap:anywhere }
+.mock-review .mock-tools { margin:14px 0; display:flex; gap:7px }
+.mock-review .mock-type { color:#32628a; font-size:12px }
+.mock-review article { border-top:1px solid #dee7ee; margin-top:9px; padding-top:11px }
+.mock-review article small,.mock-review .mock-caption { color:#627789; font-size:12px }
+@media (max-width: 760px) {
+  .mock-entry { position:absolute; top:7px; left:auto; bottom:auto; right:6px; padding:4px 8px; font-size:11px }
+  .mshell-title { padding-right:75px }
+  .mshell { padding:12px 8px 40px }
+  .mshell .phone-wrap { justify-content:center }
+  .mshell .phone { width:min(375px,100%); height:min(720px,calc(100dvh - 32px)) }
+  .mshell .phone-note { min-width:0; flex:1 1 280px }
+}

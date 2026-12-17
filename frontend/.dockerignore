@@ -1,6 +1,8 @@
 node_modules
 dist
 prototype-1217
+mock-1217
+tests/mock-1217
 playwright-report
 test-results
 .env
