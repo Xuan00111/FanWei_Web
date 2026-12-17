@@ -25,6 +25,9 @@ export async function projects(ctx) {
   const project = id => list.find(p => p.id === id)
   const version = id => banks.find(b => b.id === id)
   const departments = [...new Set(roster.map(u => u.department))]
+  const positions = [...new Set(roster.map(u => u.position).filter(Boolean))]
+  const personLabel = u => [u.name, u.department, u.position && '岗位 ' + u.position,
+    u.level && '职级 ' + u.level, u.employee_no && '工号 ' + u.employee_no, u.id].filter(Boolean).join(' · ')
   let editing
   function form(p = {}, copy = false) {
     const rules = p.rules || {}
@@ -40,17 +43,20 @@ export async function projects(ctx) {
       <label>截止时间<input required name="end" type="datetime-local" value="${copy ? '' : localTime(p.end_at)}"></label></div>
       <p id="bBankBreakdown">${esc(dimensionSummary(version(p.bank_id)?.items || []))}</p>
       <label>测评目的<textarea maxlength="1500" name="purpose">${esc(p.purpose)}</textarea></label>
-      <h3>2　被评人</h3><div class="tools"><input type="search" placeholder="姓名、部门、岗位或编号" id="bSearch">
-      <select id="bDept"><option value="">全部部门</option>${departments.map(d => `<option>${esc(d)}</option>`).join('')}</select>
+      <h3>2　被评人</h3><div class="tools"><input type="search" aria-label="搜索人员" placeholder="姓名、岗位、职级或编号" id="bSearch">
+      <select id="bDept" aria-label="筛选部门"><option value="">全部部门</option>${departments.map(d => `<option>${esc(d)}</option>`).join('')}</select>
+      <select id="bPosition" aria-label="筛选岗位"><option value="">全部岗位</option>${positions.map(d => `<option>${esc(d)}</option>`).join('')}</select>
       ${btn('选中筛选结果','selectPeople','yes','', ' type="button"')}${btn('移除筛选结果','selectPeople','no','', ' type="button"')}
       <b id="bCount">已选 ${chosen.size} 人</b></div>
-      <div class="b-roster">${roster.map(u => `<label><input type="checkbox" name="person" value="${esc(u.id)}" ${chosen.has(u.id) ? 'checked' : ''}>
-        ${esc(u.name)} · ${esc(u.department)} · ${esc(u.position || '')} ${esc(u.id)}</label>`).join('')}</div>
+      <div class="b-roster" id="bOptions">${roster.map(u => `<label><input type="checkbox" name="person" value="${esc(u.id)}" ${chosen.has(u.id) ? 'checked' : ''}>
+        ${esc(personLabel(u))}</label>`).join('')}</div>
+      <div id="bSelected" class="b-selected" aria-label="已选名单"></div>
       <h3>3　人数与评分规则</h3><p>自评和直属上级各 1 人。${central ? '统一发卷 · 主管按各组最低人数选人，HR 核准名单后统一下发。' : '历史项目 · 按被评人分批发卷。'}</p>
       <div class="b-fields">${number('peer','平级最少人数',rules.relation_min?.peer ?? 3,0,20)}
       ${number('down','下属最少人数',rules.relation_min?.down ?? 3,0,20)}
       ${number('minOther','他评最少人数',rules.min_other_raters ?? 1,1,20)}
-      ${number('max','总人数上限（含自评）',rules.max_raters ?? 12,2,25)}
+      ${number('max','总人数上限（含自评）',rules.max_raters ?? 12,2,25)}</div>
+      <p>各组权重合计须为 100%</p><div class="b-fields">
       ${Object.entries(relationName).map(([k,v]) => number(k+'Weight', v+'权重 %', rules.weights?.[k] ?? defaultWeights[k],0,100,0.01)).join('')}</div>
       <label><input type="checkbox" name="auto" ${p.automatic_relationships === false ? '' : 'checked'}> 达标名单自动通过，仅缺额送审（取消则全部送审）</label>
       ${central ? `<label><input type="checkbox" name="allowExemption" ${rules.allow_exemption !== false ? 'checked' : ''}> 允许主管按组申请人数豁免</label>` : ''}
@@ -58,26 +64,44 @@ export async function projects(ctx) {
       ${(rules.min_seconds_per_item ?? rules.seconds_per_question) == null && p.id ? number('seconds','全卷最少秒数',rules.min_seconds ?? 20,0,600) : number('per','每道量表题最少秒数',rules.min_seconds_per_item ?? rules.seconds_per_question ?? 3,0,600,'any')}
       ${number('ratio','同分占比达到 %（至少 5 题）',Number(((rules.uniform_ratio ?? 0.95)*100).toFixed(2)),0.01,100,0.01)}</div>
       <label><input type="checkbox" name="feedback" ${rules.flag_empty_feedback ? 'checked' : ''}> 标记开放题仅填符号、无、没有、暂无或不知道</label>
-      <div class="b-fields">${templates(p.notice_templates)}</div></form>${btn('保存项目草稿','createProject',null,'primary')}`
+      <div class="b-fields">${templates(p.notice_templates)}</div></form>
+      <div class="tools">${btn('保存项目草稿','createProject')}${btn('保存并核对发布','reviewDraft',null,'primary')}</div>`
   }
   function filter() {
     const keyword = find('#bSearch').value.trim().toLowerCase()
     const dept = find('#bDept').value
-    let count = 0
-    main.querySelectorAll('.b-roster label').forEach((el,i) => {
-      el.hidden = !el.textContent.toLowerCase().includes(keyword) || !!dept && roster[i].department !== dept
-      if (el.querySelector('input').checked) count++
+    const position = find('#bPosition').value
+    const chosen = []
+    main.querySelectorAll('#bOptions label').forEach((el,i) => {
+      const u = roster[i]
+      el.hidden = !el.textContent.toLowerCase().includes(keyword) ||
+        (!!dept && u.department !== dept) || (!!position && u.position !== position)
+      if (el.querySelector('input').checked) {
+        chosen.push(`<div>${esc(personLabel(u))} ${btn('移除','removePerson', i, 'sm', ' type="button"')}</div>`)
+      }
     })
-    find('#bCount').textContent = '已选 ' + count + ' 人'
+    find('#bCount').textContent = '已选 ' + chosen.length + ' 人'
+    find('#bSelected').innerHTML = chosen.join('')
   }
+  function resetPreview() {
+    pending = null
+    find('#bReview').hidden = true
+  }
+  action('removePerson', index => {
+    main.querySelectorAll('#bOptions input')[Number(index)].checked = false
+    resetPreview()
+    filter()
+  })
   main.addEventListener('submit', event => event.preventDefault())
   main.addEventListener('input', e => {
     if (e.target.matches('#bProject [name=bank]'))
       find('#bBankBreakdown').textContent = dimensionSummary(version(e.target.value)?.items || [])
-    if (e.target.matches('#bSearch,#bDept,[name=person]')) filter()
+    if (e.target.matches('#bProject [name]')) resetPreview()
+    if (e.target.matches('#bSearch,#bDept,#bPosition,[name=person]')) filter()
   })
   action('selectPeople', choice => {
-    main.querySelectorAll('.b-roster label:not([hidden]) input').forEach(el => { el.checked = choice === 'yes' })
+    resetPreview()
+    main.querySelectorAll('#bOptions label:not([hidden]) input').forEach(el => { el.checked = choice === 'yes' })
     filter()
   })
   for (const name of ['editProject','copyProject','newProject']) action(name, id => {
@@ -86,9 +110,13 @@ export async function projects(ctx) {
     const el = find('#bDraft')
     el.innerHTML = form(p, name === 'copyProject')
     el.hidden = false
+    resetPreview()
+    filter()
     el.scrollIntoView({ block: 'start' })
   })
-  action('createProject', async () => {
+  let saving = false
+  async function saveDraft(check) {
+    if (saving) return
     const el = find('#bProject')
     if (!el.reportValidity()) return
     const data = new FormData(el)
@@ -109,11 +137,26 @@ export async function projects(ctx) {
           min_seconds_per_item: n('per') || null, ...(n('per') ? {} : { min_seconds: 0 }) } : { min_seconds: n('seconds') }),
         flag_empty_feedback: data.has('feedback') }
     }
-    await request(editing ? '/projects/' + enc(editing.id) : '/projects', editing ? 'PATCH' : 'POST', body)
-    location.reload()
-  })
+    saving = true
+    find('#bDraft').inert = true
+    try {
+      const saved = await request(editing ? '/projects/' + enc(editing.id) : '/projects', editing ? 'PATCH' : 'POST', body)
+      if (!check) return location.reload()
+      if (editing) list.splice(list.indexOf(editing), 1, saved)
+      else list.unshift(saved)
+      editing = saved
+      el.dataset.source = saved.id
+      find('#bList').innerHTML = projectRows()
+      await previewProject(saved.id)
+    } finally {
+      saving = false
+      find('#bDraft').inert = false
+    }
+  }
+  action('createProject', () => saveDraft(false))
+  action('reviewDraft', () => saveDraft(true))
   let pending
-  action('publish', async id => {
+  async function previewProject(id) {
     const base = '/projects/' + enc(id)
     const [p,plan] = await Promise.all([request(base),request(base + '/precheck','POST')])
     const bank = version(p.bank_id)
@@ -138,8 +181,9 @@ export async function projects(ctx) {
     pending = p
     preview.hidden = false
     preview.scrollIntoView({block:'start'})
-  })
-  action('cancelPublish', () => { find('#bReview').hidden = true; pending = null })
+  }
+  action('publish', previewProject)
+  action('cancelPublish', resetPreview)
   action('confirmPublish', async id => {
     const current = await request('/projects/' + enc(id))
     if (!pending || JSON.stringify(current) !== JSON.stringify(pending))
@@ -150,13 +194,17 @@ export async function projects(ctx) {
   })
   return bankEditor(ctx,banks) + `<div class="tools">${canLaunch ? btn('新建项目','newProject',null,'primary') : '请由测评管理员新建或发起项目。'}</div>
     <section id="bReview" class="card b-panel" hidden></section><section id="bDraft" class="card b-panel" hidden></section>` +
-    grid(['项目 / 题本','被评人数','状态','截止时间','操作'], list.map(p => [
+    '<div id="bList">' + projectRows() + '</div>'
+
+  function projectRows() {
+    return grid(['项目 / 题本','被评人数','状态','截止时间','操作'], list.map(p => [
       esc(p.name) + '<br>' + esc(version(p.bank_id)?.name) + ' · V' + version(p.bank_id)?.version, p.participants.length,
       status(p.status), dateText(p.end_at),
       (canLaunch && p.status === 'draft' ? btn('续编','editProject',p.id) + btn('发布项目','publish',p.id) : '') +
       (canLaunch ? btn('复制配置','copyProject',p.id) : '') +
       [link('测评进度','projects','',p.id), link(p.pending_anomalies ? '待审异常 ' + p.pending_anomalies : '计分','scores','',p.id), link('报告','reports','',p.id)].join(' · ')
     ]))
+  }
 }
 
 export async function progress({ project, main, grid, link, action, status }) {

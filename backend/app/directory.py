@@ -20,6 +20,12 @@ class DirectoryEntry(Base):
     synthetic: Mapped[bool] = mapped_column(default=False)
 
 
+class EmployeeContact(Base):
+    __tablename__ = "employee_contacts"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    email: Mapped[str | None]
+
+
 class DirectoryVersion(Base):
     __tablename__ = "directory_version"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -43,16 +49,21 @@ def directory_id(user, entry):
     return entry.department_id if entry else legacy_department(user.department)
 
 
-def record_import(db, rows, synthetic=False):
+def record_import(db, rows, synthetic=False, previous=None):
     entries = {e.user_id: e for e in db.scalars(select(DirectoryEntry))}
     for row in rows:
         entry = entries.get(row.id)
         if entry is None:
             entry = DirectoryEntry(user_id=row.id)
             db.add(entry)
-        entry.department_id = getattr(row, "department_id", None) or legacy_department(row.department)
-        entry.parent_id = getattr(row, "parent_department_id", None)
-        entry.position = getattr(row, "position", None)
+        partial = previous is not None and row.id in previous
+        same_dept = partial and previous[row.id]["department"] == row.department
+        if not same_dept or "department_id" in row.model_fields_set:
+            entry.department_id = getattr(row, "department_id", None) or legacy_department(row.department)
+        if not same_dept or previous[row.id]["department_id"] != entry.department_id or "parent_department_id" in row.model_fields_set:
+            entry.parent_id = getattr(row, "parent_department_id", None)
+        if not partial or "position" in row.model_fields_set:
+            entry.position = getattr(row, "position", None)
         entry.synthetic = synthetic
     db.flush()
     tree = departments(db)
@@ -102,7 +113,7 @@ def page(rows, cursor, limit):
     return {"items": rows[cursor:end], "total": len(rows), "next_cursor": end if end < len(rows) else None}
 
 
-def search_people(db, department_id, keyword, include_children, active_only):
+def search_people(db, department_id, keyword, include_children, active_only, show_email=False):
     accepted = {department_id}
     if department_id and include_children:
         tree = departments(db)
@@ -120,9 +131,12 @@ def search_people(db, department_id, keyword, include_children, active_only):
     if keyword.strip():
         term = keyword.strip()
         query = query.where(User.name.contains(term, autoescape=True) | User.id.contains(term, autoescape=True)
-                            | EmployeeProfile.employee_no.contains(term, autoescape=True))
+                            | EmployeeProfile.employee_no.contains(term, autoescape=True)
+                            | DirectoryEntry.position.contains(term, autoescape=True)
+                            | EmployeeProfile.level.contains(term, autoescape=True))
     active = set(db.scalars(select(User.id).where(User.active.is_(True))))
     output = []
+    contacts = dict(db.execute(select(EmployeeContact.user_id, EmployeeContact.email)).all()) if show_email else {}
     for user, entry, profile in db.execute(query):
         dept = directory_id(user, entry)
         if department_id and dept not in accepted:
@@ -130,8 +144,9 @@ def search_people(db, department_id, keyword, include_children, active_only):
         item = {k: getattr(user, k) for k in ("id", "name", "department", "manager_id", "role", "active")}
         item.update(department_id=dept, position=entry.position if entry else None,
                     manager_missing=user.manager_id not in active)
-        if not active_only:
-            item.update(employee_no=profile.employee_no if profile else None, level=profile.level if profile else None)
+        item.update(employee_no=profile.employee_no if profile else None, level=profile.level if profile else None)
+        if show_email:
+            item["email"] = contacts.get(user.id)
         output.append(item)
     return output
 

@@ -1,6 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .auth import admin, public_user, staff
@@ -9,7 +9,7 @@ from .common import audit, get_or_404, managed_projects, require_project_staff
 from .db import database
 from .delivery import current_payload
 from .directory import departments, search_people, page
-from .roster_sync import SyncBatch, synchronize
+from .roster_sync import SyncBatch, preview_import, synchronize
 from .models import Audit, Delivery, Participant, ProjectOfficer, Report, Task, User
 from .schemas import Role, RosterItem
 
@@ -25,8 +25,10 @@ def department_list(parent_id: str | None = None, db: Session = Depends(database
 def list_people(request: Request, department_id: str | None = None, keyword: str = Query("", max_length=100),
                 include_children: bool = False, cursor: int | None = Query(None, ge=0),
                 limit: int | None = Query(None, ge=1, le=200),
-                db: Session = Depends(database), _: User = Depends(staff)):
-    rows = search_people(db, department_id, keyword, include_children, request.url.path.endswith("/assignable"))
+                db: Session = Depends(database), actor: User = Depends(staff)):
+    active_only = request.url.path.endswith("/assignable")
+    rows = search_people(db, department_id, keyword, include_children, active_only,
+                         show_email=not active_only and actor.role == "admin")
     # Legacy clients expect arrays. Opt into the paginated envelope with cursor or limit.
     return rows if cursor is None and limit is None else page(rows, cursor or 0, limit or 50)
 
@@ -44,9 +46,15 @@ def set_role(person: str, role: Role, db: Session = Depends(database), actor: Us
     db.commit()
     return public_user(account)
 
+@router.post("/organization/import-preview")
+def check_roster(rows: list[RosterItem], db: Session = Depends(database), actor: User = Depends(admin)):
+    return preview_import(db, actor.id, rows)
+
+
 @router.post("/organization/import")
-def manual_roster(rows: list[RosterItem], db: Session = Depends(database), actor: User = Depends(admin)):
-    return synchronize(db, actor.id, rows)
+def manual_roster(rows: list[RosterItem], expected_revision: str | None = Query(None, max_length=64),
+                  db: Session = Depends(database), actor: User = Depends(admin)):
+    return synchronize(db, actor.id, rows, expected_revision=expected_revision)
 
 @router.post("/organization/sync")
 def sync_roster(db: Session = Depends(database), actor: User = Depends(admin)):

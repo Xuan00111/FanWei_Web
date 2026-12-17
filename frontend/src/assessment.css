@@ -43,3 +43,8 @@
   .connected .main .scale-options label:has([value=na]) { border-style: dashed }
 }
 .connected .phone #bProject .tools :is(input[type=search],select) { width: 100% }
+
+.connected .b-selected { max-height: 200px; overflow: auto }
+.connected .b-selected > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line) }
+.connected .b-selected button { flex: 0 0 auto }
+.connected .phone .b-panel .tools > input[type=search] { width: 100% }

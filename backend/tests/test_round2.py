@@ -110,3 +110,34 @@ class RoundTwo(TestCase):
         self.assertEqual(self.call("PUT", url, choices(5, 5))["review"], "ready")
         self.login("hr-demo")
         self.assertEqual(self.call("POST", path + "/issue")["queued"], 12)
+
+    def test_preview_is_read_only_and_detects_an_intervening_import(self):
+        data = [dict(id="a1", name="演练员工", manager_id="manager-demo", department="研发",
+                    position="产品管理", level="业务主管", department_id="d1", email="a1@example.invalid")]
+        self.login("admin-demo")
+        check = "/organization/import-preview"
+        save = "/organization/import"
+        self.call("POST", check, [{**data[0], "id": "  "}], 422)
+        self.call("POST", check, [{**data[0], "email": "bad"}], 422)
+        self.call("POST", save, [data[0], {**data[0], "id": " a1 "}], 400)
+        preview = self.call("POST", check, data)
+        self.assertEqual(preview["counts"]["added"], 1)
+        self.assertNotIn("a1", [u["id"] for u in self.call("GET", "/people")])
+        self.call("POST", save, [dict(id="a2", name="另一人", department="技术")])
+        self.call("POST", save + "?expected_revision=" + preview["revision"], data, 409)
+        self.assertNotIn("a1", [u["id"] for u in self.call("GET", "/people")])
+        version = self.call("POST", check, data)["revision"]
+        self.call("POST", save + "?expected_revision=" + version, data)
+        self.call("POST", save, [dict(id="a1", name="演练员工", department="研发")])
+        row, = self.call("GET", "/people?department_id=d1&keyword=业务主管")
+        self.assertEqual((row["manager_id"], row["email"], row["position"], row["role"]),
+                         ("manager-demo","a1@example.invalid","产品管理","employee"))
+        review = self.call("POST", check, [{**data[0], "email": "updated@example.invalid"}])
+        self.assertEqual(review["changes"][0]["fields"], ["email"])
+        self.assertNotIn("example.invalid", str(review))
+        self.login("hr-demo")
+        self.call("POST", check, data, 403)
+        for url in ("/people", "/assignable"):
+            u, = self.call("GET", url + "?keyword=产品管理")
+            self.assertEqual(u["level"], "业务主管")
+            self.assertNotIn("email", u)

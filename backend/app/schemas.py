@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Relation = Literal["self", "up", "peer", "down"]
 Role = Literal["employee", "manager", "hr", "admin"]
@@ -142,6 +144,8 @@ class BatchInput(BaseModel):
     report_ids: list[str] = Field(min_length=1, max_length=250)
 
 class RosterItem(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    email: str | None = Field(default=None, max_length=254)
     department_id: str | None = Field(default=None, min_length=1, max_length=64)
     parent_department_id: str | None = Field(default=None, min_length=1, max_length=64)
     position: str | None = Field(default=None, max_length=100)
@@ -150,8 +154,21 @@ class RosterItem(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=100)
     department: str = Field(min_length=1, max_length=100)
-    manager_id: str | None = None
+    manager_id: str | None = Field(default=None, min_length=1, max_length=64)
     active: bool = True
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value):
+        if not value:
+            return None
+        local, _, host = value.rpartition("@")
+        if (not re.fullmatch(r"[^\s@<>(),;:]+", local) or len(local) > 64 or local.startswith(".")
+                or local.endswith(".") or ".." in local or "." not in host or any(
+                not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
+                for part in host.split("."))):
+            raise ValueError("企业邮箱格式不正确")
+        return value
 
 class AdjustmentInput(BaseModel):
     note: str = Field(min_length=1, max_length=1000)
