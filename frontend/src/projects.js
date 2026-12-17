@@ -374,8 +374,8 @@ export async function progress({ project, main, grid, link, action, status }) {
     ${p.status !== 'closed' ? `<details><summary>通知模板、自动提醒与延期</summary>
       <form class="b-fields" id="bTemplate">${templates(p.notice_templates)}</form>${btn('保存通知模板','saveTemplates')}
       <p>分别设置截止前天数，逗号分隔，留空停用。仅提醒未完成事项，24 小时内不重复。</p>
-      <div class="tools"><label>催指定<input id="bAssignmentDays" placeholder="5,3" value="${esc((schedule.assignment_days_before || []).join(','))}"></label>
-      <label>催答卷<input id="bDays" placeholder="7,2" value="${esc(schedule.days_before.join(','))}"></label>
+      <div class="tools"><label>自动催指定（截止前天数）<input id="bAssignmentDays" placeholder="5,3" value="${esc((schedule.assignment_days_before || []).join(','))}"></label>
+      <label>自动催答卷（截止前天数）<input id="bDays" placeholder="7,2" value="${esc(schedule.days_before.join(','))}"></label>
       ${btn('保存自动提醒','saveSchedule')}</div></details>` : ''}
     ${active && p.end_at ? `<div class="tools"><label>新截止时间 <input id="bEnd" type="datetime-local" value="${localTime(p.end_at)}"></label>
     ${btn('全项目延期','extend')}也可设置时间后在下方按人或按单卷延期</div>` : ''}
