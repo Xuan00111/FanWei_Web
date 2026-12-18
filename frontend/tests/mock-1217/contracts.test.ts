@@ -7,20 +7,20 @@ import { lookup, steps, bindingFor } from '../../mock-1217/services/registry.ts'
 import { validateWizard } from '../../mock-1217/services/project.ts'
 import type { Prototype, Action } from '../../mock-1217/runtime.ts'
 
-test('12/17 清单的 160 条操作各自匹配，保留页面别名和同名事件', () => {
-  assert.equal(new Set(bindings.map(x => x.id)).size,160)
+test('12/17 清单全部 560 条操作各自匹配，保留页面别名和同名事件', () => {
+  assert.deepEqual(bindings.map(x=>x.id),Array.from({length:560},(_,i)=>'B'+String(i+1).padStart(3,'0')))
   const counts = {}
   for (const b of bindings) {
-    assert.equal(lookup(b.page.startsWith('m-')?'mobile':'pc',b.page,b.event)?.id,b.id)
+    assert.equal(lookup(b.page.startsWith('m-')?'mobile':'pc',b.page,b.event,b.id)?.id,b.id)
     counts[b.category]=(counts[b.category]||0)+1
     assert.ok(b.endpoints.every(e => operations[e]))
   }
-  assert.deepEqual(counts, {直接复用:89,组合复用:41,需修改:30})
-  assert.equal(bindings.filter(x => x.page.startsWith('m-')).length,15)
+  assert.deepEqual(counts, {直接复用:89,组合复用:41,需修改:30,建议新增:35,规则待确认:29,纯前端:327,仅演示:9})
+  assert.equal(bindings.filter(x => x.page.startsWith('m-')).length,36)
   assert.notEqual(lookup('mobile','m-msg','mOpenSurvey'),lookup('mobile','m-task','mOpenSurvey'))
-  assert.equal(lookup('pc','anomaly','dropSheet'),undefined)
+  assert.equal(lookup('pc','anomaly','dropSheet')?.category,'规则待确认')
   const app={S:{route:'import',importLogs:[{id:'t',kind:'数据结果'},{id:'f',kind:'报告'}]}} as Prototype
-  assert.equal(bindingFor(app,'pc','impDel','f'),undefined)
+  assert.equal(bindingFor(app,'pc','impDel','f')?.id,'B454')
   assert.equal(bindingFor(app,'pc','impDel','t')?.id,'B453')
 })
 

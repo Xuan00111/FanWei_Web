@@ -1,4 +1,6 @@
 import type { Action, Prototype, RecordData } from '../runtime.ts'
+import { draftScore } from './calculation.ts'
+import { templateSnapshot } from './editor.ts'
 
 function pending(app: Prototype, pid: string) {
   return app.reportsOf(pid).filter(r => r.status === '待生成')
@@ -37,26 +39,38 @@ export function batchPicker(app: Prototype, pid: string) {
   radios.forEach(r => r.addEventListener('change',show))
 }
 
-export function batchGenerate(app: Prototype, pid: string) {
+export function batchGenerate(app: Prototype, pid: string, metadata:RecordData) {
   const modal = document.querySelector('#modal-root')!
   const [all,org] = modal.querySelectorAll<HTMLInputElement>('[name=bg]')
   const unit = modal.querySelector<HTMLSelectElement>('.mock-scope select')?.value
   const chosen = new Set([...modal.querySelectorAll<HTMLInputElement>('.mock-scope input:checked')].map(c=>c.value))
-  const rows = pending(app,pid).filter(r => all.checked ||
+  const selected = pending(app,pid).filter(r => all.checked ||
     (org.checked ? app.user(r.subject).org === unit : chosen.has(r.subject)))
-  if (!rows.length) throw Error('请选择至少一位待生成报告的人员。')
+  if (!selected.length) throw Error('请选择至少一位待生成报告的人员。')
+  const rows = selected.filter(row=>{
+    if (!app.S.scopeId) return true
+    try {
+      app.DB.SCORES[row.subject]=draftScore(app,row.subject)
+      return true
+    } catch {
+      return false
+    }
+  })
+  if (!rows.length) throw Error('所选人员均无满足条件的有效答卷，请先核对答卷。')
   const template = modal.querySelector<HTMLSelectElement>('.form-row:nth-child(2) select')?.value
   const generated = modal.querySelector<HTMLInputElement>('input[type=checkbox]:not(.mock-scope input)')?.checked
   const now = app.today() + ' ' + app.nowTime().slice(0,5)
   app.S.repLate ||= {}
   for (const row of rows) {
+    row.templateSpec=templateSnapshot(metadata)
     Object.assign(row, {status:'已生成', source:generated ? 'mock' : 'template', template, send:'待授权',
       issuedAt:now,updated:now,rev:row.rev || 1,err:''})
     app.S.repLate[pid+'|'+row.subject] = {}
   }
   app.logAudit('批量生成报告',rows.length + ' 份',true)
   app.closeModal()
-  app.toast('已模拟生成 ' + rows.length + ' 份报告，等待授权。','ok')
+  app.toast('已模拟生成 ' + rows.length + ' 份报告，等待授权。' +
+    (rows.length<selected.length?'另有 '+(selected.length-rows.length)+' 人因样本不足或待复核而跳过。':''),'ok')
   app.render()
 }
 

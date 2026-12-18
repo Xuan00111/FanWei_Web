@@ -1,10 +1,12 @@
 import type { Action, Prototype, RecordData } from '../runtime.ts'
+import { autoReport, submitted } from './calculation.ts'
 
 export type Answer = string | number
 export type Task = {
   id: string, rater: string, subject: string, roleKey: string, pid?: string,
   status: string, attempt?: number, revision?: number, answered: number,
   lastSave: string, receipt?: string, started?: boolean, deadline?: string, role?: string
+  firstAction?:number, review?:string
 }
 export type Responses = Record<string, Answer>
 export type Relation = {
@@ -100,6 +102,7 @@ export function afterAssessment(app: Prototype, cmd: Action, meta: RecordData) {
     const task = taskFor(app, id)
     if (app.cycleState(task.pid) === 'open' && task.status !== '已提交') {
       task.started = true
+      task.firstAction ??= Date.now()
       task.attempt ??= 1
     }
   }
@@ -111,6 +114,11 @@ export function afterAssessment(app: Prototype, cmd: Action, meta: RecordData) {
     const keys = [...app.questions(), ...DB.OPEN_Q.filter((q: RecordData) => q.required)].map(q => q.id)
     const state = saveAnswers(current, S.ident, S.answers[id] || {}, keys, done, app.today() + ' ' + app.nowTime().slice(0, 5))
     Object.assign(task, current)
+    task.firstAction ??= Date.now()
+    if (S.scopeId && done) {
+      submitted(app,id)
+      autoReport(app,task.subject)
+    }
     const row = DB.RATER_PROGRESS[task.subject]?.find((x: RecordData) => x.uid === task.rater && x.roleKey === task.roleKey)
     if (row) row.status = done ? '已完成' : '进行中'
     return (done ? '已交卷' : '已暂存') + ' · ' + state.answered_count + ' 题 · 版本 ' + state.revision
@@ -127,18 +135,31 @@ export function afterAssessment(app: Prototype, cmd: Action, meta: RecordData) {
     }
     return '名单版本 ' + version + ' · ' + (1 + r.up.length + r.peer.length + r.down.length) + ' 人'
   }
+  if (event==='keepSheet' && S.scopeId) {
+    const review=S.anomalies[id]
+    const task=DB.TASKS.find((t:Task)=>t.id===review.taskId && t.attempt===review.attempt)
+    if (!task || task.review!=='pending') throw Error('此卷已重新发放，请检查当前轮次。')
+    task.review='valid'
+    autoReport(app,task.subject)
+    app.render()
+  }
   if (event === 'doReturnSheet') {
     const row = S.anomalies[id]
-    const task = DB.TASKS.find((t: Task) => t.id === row.id ||
+    const task = DB.TASKS.find((t: Task) => row.taskId ? t.id===row.taskId : t.id === row.id ||
       (t.rater === row.rater && t.subject === row.subject && (t.pid || DB.PROJECT.id) === (row.pid || DB.PROJECT.id)))
+    if (row.taskId && (!task || task.attempt!==row.attempt || task.review!=='pending')) throw Error('当前答卷轮次不匹配。')
     if (!task && row.rater && row.subject) {
       DB.TASKS.push({ id:'redo-' + row.id, rater:row.rater, subject:row.subject, roleKey:row.roleKey,
         pid:row.pid || DB.PROJECT.id, role:DB.ROLE_NAME[row.roleKey], deadline:DB.PROJECT.end,
         status:'未开始', answered:0, lastSave:'', attempt:2, revision:0 })
     } else if (task && task.status === '已提交') {
+      const key=(task.pid || DB.PROJECT.id)+'|'+task.id+'|'+(task.attempt || 1)
+      meta.returned={...meta.returned,[key]:{receipt:task.receipt,answers:structuredClone(S.answers[task.id] || {}),note:row.note}}
       task.attempt = (task.attempt ?? 1) + 1
       Object.assign(task, { status: '未开始', answered: 0, started: false, revision: 0, lastSave: '' })
       delete task.receipt
+      delete task.firstAction
+      delete task.review
       S.answers[task.id] = {}
     }
   }

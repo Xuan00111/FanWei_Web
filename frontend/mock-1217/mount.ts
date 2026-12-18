@@ -4,6 +4,9 @@ import { LocalStore, StorageFailure, browserStorage, KEY } from './mocks/store.t
 import { projectId } from './services/project.ts'
 import { applyAction, finishAction } from './services/workflows.ts'
 import { refreshControls, showReminder } from './services/admin.ts'
+import { setUp, refreshPage, applyExtension, refreshDialog, scopeLanguage } from './services/extensions.ts'
+import { guardUnmapped } from './services/rules.ts'
+import { initScope, refreshProgress, routeScope } from './services/scope.ts'
 import type { Action, Device, RecordData, Prototype } from './runtime.ts'
 
 function snapshot(app: Prototype, names: readonly string[]) {
@@ -32,7 +35,10 @@ export function mount(device: Device) {
   let store: LocalStore
   try {
     store = new LocalStore(disk)
-    store.load(app)
+    store.load(app,new URL(location.href).searchParams.get('project') || undefined)
+    initScope(app,device)
+    store.loadInbox(app)
+    refreshProgress(app)
   } catch {
     if (window.confirm('本地模拟数据无法读取。要清除这一版的模拟记录并恢复初始样例吗？')) {
       disk?.removeItem(KEY)
@@ -40,13 +46,18 @@ export function mount(device: Device) {
     }
     return
   }
-  const trace = inspector(app,device,store)
   const originalToast = app.toast
   const confirmBox = app.confirm
   type Run = { cmd: Action, waiting: boolean, failure: string, notices: [string,string?][] }
   let active: Run | undefined
   let pendingData: RecordData | undefined
-  const refresh = () => refreshControls(app, pendingData || store.metadata)
+  setUp(app,device,store.metadata)
+  const trace = inspector(app,device,store)
+  const refresh = () => {
+    const data = pendingData || store.metadata
+    refreshControls(app, data)
+    refreshPage(app,device,data)
+  }
   app.afterRender(refresh)
 
   app.toast = (message,kind) => {
@@ -69,6 +80,28 @@ export function mount(device: Device) {
     const { cmd } = ctx
     const { event } = cmd.binding
     if (cmd.confirmed || ctx.failure) return
+    if (cmd.prompt) {
+      const { title, body, button, field, initial, optional } = cmd.prompt
+      ctx.waiting = true
+      app.modal(title,body + (field ? '<label class="mock-field">' + app.esc(field) +
+        '<textarea id="mock-input" maxlength="600">' + app.esc(initial || '') + '</textarea></label>' : ''),
+        app.btn('取消','closeModal') + '<button id="mock-apply" class="btn primary">' + app.esc(button) + '</button>')
+      const apply = document.getElementById('mock-apply') as HTMLButtonElement
+      const input = document.querySelector<HTMLTextAreaElement>('#mock-input')
+      apply.onclick = () => {
+        if (apply.disabled) return
+        if (input && !optional && !input.value.trim()) {
+          app.toast('请填写' + field,'err')
+          input.focus()
+          return
+        }
+        apply.disabled = true
+        const ok = execute({...cmd,confirmed:true,input:input?.value.trim()},()=>{})
+        if (ok) app.closeModal()
+        else apply.disabled = false
+      }
+      return
+    }
     if (device === 'mobile' && ['mSubmit','mSubmitRel','mApplyExempt'].includes(event) && S.m.cfm) {
       ctx.waiting = true
       const accept = S.m.cfm.fn
@@ -96,7 +129,7 @@ export function mount(device: Device) {
   function execute(cmd: Action, handler: () => void): boolean {
     const {binding} = cmd
     const ctx: Run = { cmd, waiting:false, failure:'', notices:[] }
-    const fields = collections(cmd)
+    const fields = collections(cmd,!!app.S.scopeId)
     const plan = steps(cmd,app)
     const metadata = fields.length ? structuredClone(store.metadata) : store.metadata
     let undo: (() => void) | undefined
@@ -107,8 +140,9 @@ export function mount(device: Device) {
     try {
       if (fields.length && store.isStale()) throw Error('模拟数据已被其他页面更新，请先刷新。')
       if (fields.length) undo = snapshot(app,fields)
-      applyAction(app,cmd,metadata,handler)
+      if (!applyExtension(app,cmd,metadata,handler)) applyAction(app,cmd,metadata,handler)
       handleConfirmations(ctx)
+      if (device==='pc') refreshDialog(app,metadata)
       if (ctx.failure) {
         undo?.()
         trace(binding,[],ctx.failure,true)
@@ -118,20 +152,28 @@ export function mount(device: Device) {
         trace(binding,[],'等待确认，尚未保存')
         return false
       }
-      const result = finishAction(app,cmd,metadata)
+      const result = cmd.result || finishAction(app,cmd,metadata)
+      if (app.S.scopeId && fields.length) refreshProgress(app)
       if (fields.length) store.save(app,fields,metadata)
+      cmd.afterSave?.()
       if (binding.event === 'togglePolicy') refresh()
       for (const [message,kind] of ctx.notices) {
         const simulated = /推送|发送|通知已发|同步完成|登录成功/.test(message)
-        originalToast(simulated ? '本地模拟 · ' + message : message,kind)
+        originalToast(scopeLanguage(simulated ? '本地模拟 · ' + message : message),kind)
       }
-      trace(binding,plan,result || (fields.length ? '本地模拟完成' : '使用模拟数据'))
+      if (binding.category !== '仅演示' && !['mCfmOk','mCfmCancel'].includes(binding.event)) {
+        trace(binding,binding.category==='规则待确认'?[]:plan,result ||
+          (fields.length ? '本地模拟完成' : binding.category === '纯前端' ? '页面交互' : '使用模拟数据'))
+      }
       return true
     } catch (error) {
       undo?.()
       pendingData = undefined
       const message = error instanceof Error ? error.message : '本地操作未完成'
-      if (error instanceof StorageFailure) app.render()
+      if (error instanceof StorageFailure) {
+        setUp(app,device,store.metadata)
+        app.render()
+      }
       trace(binding,[],message,true)
       originalToast(message,'err')
       if (binding.event === 'togglePolicy') refresh()
@@ -146,11 +188,15 @@ export function mount(device: Device) {
     const original = app.actions[name]
     if (!original) continue
     app.on(name, (arg,el,event) => {
-      const binding = bindingFor(app,device,name,arg)
+      const binding = bindingFor(app,device,name,arg,el)
       const handler = () => original(arg,el,event)
-      if (!binding) return handler()
+      if (!binding) {
+        if (!guardUnmapped(app,name)) return handler()
+        return
+      }
       const cmd: Action = {binding,arg:arg || '',el}
       cmd.project = projectId(app,cmd)
+      if (routeScope(app,cmd,store.metadata)) return
       execute(cmd,handler)
     })
   }

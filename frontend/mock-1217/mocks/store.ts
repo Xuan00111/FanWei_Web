@@ -1,6 +1,6 @@
 import type { Prototype, RecordData } from '../runtime.ts'
 
-export const KEY = 'sandex:1217:mock:v1'
+export const KEY = 'sandex:1217:mock:v2'
 export type StoragePort = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 export interface LocalData {
   version: string
@@ -9,6 +9,10 @@ export interface LocalData {
   read: Record<string, Record<string, boolean>>
   metadata: RecordData
 }
+// Published projects keep independent answer books and frozen question banks.
+// Organization, audit, settings, the catalogue and the list of projects are shared.
+const localState = new Set(['answers','relations','reports','anomalies','notifyLogs','policies','grants','repUpdates','repLate'])
+const localTables = new Set(['PROJECT','TASKS','SCORES','RATER_PROGRESS','UNFINISHED','PROGRESS'])
 function empty(): LocalData {
   return { version: '', state: {}, database: {}, read: {}, metadata: {} }
 }
@@ -50,13 +54,28 @@ export class LocalStore {
   isStale() {
     return this.persistent && this.readDisk().version !== this.data.version
   }
-  load(app: Prototype) {
+  load(app: Prototype, project?:string) {
     for (const [key, value] of Object.entries(this.data.database)) app.DB[key] = structuredClone(value)
     for (const [key, value] of Object.entries(this.data.state)) app.S[key] = structuredClone(value)
+    const space=project && Object.hasOwn(this.metadata.spaces || {},project) ? this.metadata.spaces[project] : undefined
+    if (space && project) {
+      const initialRule = app.DB.PROJECT.rule
+      const record = app.S.projects.find((p:RecordData)=>p.id===project)
+      Object.assign(app.DB,structuredClone(space.database))
+      Object.assign(app.S,structuredClone(space.state))
+      if (record) Object.assign(app.DB.PROJECT,structuredClone(record))
+      Object.assign(initialRule,app.DB.PROJECT.rule,{minSample:record?.minSample || app.DB.PROJECT.rule.minSample})
+      app.DB.PROJECT.rule=initialRule
+      app.S.scopeId=project
+      app.S.projId=project
+    }
     this.loadInbox(app)
   }
+  private inboxId(app: Prototype) {
+    return (app.S.scopeId ? app.S.scopeId+'/' : '')+app.S.ident
+  }
   loadInbox(app: Prototype) {
-    app.S.read = { ...this.data.read[app.S.ident] }
+    app.S.read = { ...this.data.read[this.inboxId(app)] }
   }
   get metadata(): RecordData { return this.data.metadata }
   get version() { return this.data.version }
@@ -67,15 +86,17 @@ export class LocalStore {
     if (this.isStale()) throw new Conflict()
     const next = { ...this.data, state: { ...this.data.state }, database: { ...this.data.database },
       read: { ...this.data.read }, metadata, version: crypto.randomUUID() }
+    const space=app.S.scopeId ? metadata.spaces?.[app.S.scopeId] : undefined
+    if (app.S.scopeId && !space) throw new Conflict()
     for (const key of fields) {
-      if (key === 'read') next.read[app.S.ident] = { ...app.S.read }
+      if (key === 'read') next.read[this.inboxId(app)] = { ...app.S.read }
+      else if (space && localState.has(key)) space.state[key]=app.S[key]
       else if (key.startsWith('DB.')) {
         const field = key.slice(3)
-        if (app.DB[field] !== undefined) next.database[field] = app.DB[field]
+        const target = space && localTables.has(field) ? space.database : next.database
+        if (app.DB[field] !== undefined) target[field] = app.DB[field]
       } else if (key === 'importLogs') {
-        next.state.importLogs = (app.S.importLogs || []).filter((r: RecordData) => r.kind === '数据结果')
-          .map(({raw, ...row}: RecordData) => row)
-          .concat((app.DB.IMPORT_LOGS || []).filter((r: RecordData) => r.kind !== '数据结果'))
+        next.state.importLogs = (app.S.importLogs || []).map(({raw, ...row}: RecordData) => row)
       } else if (app.S[key] !== undefined) next.state[key] = app.S[key]
     }
     const text = JSON.stringify(next)

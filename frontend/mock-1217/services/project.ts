@@ -1,9 +1,11 @@
 import type { Action, Prototype, RecordData } from '../runtime.ts'
+import { calculate } from './calculation.ts'
+import { templateSnapshot } from './editor.ts'
 
 export function projectId(app: Prototype, cmd: Action) {
   const { page, event } = cmd.binding
   const s = app.S
-  if (['saveProjCycle','saveAnomalyRule','projCycle','openProject'].includes(event)) return cmd.arg
+  if (['saveProjCycle','saveAnomalyRule','projCycle','openProject','projAdvance','runAutoNow','urgeAllProj'].includes(event)) return cmd.arg
   return ({ 'project-detail': s.params.id, progress:s.progPid, notify:s.notifyPid, 'report-list':s.repPid,
     'report-edit':s.repPid, 'rel-hr':s.relPid, scoring:s.scoringPid, anomaly:s.anomPid,
     'score-rule':s.projId, 'send-setting':s.projId } as RecordData)[page] || app.DB.PROJECT.id
@@ -56,7 +58,12 @@ export function afterProject(app: Prototype, cmd: Action, meta: RecordData) {
   if (event === 'saveProjCycle') {
     const p = S.projects.find((r: RecordData) => r.id === pid)
     if (p.wiz) Object.assign(p.wiz, { start: p.start, end: p.end })
-    for (const t of DB.TASKS) if ((t.pid || DB.PROJECT.id) === pid) t.deadline = p.end
+    if (meta.spaces?.[pid]) {
+      const snap=meta.spaces[pid].database
+      snap.PROJECT.end=p.end
+      for (const task of snap.TASKS) if (!['已提交','已失效'].includes(task.status)) task.deadline=p.end
+    }
+    for (const t of DB.TASKS) if ((t.pid || DB.PROJECT.id) === pid && !['已提交','已失效'].includes(t.status)) t.deadline = p.end
     return p.start + ' 至 ' + p.end
   }
   if (event === 'okBtn.onclick' || event === 'urgeOne') {
@@ -73,15 +80,20 @@ export function afterProject(app: Prototype, cmd: Action, meta: RecordData) {
   }
   if (event === 'runScoring') {
     const weights = window.ScoreRule.of(pid)
-    const results = Object.fromEntries(Object.entries(DB.SCORES as Record<string,RecordData>)
-      .filter(([,sc]) => Array.isArray(sc.items))
-      .map(([uid,sc]) => [uid,window.ScoreRule.total(sc,weights)]))
+    const results = S.scopeId ? Object.fromEntries(DB.PROJECT.pool.map((uid:string)=>[uid,calculate(app,uid).total]))
+      : Object.fromEntries(Object.entries(DB.SCORES as Record<string,RecordData>)
+        .filter(([,sc]) => Array.isArray(sc.items))
+        .map(([uid,sc]) => [uid,window.ScoreRule.total(sc,weights)]))
     const batch = { at:app.nowTime(), weights:{...weights}, results }
     meta.scores = { ...meta.scores, [pid]: [batch, ...(meta.scores?.[pid] || [])].slice(0, 12) }
     return '本地试算 ' + Object.keys(results).length + ' 人'
   }
   if (['genOne','genReport','updReport','fallbackTpl','doBatchGen','doPublish','toggleGrant','pubOne','saveEdit'].includes(event)) {
     const reports = app.reportsOf(pid)
+    if (['genOne','genReport','fallbackTpl'].includes(event)) {
+      const record=app.repOf(pid,cmd.arg)
+      if (record?.status==='已生成') record.templateSpec=templateSnapshot(meta)
+    }
     if (event === 'fallbackTpl') {
       const r = app.repOf(pid, cmd.arg)
       if (r) r.source = 'template'

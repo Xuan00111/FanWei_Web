@@ -1,38 +1,16 @@
-import { test as base, expect, type Page } from '@playwright/test'
-import { resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { bindings } from '../../mock-1217/bindings'
+import { nativeEvents } from '../../mock-1217/services/registry'
 import { KEY } from '../../mock-1217/mocks/store'
-
-const test = base.extend({
-  context: async ({ context },use) => {
-    const errors: string[] = []
-    context.on('weberror',e=>errors.push(e.error().message))
-    context.on('request',r=>{ if (/^https?:/.test(r.url())) errors.push(r.url()) })
-    context.on('page',p=>p.on('console',msg=>{ if (msg.type()==='error') errors.push(msg.text()) }))
-    await context.route(/^https?:/,route=>route.abort())
-    await use(context)
-    expect(errors,'应完全离线且无脚本错误').toEqual([])
-  }
-})
-const root=resolve(import.meta.dirname,'../../mock-1217/dist')
-const url=(mobile=false)=>pathToFileURL(resolve(root,mobile?'mobile.html':'index.html')).href
-const pc=(p:Page,route='workbench',user='u13')=>p.goto(url()+'?account='+user+'&page='+route)
-const mobile=(p:Page)=>p.goto(url(true))
-const button=(p:Page,key:string,arg?:string)=>p.locator('[data-act="'+key+'"]'+(arg===undefined?'':'[data-arg="'+arg+'"]')).first()
-const click=(p:Page,key:string,arg?:string)=>button(p,key,arg).click()
-const data=(p:Page)=>p.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null'),KEY)
-const state=(p:Page)=>p.evaluate(()=>window.App.S)
-const toast=(p:Page)=>p.locator('#toast-root')
-const latest=(p:Page)=>p.locator('[data-list] article').first()
+import { test,url,pc,mobile,button,click,data,state,toast,latest } from './support'
 
 test('两个入口均无外部依赖，操作表和已注册处理方法相符',async({page})=>{
   for(const m of [false,true]) {
     await page.goto(url(m))
     expect(await page.locator('script[src], link[rel=stylesheet]').count()).toBe(0)
     const registered=await page.evaluate(()=>Object.keys(window.App.actions))
-    expect(bindings.filter(b=>b.page.startsWith('m-')===m && b.event!=='okBtn.onclick' && !registered.includes(b.event))).toEqual([])
+    expect(bindings.filter(b=>b.page.startsWith('m-')===m && !nativeEvents.has(b.event) && !registered.includes(b.event))).toEqual([])
     await expect(page.locator('#app')).not.toBeEmpty()
     await expect(page.locator('.mock-entry')).toBeVisible()
   }

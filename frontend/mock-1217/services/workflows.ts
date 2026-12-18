@@ -1,6 +1,7 @@
 import type { Action, Prototype, RecordData } from '../runtime.ts'
 import { beforeAssessment, afterAssessment } from './assessment.ts'
 import { beforeProject, afterProject } from './project.ts'
+import { publishProject } from './scope.ts'
 import { saveAccess, exportAudit, importPreview, showImportDetail } from './admin.ts'
 import { batchPicker, batchGenerate, showScores, editContent, preserveEdition } from './reports.ts'
 
@@ -11,16 +12,11 @@ export function applyAction(app: Prototype, cmd: Action, metadata: RecordData, o
   beforeAssessment(app,cmd)
   beforeProject(app,cmd)
   if (event === 'saveUser') return saveAccess(app,cmd.arg,metadata)
-  if (event === 'doBatchGen') return batchGenerate(app,cmd.project!)
+  if (event === 'doBatchGen') return batchGenerate(app,cmd.project!,metadata)
   if (event === 'viewScore') return showScores(app,cmd,metadata,original)
   if (event === 'saveEdit') return editContent(app,cmd,original)
   if (event === 'updReport') preserveEdition(app,cmd,metadata)
-  if (event === 'wizDone') {
-    // The baseline temporarily shares one template array. Keep project settings isolated.
-    const templates = app.DB.NOTIFY_TPL
-    try { original() } finally { app.DB.NOTIFY_TPL = templates }
-    return
-  }
+  if (event === 'wizDone') return publishProject(app,metadata,original)
   if (event === 'exportAudit') return exportAudit(app)
   if (event === 'togglePolicy') {
     app.logAudit('修改模拟提醒策略',cmd.project + ' · 第 ' + (Number(cmd.arg)+1) + ' 项')
@@ -52,7 +48,7 @@ export function applyAction(app: Prototype, cmd: Action, metadata: RecordData, o
     const deadlines = app.DB.TASKS.map((t:RecordData) => t.deadline)
     original()
     app.DB.TASKS.forEach((t:RecordData,i:number) => {
-      if ((t.pid || app.DB.PROJECT.id) !== cmd.arg) t.deadline = deadlines[i]
+      if ((t.pid || app.DB.PROJECT.id) !== cmd.arg || ['已提交','已失效'].includes(t.status)) t.deadline = deadlines[i]
     })
     return
   }

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Sandex 360 · 双端验收</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.65 "Microsoft YaHei",system-ui,sans-serif;color:#1c354d;background:#f4f7fa}header{color:#f5fbff;background:#133e5c}header>div,.wrap{width:min(1160px,93vw);margin:auto}header>div,.row,nav,.tools,.step,.foot,.links,.meter,.brand{display:flex;align-items:center;gap:12px}header>div{height:66px;justify-content:space-between}.brand{font-size:19px;font-weight:700;white-space:nowrap}.stamp{font-size:13px;color:#c6dfed}.light{display:inline-block;height:9px;width:9px;background:#75dfbf;border-radius:50%;margin-right:8px}.wrap{padding:36px 0 40px}.hero{justify-content:space-between;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:29px;line-height:1.4;letter-spacing:.5px;margin-bottom:6px}p,.muted{color:#567085}a,button,input,select{font:inherit}button,select,.link{cursor:pointer}a{color:#075987;text-decoration:none;font-weight:600}a:hover{text-decoration:underline}a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #41b8b3;outline-offset:2px}.links{white-space:nowrap;flex-wrap:wrap}.link,select,input[type=search]{background:white;border:1px solid #c9d8e4;border-radius:7px;color:#164e70;padding:9px 14px}.link{display:inline-flex;align-items:center;justify-content:center;gap:13px}.primary{background:#10618c;color:white;border-color:#10618c}.link:hover{background:#eff7fe;text-decoration:none}.primary:hover{background:#0b4868}.icon{border:1.6px solid currentColor;width:20px;height:13px;position:relative;border-radius:2px;display:inline-block}.icon::after{position:absolute;bottom:-5px;left:3px;right:3px;height:1.5px;background:currentColor;content:""}.icon.phone{width:12px;height:18px;border-radius:3px}.phone::after{height:1px;bottom:2px}.tip{margin:22px 0;padding:12px 16px;background:#e7f2f8;border-left:3px solid #387c9f;color:#284f66}.figures{display:grid;grid-template-columns:repeat(7,1fr);border:1px solid #dce5eb;border-radius:9px;overflow:hidden;background:#fff}.figure{background:none;border:0;border-right:1px solid #e3ebf1;color:#375268;padding:15px 18px;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.figure:last-child{border:0}.figure b{font-size:21px;color:#103b58;font-variant-numeric:tabular-nums}.figure:hover{background:#ecf5fa}.figure.pending b,.pending{color:#a65116}nav{gap:28px;margin-top:23px;border-bottom:1px solid #d1dfe8;overflow:auto}nav button{background:none;padding:9px 0 11px;border:0;border-bottom:3px solid transparent;font-weight:600;color:#4d697c;white-space:nowrap}nav button[aria-selected=true]{color:#08587d;border-bottom-color:#087ca0}section{margin-top:20px}.box{background:white;border:1px solid #dce5eb;border-radius:9px;overflow:hidden}.meter{margin-left:auto;white-space:nowrap;color:#547085}progress{accent-color:#16776c;width:90px;height:7px}h2{font-size:17px}.step{gap:17px;padding:19px 24px;border-bottom:1px solid #e4eaf0}.step:last-child{border-bottom:0}.step label{cursor:pointer;display:flex;align-items:center;gap:12px}.step input{appearance:auto;width:18px;height:18px;accent-color:#187963;cursor:pointer;margin:0}.num{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;color:#638299}.desc{flex:1}.desc p{margin-top:3px;font-size:13.5px}.step:has(:checked){background:#f4fbf8}.step:has(:checked) h2{color:#176b59}.step .links{min-width:195px;justify-content:flex-end}.step a{padding:5px 0}.tools{flex-wrap:wrap;gap:10px;margin:0 0 15px}.tools input{min-width:190px;flex:1}select{max-width:100%}.plain{background:#fff;color:#135170;border:1px solid #c5d3df;border-radius:6px;padding:8px 12px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;background:#f0f5fa;color:#46627b;font-weight:600}th,td{border-bottom:1px solid #e6edf2;padding:12px 15px;vertical-align:top}td:first-child{font-weight:600}td code{font-family:Consolas,monospace;color:#5a7182;font-size:12px}td p{font-size:12px}td a{white-space:nowrap}.category{font-size:12px;display:inline-block;padding:3px 7px;border-radius:5px;background:#eef5fb;color:#235d82;white-space:nowrap}.category.pending{background:#fff2dc;color:#93500a}.foot{padding:13px 16px;justify-content:space-between;flex-wrap:wrap}.foot button:disabled{opacity:.45;cursor:default}.infos{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}.infos article{padding:20px}.infos b{font-size:15px}.infos p{margin-top:5px}footer{margin:24px 0;color:#587084;font-size:13px}.row svg{flex:none}[hidden]{display:none!important}
+@media(max-width:850px){.figures{grid-template-columns:repeat(4,1fr)}.figure{padding:9px 12px;border-bottom:1px solid #e3ebf1}.figure b{font-size:18px}.meter{display:none}.step{flex-wrap:wrap;align-items:flex-start;gap:10px 15px}.step label{margin-top:5px}.step .links{flex-basis:100%;justify-content:flex-start;padding-left:60px}.infos{grid-template-columns:1fr}.scroll table{min-width:745px}}
+@media(max-width:560px){.wrap{padding:22px 0}.hero h1{font-size:23px}.brand{font-size:16px}.tip{font-size:13px}.stamp{font-size:11px}.figure{flex-direction:column;align-items:flex-start;font-size:12px}.step{padding:16px 13px}.step .desc{flex-basis:70%}.step h2{font-size:16px}.links{gap:16px}.tools>*{flex:1 1 42%;min-width:90px}.tools input[type=search]{flex-basis:100%}nav{gap:17px}nav button{font-size:13px}.scroll table,.scroll tbody{display:block;min-width:0}.scroll thead{display:none}.scroll tr{display:flex;flex-wrap:wrap;gap:4px 14px;border-bottom:1px solid #dce5eb;padding:15px}.scroll td{display:block;border:0;padding:0}.scroll td:nth-child(3),.scroll td:nth-child(5){flex-basis:100%}.scroll td:last-child{margin-left:auto}}
+</style>
+</head>
+<body>
+<header><div><div class="brand"><svg width="33" height="33" viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="13" stroke="#77dfc1" stroke-width="3.5" stroke-dasharray="62 20" transform="rotate(-46 16 16)"/><circle cx="16" cy="16" r="7" stroke="#fff" stroke-width="3" stroke-dasharray="31 13" transform="rotate(133 16 16)"/><circle cx="16" cy="16" r="2.2" fill="#fff"/></svg>Sandex 360</div><div class="stamp"><span class="light"></span>本地模拟　/　12 月 17 日原型</div></div></header>
+<main class="wrap">
+<div class="hero row"><div><h1>双端验收</h1><p>PC 端 524 项　·　移动端 36 项　·　共 560 项操作</p></div>
+<div class="links"><a class="link primary" href="./index.html" target="_blank" rel="noopener"><span class="icon"></span>进入 PC 端</a>
+<a class="link" href="./mobile.html" target="_blank" rel="noopener"><span class="icon phone"></span>进入移动端</a></div></div>
+<div class="tip">建议用同一浏览器打开两端。另一页写入后，请先点“模拟数据已更新”并刷新，再继续操作。演练只用虚构数据，不会发送 OA、邮件或调用模型。</div>
+<div class="figures" id="figures" aria-label="按操作类别筛选"></div>
+<nav aria-label="验收视图"><button type="button" data-view="steps" aria-selected="true">建议验收顺序</button><button type="button" data-view="checklist">操作清单</button><button type="button" data-view="notes">八阶段说明</button>
+<div class="meter"><progress max="8" value="0"></progress><span id="count"></span></div></nav>
+<section id="steps" class="box"></section>
+<section id="checklist" hidden>
+<div class="tools"><input id="query" type="search" placeholder="搜索编号、页面、操作、事件或 E / N 编号" aria-label="搜索清单"><select id="device" aria-label="终端"><option value="">双端</option><option value="pc">PC 端</option><option value="mobile">移动端</option></select><select id="category" aria-label="操作类别"><option value="">全部类别</option></select><select id="page" aria-label="页面"><option value="">全部页面</option></select><button class="plain" id="clear">清除筛选</button></div>
+<div class="box"><div class="scroll"><table><thead><tr><th>编号</th><th>终端与页面</th><th>操作与事件</th><th>类别</th><th>本地处理</th><th>入口</th></tr></thead><tbody></tbody></table></div>
+<div class="foot"><span id="summary" aria-live="polite"></span><div class="links"><button id="prev" class="plain">上一页</button><button id="next" class="plain">下一页</button></div></div></div>
+</section>
+<section id="notes" hidden class="infos"></section>
+<footer>验收勾选只保存在当前浏览器，方便分次检查。勾选不代表测试通过。应用内的“重置模拟数据”只清除此版本的模拟记录。原型、前三类模拟版和原系统均保留。</footer>
+</main>
+<script type="application/json" id="source">__BINDINGS__</script>
+<script>
+const {bindings,pageNames}=JSON.parse(document.getElementById('source').textContent)
+const by=id=>document.getElementById(id)
+const escapeHtml=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const pc=(page,account='u13')=>'./index.html?account='+account+'&page='+page
+const mobile=tab=>'./mobile.html?account=u26&tab='+tab
+function href(page) {
+ if (page.startsWith('m-')) return mobile(page==='m-home'?'task':page.slice(2))
+ if (page==='login') return './index.html'
+ if (page==='global') return pc('workbench','u26')
+ const admin=['users','user-detail','roles','settings','org','org-sync','audit','score-adjust']
+ const user=['workbench','todo','survey','my-eval','assign-list','assign','my-report','my-history','team-result','compare','sub-report','history']
+ return pc(page,admin.includes(page)?'u14':page==='idp'?'u2':user.includes(page)?'u26':'u13')
+}
+const link=(name,url)=>'<a target="_blank" rel="noopener" href="'+escapeHtml(url)+'">'+escapeHtml(name)+' ↗</a>'
+const steps=[
+ ['先看消息，再从任务进入问卷','周明打开一份未提交的问卷，选一项评分并暂存。用移动端打开同一份任务，核对刚才的评分。',[['周明 · 任务',href('todo')],['移动端',mobile('task')]]],
+ ['提交豁免并切换到 HR 审核','周明为张三指定评价人。人数不足时填写豁免理由，提交后切换到郑 HR，在评价关系列表审核。取消确认不会发放任务。',[['指定评价人',href('assign')],['HR 审核',pc('rel-hr')]]],
+ ['新建独立项目','郑 HR 新建项目，输入名称，在对象池搜索 10012 并加入张三。可先保存草稿，重新打开后走完七步。发布后，在两端的“本地模拟”里切换到同名项目。',[['项目总览',pc('project')],['移动端',mobile('task')]]],
+ ['从交卷到计分','在新项目里，周明提交对张三的问卷。连续同分或过快作答会进入异常审核。HR 可退回重答或判定有效，再到计分核对查看有效样本与总分。',[['异常答卷',pc('anomaly')],['计分核对',pc('scoring')]]],
+ ['生成报告并核对阅读范围','郑 HR 为张三生成报告，核对授权对象。将报告切换为已授权，再用张三打开报告汇总。两页都要选同一项目。撤权后刷新，报告将不再可见。',[['报告管理',pc('report-list')],['张三 · 报告',pc('my-report','u1')]]],
+ ['查看历史对比并记录发展计划','回到 2026 年管理者领导力样例项目。周明查看团队和历史对比，王建国添加一个发展目标、勾选行动并记录反馈。刷新确认记录保留。',[['团队结果',href('team-result')],['发展计划',href('idp')]]],
+ ['核对模拟通知和数据导出','郑 HR 向指定的周明发送一条本地通知。切换账号查收，再回到导出页，取消勾选个人报告，导出 Excel 或 CSV 元数据。',[['通知与提醒',pc('notify')],['数据导出',pc('export')]]],
+ ['验证待确认规则','李超级在计分调整中修改一项分值并填写原因。保存申请后，原分保持不变。点“本地模拟 → 待确认记录”查看并撤回申请。',[['计分调整',href('score-adjust')],['系统设置',href('settings')]]]
+]
+let marks=[]
+const key='sandex:1217:acceptance:v2'
+try{const saved=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(saved)) marks=saved}catch{}
+const update=()=>{const count=document.querySelectorAll('#steps input:checked').length;by('count').textContent='已核对 '+count+' / 8';document.querySelector('progress').value=count}
+by('steps').innerHTML=steps.map(([title,desc,links],i)=>'<div class="step"><label><input aria-label="核对'+title+'" type="checkbox" '+(marks[i]?'checked':'')+'><span class="num">0'+(i+1)+'</span></label><div class="desc"><h2>'+title+'</h2><p>'+desc+'</p></div><div class="links">'+links.map(a=>link(...a)).join('')+'</div></div>').join('')
+by('steps').onchange=()=>{update();try{localStorage.setItem(key,JSON.stringify([...by('steps').querySelectorAll('input')].map(x=>x.checked)))}catch{}}
+update()
+by('notes').innerHTML=[
+ ['复刻双端界面','保留 12 月 17 日版 PC 和移动端页面。原系统和原型入口均可独立打开。'],
+ ['梳理操作与接口','按页面区分同名事件。编号 B001 至 B560 与第二阶段清单一致，E 和 N 仅用于对照。'],
+ ['建立模拟数据','两个入口共用浏览器本地存储。旧页面写入前检查记录版本，其他页面有修改时提示刷新。'],
+ ['直接复用与组合复用','模拟登录、任务、作答、审核和报告等流程。组合动作按提交顺序校验，取消确认不写入。'],
+ ['补齐原型所需字段','保留项目级规则、版本与提醒渠道。模型与题本在发布时保存快照，后续修改不影响已发布项目。'],
+ ['新增交互与待确认项','发展计划、外部归档和模板版本使用本地数据。调分和删除只记录申请，报告下载、打印保持关闭。'],
+ ['双端回归','检查同一浏览器续答、多项目隔离、退回重答、撤权和误操作。清单条数与浏览器用例数分开统计。'],
+ ['离线交付','关闭此页即可回到原系统。新项目模拟日期取开始日，旧样例日期沿用原型。跨设备同步、真实权限或消息投递均不在本次验收范围内。']
+].map(([t,s],i)=>'<article class="box"><b>0'+(i+1)+'　'+t+'</b><p>'+s+'</p></article>').join('')
+const views=['steps','checklist','notes']
+function display(v){for(const id of views)by(id).hidden=id!==v;for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',String(b.dataset.view===v))}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>display(b.dataset.view)
+const describe=b=>{
+ if (b.category==='规则待确认') {
+   if(b.event==='runAutoNow')return '仅核对到点名单，不自动开放报告。'
+   if(['projAdvance','doReject','dropSheet','impDel','saveScore','restoreScore','adjSave','adjOne','noop'].includes(b.event))return '说明影响后保存本地申请，保留原记录。'
+   return '下载、对外导出或打印暂未开放。'
+ }
+ if (b.category==='仅演示')return '仅切换本地身份或载入示例。'
+ if (b.event==='disabled')return '条件未满足，控件不可用。'
+ if (b.category==='纯前端')return '由页面处理，不访问接口。'
+ if (b.event==='impDoReport'||b.event==='impView')return '保留归档信息和 DOCX 摘录，不保存原文件。'
+ if (['testAI','regenSec','aiLogs'].includes(b.event))return '使用离线样例，不调用模型。'
+ return '使用本地模拟数据'
+}
+const categories=['直接复用','组合复用','需修改','建议新增','规则待确认','纯前端','仅演示']
+const clear=()=>{for(const id of ['query','device','category','page'])by(id).value=''}
+for(const c of categories){
+ const count=bindings.filter(b=>b.category===c).length
+ by('category').add(new Option(c,c))
+ const b=document.createElement('button')
+ b.className='figure'+(c==='规则待确认'?' pending':'')
+ b.innerHTML='<span>'+c+'</span><b>'+count+'</b>'
+ b.onclick=()=>{clear();by('category').value=c;display('checklist');render(0)}
+ by('figures').append(b)
+}
+for(const [id,title] of Object.entries(pageNames))by('page').add(new Option(title,id))
+let page=0
+function render(n){
+ const query=by('query').value.toLowerCase().trim()
+ const category=by('category').value,device=by('device').value,selected=by('page').value
+ const found=bindings.filter(b=>(!device||b.page.startsWith('m-')===(device==='mobile'))&&(!selected||b.page===selected)&&(!category||b.category===category)&&
+   [b.id,b.title,b.page,pageNames[b.page],b.event,b.category,...b.endpoints].join(' ').toLowerCase().includes(query))
+ page=n
+ const rows=found.slice(n*20,n*20+20)
+ document.querySelector('tbody').innerHTML=rows.map(b=>'<tr><td>'+b.id+'</td><td>'+(b.page.startsWith('m-')?'移动端':'PC')+' · '+escapeHtml(pageNames[b.page])+'</td><td>'+escapeHtml(b.title)+'<br><code>'+escapeHtml(b.event)+'</code></td><td><span class="category'+(b.category==='规则待确认'?' pending':'')+'">'+b.category+'</span></td><td>'+describe(b)+'<p>'+b.endpoints.join(' · ')+'</p></td><td>'+link('进入',href(b.page))+'</td></tr>').join('')
+ by('summary').textContent=found.length?'共 '+found.length+' 项　·　第 '+(page+1)+' / '+Math.ceil(found.length/20)+' 页':'没有匹配项，可清除筛选后重新查找。'
+ by('prev').disabled=!page;by('next').disabled=(page+1)*20>=found.length
+}
+for(const id of ['query','device','category','page'])by(id).oninput=()=>render(0)
+by('prev').onclick=()=>{render(page-1);by('checklist').scrollIntoView()}
+by('next').onclick=()=>{render(page+1);by('checklist').scrollIntoView()}
+by('clear').onclick=()=>{clear();render(0)}
+render(0)
+</script>
+</body></html>

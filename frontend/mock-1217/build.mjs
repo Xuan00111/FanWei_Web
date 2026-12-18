@@ -1,6 +1,7 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { build } from 'vite'
+import { bindings,pageNames } from './bindings.ts'
 
 const root = import.meta.dirname
 const out = resolve(root, 'dist')
@@ -34,3 +35,7 @@ async function bundle(page, entry) {
   console.log(page + '.html', Buffer.byteLength(document), 'bytes')
 }
 await Promise.all([bundle('index', 'desktop'), bundle('mobile', 'mobile')])
+const template=await readFile(resolve(root,'review/template.html'),'utf8')
+const source=JSON.stringify({bindings,pageNames}).replaceAll('<','\\u003c')
+await writeFile(resolve(out,'review.html'),template.replace('__BINDINGS__',()=>source))
+console.log('review.html',bindings.length,'actions')
