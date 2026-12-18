@@ -80,6 +80,8 @@ class Watermark(Input):
 
 
 class NoticeTemplate(Input):
+    title_mode: Literal["optional", "required", "hidden"] = "optional"
+    message_mode: Literal["optional", "required", "hidden"] = "optional"
     title: str = Field(default="", max_length=80)
     message: str = Field(default="", max_length=500)
 

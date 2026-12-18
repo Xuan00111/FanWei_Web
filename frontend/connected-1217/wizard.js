@@ -82,6 +82,10 @@ export async function wizard(ctx){
     locked=mode==='editProject'
     selected=resume
     const el=form()
+    const dept=el.querySelector('#bDept')
+    const syncTitle=()=>{dept.title=dept.selectedOptions[0]?.textContent||''}
+    dept.addEventListener('change',syncTitle)
+    syncTitle()
     const controls=el.nextElementSibling
     const headings=[...el.querySelectorAll(':scope > h3')]
     const noticesBox=el.querySelector('#readerSetup').previousElementSibling
@@ -112,11 +116,21 @@ export async function wizard(ctx){
     if(!source)el.elements.namedItem('max').value=params.data.max_raters
     Object.keys(noticeNames).forEach((k,i)=>{
       for(const [key,value] of [[k+'_title',notices[i].data.title],[noticeKey(k),notices[i].data.message]]){
-        el.elements.namedItem(key).value=source?source.notice_templates[key]||'':value
+        const input=el.elements.namedItem(key)
+        const mode=locked?'optional':notices[i].data[key.endsWith('_title')?'title_mode':'message_mode']
+        input.value=source&&mode!=='hidden'?source.notice_templates[key]||'':value
+        if(mode==='hidden')input.closest('label').hidden=true
+        if(mode==='required'){
+          input.required=true
+          input.before('（必填）')
+          const validate=()=>input.setCustomValidity(input.value.trim()?'':'请填写此通知字段')
+          input.addEventListener('input',validate)
+        }
       }
     })
     if(selected){
       for(const node of inputs(el)){
+        if(node.closest('label')?.hidden)continue
         const val=selected.fields[node.name]
         if(node.type==='checkbox')node.checked=Array.isArray(val)&&val.includes(node.value)
         else if(typeof val==='string')node.value=val
@@ -124,6 +138,8 @@ export async function wizard(ctx){
       el.querySelector('[name=readerAll]').dispatchEvent(new Event('input',{bubbles:true}))
       el.querySelector('[name=bank]').dispatchEvent(new Event('input',{bubbles:true}))
     }
+    for(const node of noticesBox.querySelectorAll('[required]'))node.dispatchEvent(new Event('input'))
+    if(!noticesBox.querySelector('label:not([hidden])'))noticesBox.insertAdjacentHTML('afterbegin','<p>本项目使用预设通知，无需填写。</p>')
     baseline=version()
     show(selected?.step||1)
   }

@@ -54,9 +54,11 @@ export async function settings(ctx){
   const services=admin?card('渠道配置检查','<p>检查本机是否填写了所需配置。此操作不会向外部服务发送请求。</p>'+
     [['sso','单点登录'],['roster','组织同步'],['delivery','OA 待办'],['email','邮件'],['ai','报告模型']].map(([k,v])=>
       tools(b('检查'+v,'checkService',k),'<span aria-live="polite"></span>')).join('')):''
+  const mode=(key,label,data)=>select(key,label,[['optional','显示 · 可选'],['required','显示 · 必填'],['hidden','隐藏 · 使用预设值']],data[key]||'optional')
   return tools(link('报告模板','templates','','','btn'),link('消息投递','deliveries','','','btn'),link('用户与权限','users','','','btn'))+
     controls+services+'<h2>默认通知模板</h2><div class="live-columns">'+codes.map((k,i)=>card(noticeNames[k]+' <small>V'+defaults[i].revision+'</small>',
-      field('title','标题',defaults[i].data.title,'maxlength="80"')+area('message','正文',defaults[i].data.message,500)+
+      field('title','标题',defaults[i].data.title,'maxlength="80"')+mode('title_mode','新建项目时的标题',defaults[i].data)+
+      area('message','正文',defaults[i].data.message,500)+mode('message_mode','新建项目时的正文',defaults[i].data)+
       tools(b('保存模板','saveNotice',k,'primary')))).join('')+'</div>'
 }
 

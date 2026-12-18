@@ -375,7 +375,20 @@ def save_draft(db, actor, payload, project):
     project.name, project.bank_id = payload.name.strip(), payload.bank_id
     project.rules = {**rules.model_dump(), "year": year}
     project.start_at, project.end_at = to_timestamp(payload.start_at), to_timestamp(payload.end_at)
-    project.notice_templates = {**(project.notice_templates or {}), **payload.templates.model_dump(exclude_unset=True)}
+    templates = payload.templates.model_dump(exclude_unset=True)
+    if creating:
+        from .workspace import config
+        for code in ("task", "assignment", "reminder", "report"):
+            preset_fields = config(db, "notice:" + code)["data"]
+            for field, key in (("title", code + "_title"), ("message", "assignment_reminder" if code == "assignment" else code)):
+                if field not in preset_fields:
+                    continue
+                mode = preset_fields.get(field + "_mode")
+                if mode == "hidden" or key not in templates:
+                    templates[key] = preset_fields[field]
+                if mode == "required" and not templates[key].strip():
+                    raise HTTPException(422, "请填写通知步骤的必填字段")
+    project.notice_templates = {**(project.notice_templates or {}), **templates}
     db.flush()
     if creating:
         db.add(ProjectOfficer(project_id=project.id, user_id=actor.id, granted_by=actor.id))

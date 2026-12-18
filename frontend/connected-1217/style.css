@@ -63,3 +63,10 @@ body[data-device=mobile] #app.platform .login-wrap{align-items:flex-start}
 body[data-device=mobile] .live .live-columns{grid-template-columns:minmax(0,1fr)}
 body[data-device=mobile] .live .phone{max-width:100%;box-shadow:none}
 @media(max-width:900px){.live .topbar .demo-flag,.live .topbar .avatar{display:none}.live .live-stats{grid-template-columns:1fr 1fr}}
+
+#bProject :is(#bDept,#bPosition,#bSearch) {
+  flex: 0 1 auto; width: auto; max-width: min(100%, 18rem); min-width: 9rem;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#bProject #bSearch { width: 14rem; }
+#bProject label[hidden] { display: none; }
