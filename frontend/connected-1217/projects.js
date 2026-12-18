@@ -41,6 +41,8 @@ export async function progress(ctx){
   const {project:p,menu}=scoped(ctx,await request('/projects'))
   if(!p)return menu
   return menu+tools(link('读者与提醒设置','rules','',p.id,'btn'),link('通知与提醒','notify','',p.id,'btn'),
+    '<a class="btn" href="?page=audit&amp;action=催办&amp;reference='+enc(p.id)+'">催办记录</a>',
+    '<a class="btn" href="?page=deliveries&amp;event=task_reminder&amp;project='+enc(p.id)+'">催办与延期投递结果</a>',
     link('组织变动及申请','changes','',p.id,'btn'),link('异常与计分','scores','',p.id,'btn'))+
     await showProgress({...ctx,project:p.id})
 }
