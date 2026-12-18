@@ -128,6 +128,14 @@ def task_message(project, task, subject_name, end, *, reminder=False):
              .strftime("%Y-%m-%d %H:%M（北京时间）") if end else "未设置")
     values = {"被评价人": subject_name, "项目名": project.name, "截止时间": until}
     text = f"第 {task.attempt} 轮 · {body}" + (f"\n{extra}" if extra else "")
+    # A shortened custom template must still identify the task in a stand-alone notification.
+    if "{项目名}" not in text:
+        text += " 项目：《{项目名}》。"
+    relation = {"up": "下属", "down": "上级", "peer": "同级", "self": "自评"}[task.relation]
+    if "{被评价人}" not in text or relation not in text:
+        text += f" 评价对象：{relation}【{{被评价人}}】。"
+    if "{截止时间}" not in text:
+        text += " 截止时间：{截止时间}。"
     # One pass: names and project titles may themselves contain braces.
     return re.sub(r"\{(被评价人|项目名|截止时间)\}", lambda m: values[m[1]], text)
 

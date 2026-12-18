@@ -406,6 +406,7 @@ async function relationships({ id, project, staff, main, grid, action, status, l
     ${data.feedback ? `<p class="alert warn">补正要求 · ${esc(data.feedback)}</p>` : ''}
     ${data.unavailable_count ? '<p class="alert warn">名单中有人员不在当前可选范围，请核对组织变动。</p>' : ''}
     ${editable && central ? `<p>平级限同部门，下属限直接下属。各组按最低人数检查，可在总人数上限内多选。${data.allow_exemption ? '缺额须逐组书面说明' : '本项目禁止豁免'}。</p>` : editable ? '<p>请手选熟悉被评人工作的同事。平级优先选择同一直属上级的同事，下属优先选择直接下属。以下仅为选人提示。</p>' : ''}
+    ${staff && data.weights ? '<p>评价权重 · '+Object.entries(relationName).map(([k,v])=>esc(v)+' '+esc(data.weights[k])+'%').join(' · ')+'</p>' : ''}
     <p id="bShort">${summary(candidates.map(u => selected.get(u.id)).filter(Boolean))}</p>
     <div class="tools"><input id="bCandidate" type="search" aria-label="搜索评价人" placeholder="搜索姓名、部门或编号"></div>
     <div id="bCandidates">${groupedRows}</div>
