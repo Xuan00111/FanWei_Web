@@ -41,13 +41,15 @@ function grid(headers,rows) {
     for(const cell of row.cells) if(cell.colSpan===1) cell.dataset.label=headers[cell.cellIndex]
   return node.innerHTML
 }
-function logo(brand,white=false) {
-  return brand.logo ? `<img height="${brand.height}" src="${e(brand.logo)}" alt="企业标识">` : window.logoHtml(white?26:34,white)
+function logo(brand,white=false,compact=false) {
+  const height=compact?17:white?26:34
+  if(!brand.logo)return window.logoHtml(height,white)
+  return `<span class="brand-logo${white?' on-dark':''}"><img height="${compact?height:brand.height}" src="${e(brand.logo)}" alt="${e(brand.name)}"></span>`
 }
 function login({root,brand,flags,accounts,mobile,query}) {
   const target=new URLSearchParams()
   for(const key of ['page','id','project']) if(query.has(key)) target.set(key,query.get(key))
-  document.title='登录 · '+brand.name
+  document.title='登录 · Sendex 360 · '+brand.name
   root.className='platform'
   root.innerHTML=`<main class="login-wrap"><div class="login-card">
     <div class="brand-top">${logo(brand)}</div><h1>${e(brand.name)}${mobile?' · 移动端':''}</h1>
@@ -130,14 +132,14 @@ export async function start(env){
     location.replace(location.pathname)
   }
   action('logout',()=>leave('/auth/logout'))
-  document.title=(Object.hasOwn(labels,page)?labels[page]:'工作台')+' · '+brand.name
+  document.title=(Object.hasOwn(labels,page)?labels[page]:'工作台')+' · Sendex 360 · '+brand.name
   root.className='connected live'
   const navigation=groups.map(([title,...items])=>`<div class="grp">${title}</div>`+
     items.map(k=>link(labels[k],k,'','',page===k?'on':'')).join('')).join('')
   const tab=['inbox','me','reports','history','my-report','idp','team'].includes(page)?(page==='inbox'?'inbox':'me'):'tasks'
   const badge=`<a data-inbox href="?page=inbox" class="bell">消息 <span class="badge">…</span></a>`
   root.innerHTML=mobile?`<div class="phone"><header class="ph-head">
-    ${!['inbox','tasks','me'].includes(page)?link('‹',tab,'','','mback'):''}
+    ${!['inbox','tasks','me'].includes(page)?link('‹',tab,'','','mback'):logo(brand,true,true)}
     <b>${e(labels[page]||'测评')}</b><small>${e(user.name)} · ${e(roles[user.role])}</small></header>
     <main class="ph-body" id="m-body"></main>
     <nav class="tabbar">${['inbox','tasks','me'].map((k,i)=>link(['消息','任务','我的'][i],k,'','',tab===k?'on':'')).join('')}</nav></div>`:

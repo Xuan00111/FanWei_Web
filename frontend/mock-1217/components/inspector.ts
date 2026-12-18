@@ -11,7 +11,7 @@ export function inspector(app: Prototype, device: Device, store: LocalStore) {
   panel.className = 'mock-review'
   panel.setAttribute('aria-labelledby','mock-title')
   panel.innerHTML = `
-    <header><div><small>Sandex 360　/　12 月 17 日原型</small><h2 id="mock-title">本地模拟</h2></div>
+    <header><div><small>Sendex 360　/　12 月 17 日原型</small><h2 id="mock-title">本地模拟</h2></div>
       <button type="button" data-close aria-label="关闭">×</button></header>
     <main>
       <p>仅使用虚构数据，不连接服务器，不发送 OA 或邮件。请勿上传真实人员资料。<span data-storage></span></p>

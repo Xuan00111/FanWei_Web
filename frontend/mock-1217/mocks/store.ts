@@ -1,6 +1,6 @@
 import type { Prototype, RecordData } from '../runtime.ts'
 
-export const KEY = 'sandex:1217:mock:v2'
+export const KEY = 'sendex:1217:mock:v2'
 export type StoragePort = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 export interface LocalData {
   version: string
@@ -28,7 +28,18 @@ export class StorageFailure extends Error {
 export function browserStorage(): StoragePort | undefined {
   try {
     const storage = window.localStorage
-    storage.getItem(KEY)
+    // Only import a single, recognizable 12/17 v2 store. Do not touch the earlier edition.
+    if (storage.getItem(KEY) === null && !storage.getItem(KEY + ':imported')) {
+      const previous = Object.keys(storage).filter(k => k.endsWith(':1217:mock:v2'))
+      if (previous.length === 1) {
+        const raw = storage.getItem(previous[0])
+        const value = raw && JSON.parse(raw)
+        if (value?.version && value.state && value.read && value.database && value.metadata) {
+          storage.setItem(KEY, raw!)
+          storage.setItem(KEY + ':imported','1')
+        }
+      }
+    }
     return storage
   } catch { return undefined }
 }

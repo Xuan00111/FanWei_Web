@@ -1,5 +1,9 @@
 .live .topbar .right>a{color:#fff}
 .live .ph-head small{margin-left:auto;opacity:.9}
+.live .ph-head .brand-logo{padding:3px 5px}
+.live .ph-head .brand-logo img{max-width:76px}
+.live .ph-head b,.live .ph-head small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.live .ph-head b{flex-shrink:0;max-width:60%}
 .live .live-tabs,.live .live-stats,.live .live-form>.tools,.live main>.tools{margin-bottom:14px}
 .live .live-form{display:grid;gap:12px;min-width:0}
 .live .live-form h3,.live .live-form p,.live .live-form textarea,.live .live-form>.tools:last-child{margin:0}

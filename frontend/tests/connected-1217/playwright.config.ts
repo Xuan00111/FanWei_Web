@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test'
 
-const python=process.env.SANDEX_PYTHON || (process.platform==='win32'?'../backend/.venv/Scripts/python.exe':'../backend/.venv/bin/python')
+const python=process.env.SENDEX_PYTHON || (process.platform==='win32'?'../backend/.venv/Scripts/python.exe':'../backend/.venv/bin/python')
 const baseURL='http://127.0.0.1:18017'
 export default defineConfig({
   workers:1, timeout:65000, expect:{timeout:8500},

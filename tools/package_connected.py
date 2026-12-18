@@ -10,7 +10,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "frontend/connected-1217/dist"
 MAC_HASH = "1c59b182c4ba06d004b5f03d5e6c91349002d5dea6a11df15fef00db25b0fa69"
-PREFIX = "Sandex360-1217/"
+PREFIX = "Sendex360-1217/"
 WIN_START = r"""@echo off
 chcp 65001 >nul
 pushd "%~dp0"
@@ -101,25 +101,31 @@ def windows(archive):
         build(path, runtime_only=True)
         with ZipFile(path) as runtime:
             for name in runtime.namelist():
-                if name.startswith("Sandex360/runtime/"):
+                if name.startswith("Sendex360/runtime/"):
                     add(archive, name.split("/", 1)[1], runtime.read(name))
     add(archive, "start.cmd", WIN_START.replace("\n", "\r\n"))
     add(archive, "check.cmd", '@echo off\r\n"%~dp0runtime\\python.exe" -X utf8 -B "%~dp0tools\\run_connected.py" --check\r\npause\r\n')
 
 
 def mac(archive, kit):
-    if not kit.is_file() or sha(kit) != MAC_HASH:
-        raise ValueError("Expected the original, unchanged Sandex360-Mac-v2 offline runtime kit")
+    if kit is None:
+        kit = next((p for p in ROOT.parent.glob("*360-Mac-修复版/*360-Mac.zip")
+                    if p.is_file() and sha(p) == MAC_HASH), None)
+    if not kit or not kit.is_file() or sha(kit) != MAC_HASH:
+        raise ValueError("Provide the verified macOS v2 runtime ZIP with --mac-kit")
     payload(archive, "Support/")
     with ZipFile(kit) as dep:
-        prefix = "Sandex360-Mac-v2/Support/"
+        loader_path, = (n for n in dep.namelist() if n.endswith("/Support/launch.py"))
+        prefix = loader_path.removesuffix("launch.py")
         for name in dep.namelist():
             if not name.startswith(prefix) or name.endswith("/"):
                 continue
             rel = name[len(prefix):]
             if rel.startswith(("packages/", "wheels/", "Installer/")):
                 add(archive, "Support/" + rel, dep.read(name))
-        loader = dep.read(prefix + "launch.py").decode().replace("local_trial.py", "run_connected.py")
+        runtime_name = prefix.split("360-Mac-v2/")[0]
+        loader = dep.read(loader_path).decode().replace("local_trial.py", "run_connected.py")
+        loader = loader.replace(runtime_name, "Sendex").replace(runtime_name.lower(), "sendex")
         compile(loader, "launch.py", "exec")
         add(archive, "Support/launch.py", loader)
     add(archive, "start.command", MAC_START, True)
@@ -130,12 +136,12 @@ def source(archive):
     names = []
     for name in tracked():
         if not name.startswith(("frontend/", "backend/", "tools/", "docs/接口文档/C组计分/",
-                                "docs/开发与交付/1217")):
+                                "docs/开发与交付/1217", "docs/项目资料/04-产品原型/")):
             continue
         path = ROOT / name
         if any(x in path.parts for x in ("node_modules", "dist", ".venv", "__pycache__")):
             continue
-        if path.suffix.lower() not in {".html", ".ts", ".js", ".mjs", ".py", ".css", ".xlsx", ".json",
+        if name != "docs/项目资料/04-产品原型/360系统原型-源码包.zip" and path.suffix.lower() not in {".html", ".ts", ".js", ".mjs", ".py", ".css", ".xlsx", ".json",
                                         ".txt", ".md", ".svg", ".cmd", ".command", ".png", ".conf"}:
             continue
         add(archive, name, path, name.endswith(".command"))
@@ -151,7 +157,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("output", type=Path)
     cli.add_argument("--target", choices=("all", "windows", "mac", "source"), default="all")
-    cli.add_argument("--mac-kit", type=Path, default=ROOT.parent / "Sandex360-Mac-修复版/Sandex360-Mac.zip")
+    cli.add_argument("--mac-kit", type=Path, help="Original macOS v2 runtime ZIP, verified by SHA-256")
     args = cli.parse_args()
     for name in ("index.html", "mobile.html", "templates/model.xlsx", "templates/roster.xlsx", "templates/questions.xlsx"):
         if not (UI / name).is_file():
@@ -162,7 +168,7 @@ def main():
                                ("source", "Source", source)):
         if args.target not in ("all", target):
             continue
-        path = args.output / f"Sandex360-1217-{suffix}.zip"
+        path = args.output / f"Sendex360-1217-{suffix}.zip"
         with TemporaryDirectory(dir=args.output) as tmp:
             building = Path(tmp) / path.name
             with ZipFile(building, "x") as archive:

@@ -6,7 +6,7 @@ for %%F in (review.html index.html mobile.html) do (
   if %%~zF EQU 0 goto missing
 )
 if /i "%~1"=="--check" (
-  echo Sandex 360: three offline pages found.
+  echo Sendex 360: three offline pages found.
 ) else (
   start "" "%CD%\review.html"
   if errorlevel 1 goto missing

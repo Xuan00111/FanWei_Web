@@ -2,7 +2,7 @@
 
 2026-12-16 · 基线 `origin/main@25d99c7` · 工作分支 `codex/c-review-scoring-1216`
 
-本轮从评审末尾的三个阶段开始。以源码仓库 [C 组接口 v0.5](https://github.com/Xuan00111/FanWei_Web/blob/354761b4f736d5a576c736ab584e77aa55080d08/docs/接口文档/C组计分/README.md) 为对外约定，以《Sandex 360 工程师 C 模块设计》v0.4 的场景为验收依据。主线的 22 个后端测试已通过。A、B、D 尚未合并的实现只用于核对交接，避免把各分支的功能一起并进来。
+本轮从评审末尾的三个阶段开始。以源码仓库 [C 组接口 v0.5](https://github.com/Xuan00111/FanWei_Web/blob/354761b4f736d5a576c736ab584e77aa55080d08/docs/接口文档/C组计分/README.md) 为对外约定，以《Sendex 360 工程师 C 模块设计》v0.4 的场景为验收依据。主线的 22 个后端测试已通过。A、B、D 尚未合并的实现只用于核对交接，避免把各分支的功能一起并进来。
 
 ## 开发顺序
 

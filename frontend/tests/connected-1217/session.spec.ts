@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { createHash } from 'node:crypto'
 
 const demo='demo-project'
 const go=async(page:Page,view:string,mobile=false)=>{
@@ -15,13 +16,31 @@ const login=async(page:Page,uid:string)=>{
 }
 const btn=(page:Page,name:string)=>page.getByRole('button',{name,exact:true})
 
+async function checkLogo(page:Page, selector:string){
+  const mark=page.locator(selector)
+  await expect(mark).toBeVisible()
+  await expect(mark).toHaveAttribute('alt','Sendex 360')
+  const {src,width,height,ratio}=await mark.evaluate(async (img:HTMLImageElement)=>{
+    await img.decode()
+    const rect=img.getBoundingClientRect()
+    return {src:img.src,width:img.naturalWidth,height:img.naturalHeight,ratio:rect.width/rect.height}
+  })
+  expect([width,height]).toEqual([846,242])
+  expect(Math.abs(ratio-width/height)).toBeLessThan(.04)
+  expect(createHash('sha256').update(Buffer.from(src.split(',')[1],'base64')).digest('hex'))
+    .toBe('9dc39781b105564ce0c76504657b1d80ae53c8baa6c4ce88de1b16dcadc13bc4')
+}
+
 test('PC 登录、业务菜单与管理权限均从 FastAPI 读取',async({page})=>{
   const errors:string[]=[]
   page.on('pageerror',e=>errors.push(e.message))
   await page.goto('/')
   await expect(page.locator('.login-card')).toBeVisible()
+  await checkLogo(page,'.login-card .brand-logo img')
   await page.locator('[data-arg=hr-demo]').click()
   await expect(page.locator('.sidebar')).toBeVisible()
+  await checkLogo(page,'.topbar .brand-logo img')
+  await expect(page).toHaveTitle(/Sendex 360/)
   for(const route of ['inbox','projects','model','qbank','progress','relations','notify','rules','tasks','reports','jobs',
     'templates','scores','scores&project='+demo,'reports&project='+demo,'talent','talent&project='+demo,'people','audit',
     'deliveries','settings','compare','team','export','import','archives','changes']){
@@ -34,8 +53,10 @@ test('PC 登录、业务菜单与管理权限均从 FastAPI 读取',async({page}
 test('移动端登录、底栏导航与本人计划',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await page.goto('/mobile.html')
+  await checkLogo(page,'.login-card .brand-logo img')
   await page.locator('[data-arg=subject-one]').click()
   await expect(page.locator('.tabbar a')).toHaveCount(3)
+  await checkLogo(page,'.ph-head .brand-logo img')
   for(const route of ['inbox','tasks','me','reports','history','idp']){
     await go(page,route,true)
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)

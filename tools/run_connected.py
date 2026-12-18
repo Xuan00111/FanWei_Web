@@ -19,7 +19,7 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False):
             del os.environ[key]
     data.mkdir(exist_ok=True, parents=True)
     url = f"http://127.0.0.1:{port}"
-    os.environ.update(DATABASE_URL="sqlite:///" + (data / "sandex-connected-1217.sqlite3").resolve().as_posix(),
+    os.environ.update(DATABASE_URL="sqlite:///" + (data / "sendex-connected-1217.sqlite3").resolve().as_posix(),
                       DEMO_MODE="true", COOKIE_SECURE="false", PUBLIC_URL=url)
     sys.path.insert(0, str(ROOT / "backend"))
     import uvicorn
@@ -41,11 +41,11 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False):
                         raise RuntimeError("Demo data missing")
         asyncio.run(verify())
         engine.dispose()
-        print("OK - Sandex 360 / UI / API / SQLite")
+        print("OK - Sendex 360 / UI / API / SQLite")
         return
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.mount("/", StaticFiles(directory=dist, html=True), name="connected")
-    print(f"Sandex 360 PC   {url}/\nMobile          {url}/mobile.html", flush=True)
+    print(f"Sendex 360 PC   {url}/\nMobile          {url}/mobile.html", flush=True)
     if open_browser:
         def launch():
             import time
@@ -71,7 +71,7 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     if args.temporary or args.check:
-        with tempfile.TemporaryDirectory(prefix="sandex-test-", ignore_cleanup_errors=True) as tmp:
+        with tempfile.TemporaryDirectory(prefix="sendex-test-", ignore_cleanup_errors=True) as tmp:
             serve(Path(tmp), args.port, args.open, args.check)
     else:
-        serve(Path.home() / ".sandex360" / "connected-1217", args.port, args.open)
+        serve(Path.home() / ".sendex360" / "connected-1217", args.port, args.open)

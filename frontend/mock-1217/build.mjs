@@ -15,7 +15,7 @@ async function bundle(page, entry) {
       root, configFile: false, publicDir: false,
       build: {
         write: false, minify: false, cssMinify: false, target: 'es2022',
-        lib: { entry: resolve(root, entry + '.ts'), formats: ['iife'], name: 'Sandex' },
+        lib: { entry: resolve(root, entry + '.ts'), formats: ['iife'], name: 'Sendex' },
         rollupOptions: { output: { inlineDynamicImports: true } },
       },
     }),
@@ -35,7 +35,12 @@ async function bundle(page, entry) {
   console.log(page + '.html', Buffer.byteLength(document), 'bytes')
 }
 await Promise.all([bundle('index', 'desktop'), bundle('mobile', 'mobile')])
-const template=await readFile(resolve(root,'review/template.html'),'utf8')
+const [template,branding]=await Promise.all([
+  readFile(resolve(root,'review/template.html'),'utf8'),
+  readFile(resolve(root,'../prototype-1217/js/logo.js'),'utf8'),
+])
+const companyMark=branding.match(/var DEFAULT_LOGO = '(data:image\/png;base64,[A-Za-z0-9+/=]+)'/)?.[1]
+if(!companyMark || !template.includes('__COMPANY_MARK__'))throw Error('请核对企业标识')
 const source=JSON.stringify({bindings,pageNames}).replaceAll('<','\\u003c')
-await writeFile(resolve(out,'review.html'),template.replace('__BINDINGS__',()=>source))
+await writeFile(resolve(out,'review.html'),template.replace('__COMPANY_MARK__',companyMark).replace('__BINDINGS__',()=>source))
 console.log('review.html',bindings.length,'actions')

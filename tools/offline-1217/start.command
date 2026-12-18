@@ -8,7 +8,7 @@ for page in review.html index.html mobile.html; do
   fi
 done
 if [ "${1:-}" = "--check" ]; then
-  printf '%s\n' 'Sandex 360: three offline pages found.'
+  printf '%s\n' 'Sendex 360: three offline pages found.'
   exit 0
 fi
 exec /usr/bin/open "$PWD/review.html"

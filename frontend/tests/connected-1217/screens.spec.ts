@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test'
 import {join} from 'node:path'
 test('取样核对双端布局',async({page})=>{
-  const dir=process.env.SANDEX_SHOTS
+  const dir=process.env.SENDEX_SHOTS
   test.skip(!dir,'仅在指定验收目录时生成截图')
   for(const [uid,view,label,width] of [
     ['hr-demo','inbox','01-inbox',1440],['hr-demo','projects','02-projects',1440],

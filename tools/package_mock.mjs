@@ -147,7 +147,7 @@ async function pagesAt(dir) {
 }
 
 async function packageOne(platform,source,html) {
-  const folder='Sandex360-'+targets[platform]
+  const folder='Sendex360-'+targets[platform]
   const suffix=platform==='windows'?'cmd':'command'
   const bundle=new Map(html)
   for (const name of ['README.txt','start.'+suffix,'package.'+suffix]) {
@@ -166,7 +166,7 @@ async function packageOne(platform,source,html) {
 
 if (args.check) {
   const [source,html]=await Promise.all([sources(),pagesAt(resolve(root,'..'))])
-  console.log('Sandex 360:',source.size,'source files;',html.size,'offline pages.')
+  console.log('Sendex 360:',source.size,'source files;',html.size,'offline pages.')
 } else {
   if (!args['skip-build']) await build()
   const [source,html]=await Promise.all([sources(),pagesAt(join(front,'mock-1217','dist'))])

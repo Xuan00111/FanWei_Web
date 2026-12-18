@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Sandex 360 · 双端验收</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Sendex 360 · 双端验收</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:14px/1.65 "Microsoft YaHei",system-ui,sans-serif;color:#1c354d;background:#f4f7fa}header{color:#f5fbff;background:#133e5c}header>div,.wrap{width:min(1160px,93vw);margin:auto}header>div,.row,nav,.tools,.step,.foot,.links,.meter,.brand{display:flex;align-items:center;gap:12px}header>div{height:66px;justify-content:space-between}.brand{font-size:19px;font-weight:700;white-space:nowrap}.stamp{font-size:13px;color:#c6dfed}.light{display:inline-block;height:9px;width:9px;background:#75dfbf;border-radius:50%;margin-right:8px}.wrap{padding:36px 0 40px}.hero{justify-content:space-between;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:29px;line-height:1.4;letter-spacing:.5px;margin-bottom:6px}p,.muted{color:#567085}a,button,input,select{font:inherit}button,select,.link{cursor:pointer}a{color:#075987;text-decoration:none;font-weight:600}a:hover{text-decoration:underline}a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #41b8b3;outline-offset:2px}.links{white-space:nowrap;flex-wrap:wrap}.link,select,input[type=search]{background:white;border:1px solid #c9d8e4;border-radius:7px;color:#164e70;padding:9px 14px}.link{display:inline-flex;align-items:center;justify-content:center;gap:13px}.primary{background:#10618c;color:white;border-color:#10618c}.link:hover{background:#eff7fe;text-decoration:none}.primary:hover{background:#0b4868}.icon{border:1.6px solid currentColor;width:20px;height:13px;position:relative;border-radius:2px;display:inline-block}.icon::after{position:absolute;bottom:-5px;left:3px;right:3px;height:1.5px;background:currentColor;content:""}.icon.phone{width:12px;height:18px;border-radius:3px}.phone::after{height:1px;bottom:2px}.tip{margin:22px 0;padding:12px 16px;background:#e7f2f8;border-left:3px solid #387c9f;color:#284f66}.figures{display:grid;grid-template-columns:repeat(7,1fr);border:1px solid #dce5eb;border-radius:9px;overflow:hidden;background:#fff}.figure{background:none;border:0;border-right:1px solid #e3ebf1;color:#375268;padding:15px 18px;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.figure:last-child{border:0}.figure b{font-size:21px;color:#103b58;font-variant-numeric:tabular-nums}.figure:hover{background:#ecf5fa}.figure.pending b,.pending{color:#a65116}nav{gap:28px;margin-top:23px;border-bottom:1px solid #d1dfe8;overflow:auto}nav button{background:none;padding:9px 0 11px;border:0;border-bottom:3px solid transparent;font-weight:600;color:#4d697c;white-space:nowrap}nav button[aria-selected=true]{color:#08587d;border-bottom-color:#087ca0}section{margin-top:20px}.box{background:white;border:1px solid #dce5eb;border-radius:9px;overflow:hidden}.meter{margin-left:auto;white-space:nowrap;color:#547085}progress{accent-color:#16776c;width:90px;height:7px}h2{font-size:17px}.step{gap:17px;padding:19px 24px;border-bottom:1px solid #e4eaf0}.step:last-child{border-bottom:0}.step label{cursor:pointer;display:flex;align-items:center;gap:12px}.step input{appearance:auto;width:18px;height:18px;accent-color:#187963;cursor:pointer;margin:0}.num{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;color:#638299}.desc{flex:1}.desc p{margin-top:3px;font-size:13.5px}.step:has(:checked){background:#f4fbf8}.step:has(:checked) h2{color:#176b59}.step .links{min-width:195px;justify-content:flex-end}.step a{padding:5px 0}.tools{flex-wrap:wrap;gap:10px;margin:0 0 15px}.tools input{min-width:190px;flex:1}select{max-width:100%}.plain{background:#fff;color:#135170;border:1px solid #c5d3df;border-radius:6px;padding:8px 12px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;background:#f0f5fa;color:#46627b;font-weight:600}th,td{border-bottom:1px solid #e6edf2;padding:12px 15px;vertical-align:top}td:first-child{font-weight:600}td code{font-family:Consolas,monospace;color:#5a7182;font-size:12px}td p{font-size:12px}td a{white-space:nowrap}.category{font-size:12px;display:inline-block;padding:3px 7px;border-radius:5px;background:#eef5fb;color:#235d82;white-space:nowrap}.category.pending{background:#fff2dc;color:#93500a}.foot{padding:13px 16px;justify-content:space-between;flex-wrap:wrap}.foot button:disabled{opacity:.45;cursor:default}.infos{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}.infos article{padding:20px}.infos b{font-size:15px}.infos p{margin-top:5px}footer{margin:24px 0;color:#587084;font-size:13px}.row svg{flex:none}[hidden]{display:none!important}
 @media(max-width:850px){.figures{grid-template-columns:repeat(4,1fr)}.figure{padding:9px 12px;border-bottom:1px solid #e3ebf1}.figure b{font-size:18px}.meter{display:none}.step{flex-wrap:wrap;align-items:flex-start;gap:10px 15px}.step label{margin-top:5px}.step .links{flex-basis:100%;justify-content:flex-start;padding-left:60px}.infos{grid-template-columns:1fr}.scroll table{min-width:745px}}
 @media(max-width:560px){.wrap{padding:22px 0}.hero h1{font-size:23px}.brand{font-size:16px}.tip{font-size:13px}.stamp{font-size:11px}.figure{flex-direction:column;align-items:flex-start;font-size:12px}.step{padding:16px 13px}.step .desc{flex-basis:70%}.step h2{font-size:16px}.links{gap:16px}.tools>*{flex:1 1 42%;min-width:90px}.tools input[type=search]{flex-basis:100%}nav{gap:17px}nav button{font-size:13px}.scroll table,.scroll tbody{display:block;min-width:0}.scroll thead{display:none}.scroll tr{display:flex;flex-wrap:wrap;gap:4px 14px;border-bottom:1px solid #dce5eb;padding:15px}.scroll td{display:block;border:0;padding:0}.scroll td:nth-child(3),.scroll td:nth-child(5){flex-basis:100%}.scroll td:last-child{margin-left:auto}}
+.company-mark{width:auto;height:24px;box-sizing:content-box;display:block;background:#fff;padding:3px 7px;border-radius:4px}@media(max-width:560px){.company-mark{height:17px;padding:2px 4px}.brand{white-space:nowrap}.stamp{letter-spacing:0}}
 </style>
 </head>
 <body>
-<header><div><div class="brand"><svg width="33" height="33" viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="13" stroke="#77dfc1" stroke-width="3.5" stroke-dasharray="62 20" transform="rotate(-46 16 16)"/><circle cx="16" cy="16" r="7" stroke="#fff" stroke-width="3" stroke-dasharray="31 13" transform="rotate(133 16 16)"/><circle cx="16" cy="16" r="2.2" fill="#fff"/></svg>Sandex 360</div><div class="stamp"><span class="light"></span>本地模拟　/　12 月 17 日原型</div></div></header>
+<header><div><div class="brand"><img class="company-mark" src="__COMPANY_MARK__" alt="" width="84" height="24">Sendex 360</div><div class="stamp"><span class="light"></span>本地模拟　/　12 月 17 日原型</div></div></header>
 <main class="wrap">
 <div class="hero row"><div><h1>双端验收</h1><p>PC 端 524 项　·　移动端 36 项　·　共 560 项操作</p></div>
 <div class="links"><a class="link primary" href="./index.html" target="_blank" rel="noopener"><span class="icon"></span>进入 PC 端</a>
@@ -57,8 +58,22 @@ const steps=[
  ['验证待确认规则','李超级在计分调整中修改一项分值并填写原因。保存申请后，原分保持不变。点“本地模拟 → 待确认记录”查看并撤回申请。',[['计分调整',href('score-adjust')],['系统设置',href('settings')]]]
 ]
 let marks=[]
-const key='sandex:1217:acceptance:v2'
-try{const saved=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(saved)) marks=saved}catch{}
+const key='sendex:1217:acceptance:v2'
+try{
+  let raw=localStorage.getItem(key)
+  if(raw===null){
+    const old=Object.keys(localStorage).filter(k=>k.endsWith(':1217:acceptance:v2'))
+    if(old.length===1){
+      const existing=JSON.parse(localStorage.getItem(old[0])||'null')
+      if(Array.isArray(existing)&&existing.length===8&&existing.every(v=>typeof v==='boolean')){
+        raw=JSON.stringify(existing)
+        localStorage.setItem(key,raw)
+      }
+    }
+  }
+  const saved=JSON.parse(raw||'[]')
+  if(Array.isArray(saved)) marks=saved
+}catch{}
 const update=()=>{const count=document.querySelectorAll('#steps input:checked').length;by('count').textContent='已核对 '+count+' / 8';document.querySelector('progress').value=count}
 by('steps').innerHTML=steps.map(([title,desc,links],i)=>'<div class="step"><label><input aria-label="核对'+title+'" type="checkbox" '+(marks[i]?'checked':'')+'><span class="num">0'+(i+1)+'</span></label><div class="desc"><h2>'+title+'</h2><p>'+desc+'</p></div><div class="links">'+links.map(a=>link(...a)).join('')+'</div></div>').join('')
 by('steps').onchange=()=>{update();try{localStorage.setItem(key,JSON.stringify([...by('steps').querySelectorAll('input')].map(x=>x.checked)))}catch{}}

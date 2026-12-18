@@ -37,13 +37,13 @@ def build(target, *, runtime_only=False):
     site = Path(sysconfig.get_path("purelib")).resolve()
     lib = Path(sysconfig.get_path("stdlib")).resolve()
     binary = Path(sys._base_executable).parent
-    prefix = "Sandex360/"
+    prefix = "Sendex360/"
     def git(*args):
         if runtime_only and not (ROOT / ".git").exists():
             return "source"
         return subprocess.check_output(["git", *args], cwd=ROOT).decode("utf-8").strip()
     version = git("rev-parse", "HEAD")
-    versions = [f"Sandex 360  {version}", f"Python {sys.version.split()[0]} / Windows 64-bit", ""]
+    versions = [f"Sendex 360  {version}", f"Python {sys.version.split()[0]} / Windows 64-bit", ""]
     target.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(target, "x", compression=ZIP_DEFLATED, compresslevel=4) as zipped:
         def put(name, source):

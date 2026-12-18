@@ -80,7 +80,7 @@ def main():
     if not (UI / "index.html").is_file():
         raise SystemExit("缺少网页文件，请解压整个试跑包。源码版请先构建 frontend。")
     with ExitStack() as stack:
-        tmp = Path(stack.enter_context(TemporaryDirectory(prefix="sandex-local-")))
+        tmp = Path(stack.enter_context(TemporaryDirectory(prefix="sendex-local-")))
         sock, site = stack.enter_context(listener())
         oa_sock, mock = stack.enter_context(listener())
         db = tmp / "trial.sqlite3"
