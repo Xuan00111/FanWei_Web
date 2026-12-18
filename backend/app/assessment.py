@@ -318,12 +318,22 @@ def require_bank(db, key):
     if state and not state.published_at:
         raise HTTPException(409, "须先核对并发布题本版本")
 
+def has_results(db, project):
+    from .models import Report
+    from .score_runs import ScoreRun
+
+    return any(db.scalar(select(model.project_id).where(model.project_id == project).limit(1))
+               for model in (Score, ScoreRun, Report))
+
+
 def project_view(db, row, actor):
     people = [p for p in participants(db, row.id) if p.subject_id == actor.id or manages(db, actor, p.subject_id)]
     users = {u.id: u for u in db.scalars(select(User).where(User.id.in_([p.subject_id for p in people])))}
     setup = db.get(ProjectSetup, row.id)
     alerts = {}
     if is_staff(actor):
+        if row.status == "closed" and actor.role == "hr":
+            alerts["can_reopen"] = not has_results(db, row.id)
         alerts["task_message_defaults"] = TASK_MESSAGES
         alerts["reader_rule"] = preset(db, row.id)
         alerts["policy_version"] = policy_version(db, row)
@@ -1293,17 +1303,13 @@ class ReopenInput(BaseModel):
 @router.post("/projects/{project}/reopen")
 def reopen_collection(project: str, payload: ReopenInput, key: RetryKey = None,
                       db: Session = Depends(database), actor: User = Depends(initiator)):
-    from .models import Report
-    from .score_runs import ScoreRun
-
     row = locked_project(db, project)
     op = Operation(db, actor, key, "reopen", project, payload.model_dump(mode="json"))
     if op.previous is not None:
         return op.previous
     if row.status != "closed":
         raise HTTPException(409, "仅可重新启用已关闭的项目")
-    if any(db.scalar(select(model.project_id).where(model.project_id == project).limit(1))
-           for model in (Score, ScoreRun, Report)):
+    if has_results(db, project):
         raise HTTPException(409, "项目已计分或已生成报告，不可重新启用")
     end = to_timestamp(payload.end_at) or row.end_at
     if end and (end <= timestamp() or (row.start_at and end <= row.start_at)):

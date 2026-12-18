@@ -28,13 +28,14 @@ export function candidatePicker(main, people, limit, action, summarize) {
     const level = get('#pickLevel').value
     const query = get('#bCandidate').value.trim().toLowerCase()
     const controls = [...main.querySelectorAll('#bCandidates [data-rater]')]
+    const visible = !!(org || level || query || get('#pickAll').checked)
     const matched = []
     controls.forEach((el,i) => {
       const p = people[i]
       const hit = eligible(p,org) && (!level || level===p.level) &&
         [p.name,p.employee_no,p.id,p.department].some(s => s?.toLowerCase().includes(query))
-      if (el.tagName==='SELECT' && hit) matched.push(el)
-      el.closest('tr').hidden = el.tagName==='SELECT' && (!hit || (!org && !level && !query && !get('#pickAll').checked))
+      if (el.tagName==='SELECT' && visible && hit) matched.push(el)
+      el.closest('tr').hidden = el.tagName==='SELECT' && (!hit || !visible)
     })
     const relation = get('#pickRelation').value
     const targets = matched.filter(el => [...el.options].some(o => o.value===relation) && (!el.value || el.value===relation))
@@ -44,7 +45,7 @@ export function candidatePicker(main, people, limit, action, summarize) {
       if (count>limit) throw new Error('超过人数上限，请缩小筛选范围')
       for (const el of targets) el.value = mode==='invert' && el.value ? '' : relation
     }
-    get('#pickCount').textContent = '匹配 '+matched.length+' 人，本组可选 '+targets.length+' 人'
+    get('#pickCount').textContent = !visible ? '请选择部门、职级或搜索人员' : '匹配 '+matched.length+' 人，本组可选 '+targets.length+' 人'
     const selected = controls.filter(el=>el.value)
     get('#bShort').textContent = summarize(selected.map(el=>el.value))
     get('#pickPreview').innerHTML = controls.map((el,i)=>el.value ?

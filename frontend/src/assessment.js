@@ -352,7 +352,7 @@ async function relationships(ctx) {
   }
   main.addEventListener('input', event => {
     if (event.target.matches('[data-rater]')) main.querySelector('#bShort').textContent = summary(read().map(a => a.relation))
-    if (event.target.id === 'bCandidate') {
+    if (!picker && event.target.id === 'bCandidate') {
       const query = event.target.value.trim().toLowerCase()
       main.querySelectorAll('#bCandidates tbody tr').forEach((el,i) => {
         const u = ordered[i]

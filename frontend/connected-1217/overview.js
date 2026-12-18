@@ -20,7 +20,7 @@ export function projectRows(ctx,rows,banks){
       '<small>'+weights+'</small>',link(p.send_mode==='auto'?'定时 / 自动':'手动开放','rules','',p.id),
       ratio(relations_ready,n),ratio(submitted,assigned)+'<div class="live-note">'+submitted+' / '+assigned+'</div>',staff.map(e).join('、'),
       '<div class="ops"><div class="ops-row">'+(create&&draft?b('继续编辑','editProject',p.id,'sm primary')+b('发布项目','publish',p.id,'sm'):'')+
-        (create&&p.status==='closed'?b('重新启用','showReopen',p.id,'sm'):'')+
+        (create&&p.can_reopen?b('重新启用','showReopen',p.id,'sm'):'')+
         go('详情','projects')+go('计分规则','scores')+go('报告授权设置','rules')+(create?b('复制','copyProject',p.id,'sm'):'')+'</div>'+
         '<div class="ops-row">'+go('评价关系处理','relations')+go('异常答卷处理','scores')+go('进度看板','progress')+go('报告','reports')+'</div></div>'
     ]
