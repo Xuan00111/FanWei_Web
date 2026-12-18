@@ -59,7 +59,7 @@ function readWeights(form) {
   return { weights, total: Object.values(weights).reduce((sum, n) => sum + n, 0) }
 }
 
-function reviewRow(row, index, active, status) {
+function reviewRow(row, index, active, status, live) {
   const { esc, btn } = window.App
   const pending = row.disposition === 'pending'
   const mode = row.rework_mode === 'SUBJECTIVE_ONLY' ? '补填主观题' : '整卷重填'
@@ -76,7 +76,9 @@ function reviewRow(row, index, active, status) {
     `<strong>${esc(row.subject)}</strong><br>${esc(relationName[row.relation])}<br><span class="c-id">答卷 ${esc(row.id)}</span>`,
     `第 ${esc(row.attempt)} 轮${row.resubmitted ? ' · 重交' : ''}`,
     `<div class="c-flag">${esc(row.flags.join('、') || '本轮未发现异常')}</div>${details}`,
-    pending ? '<span class="c-pending">待复核</span>' : status(row.disposition) + (row.decision_reason ? `<p>理由 · ${esc(row.decision_reason)}</p>` : ''),
+    (pending ? '<span class="c-pending">待复核</span>' : status(row.disposition) + (row.decision_reason ? `<p>理由 · ${esc(row.decision_reason)}</p>` : '')) +
+      (live ? `<details><summary>申诉备注</summary><label>仅项目管理人员可见，保存不改变复核结果
+        <textarea rows="3" maxlength="1500" required></textarea></label>${btn('保存备注','saveAppeal',index,'sm')}</details>` : ''),
     pending ? `<div class="c-decisions">
       ${btn('确认有效', 'decide', index + ':valid', 'primary sm')}
       ${active && row.flags.length ? btn('退回 · ' + mode, 'decide', index + ':resend', 'sm') : ''}
@@ -104,8 +106,9 @@ export async function scoring({ project, id, action, grid, status, link, main, l
     return grid(['项目', '状态'], projects.map(p => [link(p.name, 'scores', '', p.id), status(p.status)]))
   }
   const base = '/projects/' + enc(project)
-  const [info, alerts, scores, config] = await Promise.all([
+  const [info, alerts, scores, config, notes] = await Promise.all([
     request(base), request(base + '/anomalies'), request(base + '/scores'), request(base + '/review-rules'),
+    live ? request(base + '/appeal-notes') : [],
   ])
   const active = info.status === 'active'
   const canReturn = row => {
@@ -127,6 +130,14 @@ export async function scoring({ project, id, action, grid, status, link, main, l
     }
     location.reload()
   }
+  action('saveAppeal', async (index, el) => {
+    const row = alerts[index]
+    const text = el.closest('details').querySelector('textarea').value.trim()
+    if (!text) throw new Error('请填写申诉备注')
+    const key = JSON.stringify(['appeal', row.id, row.attempt, text])
+    if (!keys.has(key)) keys.set(key, operationKey())
+    await save('/appeal-notes/' + enc(row.id), 'POST', {attempt: row.attempt, text}, keys.get(key))
+  })
   async function submitDecision(value, reason) {
     const [index, decision] = value.split(':')
     const row = alerts[index]
@@ -209,8 +220,13 @@ export async function scoring({ project, id, action, grid, status, link, main, l
       <div class="tools"><a class="btn" href="/api${esc(base)}/answers.csv" download>导出已交答卷</a>${process}</div>
       ${active && !waiting.length ? '<p>关闭后无法继续作答或退回重填，请先核对回收进度。</p>' : ''}</div>
     <div class="card"><h3>答卷复核</h3>
-      ${alerts.length ? grid(['被评人', '轮次', '检测结果', '状态', '处理'], alerts.map((row, index) => reviewRow(row, index, canReturn(row), status)))
-        : '<p>暂无需要复核的答卷。</p>'}</div>
+      ${alerts.length ? grid(['被评人', '轮次', '检测结果', '状态', '处理'], alerts.map((row, index) => reviewRow(row, index, canReturn(row), status, live)))
+        : '<p>暂无需要复核的答卷。可前往项目进度查看回收情况，答卷触发复核规则后会出现在这里。</p>'}</div>
+    ${notes.length ? '<div class="card"><h3>申诉备注记录</h3>' +
+      grid(['被评人 / 关系', '答卷 / 轮次', '申诉备注', '记录人', '记录时间'], notes.map(n => [
+        esc(n.subject + ' · ' + relationName[n.relation]), esc(n.task + ' · 第 ' + n.attempt + ' 轮'),
+        esc(n.text), esc(n.actor), esc(new Date(n.created_at).toLocaleString('zh-CN')),
+      ])) + '</div>' : ''}
     ${reviewForm(config, live)}${weightForm(info.rules)}
     <div class="card"><h3>计分结果</h3>${scores.length ? grid(['被评人', '有效答卷', '四组加权分', '他评均分', '操作'], scores.map(s => [
       esc(s.subject), esc(s.valid_count), esc(s.overall ?? '—'), esc(s.other_overall ?? '—'),

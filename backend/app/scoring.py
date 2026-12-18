@@ -4,6 +4,7 @@ from io import StringIO
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
+from pydantic import Field
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,7 @@ from .schemas import ScoreWeights
 from .score_calculator import average, calculated, rounded  # re-export the existing calculation API
 from .score_runs import current_scores, refresh_scores, run_history, load_inputs, ScoreRun
 from .score_calculator import score_items
+from .workspace import Input, Note, Revision, latest
 
 router = APIRouter(tags=["scoring"])
 
@@ -67,6 +69,43 @@ def anomalies(project: str, db: Session = Depends(database), _: User = Depends(s
              "decision_reason": review.reason if review else None,
              "resubmitted": bool(review and review.previous_attempt)}
             for t, name, review in rows if t.flags or t.disposition == "pending" or (review and review.previous_attempt)]
+
+
+class AppealNote(Input):
+    attempt: int = Field(ge=1)
+    text: Note
+
+
+@router.get("/projects/{project}/appeal-notes")
+def appeal_notes(project: str, db: Session = Depends(database), _: User = Depends(staff)):
+    rows = db.scalars(select(Revision).where(Revision.name == "appeal:" + project)
+                      .order_by(Revision.version.desc()))
+    return [{**row.data, "actor": row.actor, "created_at": row.created_at} for row in rows]
+
+
+@router.post("/projects/{project}/appeal-notes/{task}")
+def add_appeal_note(project: str, task: str, payload: AppealNote, key: RetryKey = None,
+                    db: Session = Depends(database), actor: User = Depends(staff)):
+    locked_project(db, project)
+    op = Operation(db, actor, key, "appeal_note", project, task, payload.model_dump())
+    if op.previous is not None:
+        return op.previous
+    answer = get_or_404(db, Task, task)
+    if answer.project_id != project:
+        raise HTTPException(404, "该项目中没有此答卷")
+    review = db.get(SubmissionReview, (task, payload.attempt))
+    if (answer.status != "submitted" or answer.attempt != payload.attempt
+            or not (answer.flags or answer.disposition == "pending" or (review and review.previous_attempt))):
+        raise HTTPException(409, "请刷新后核对异常答卷及作答轮次")
+    # Append a staff-only record. Never put appeal text in return reasons or audit exports.
+    name = "appeal:" + project
+    previous = latest(db, name)
+    version = previous.version + 1 if previous else 1
+    db.add(Revision(name=name, version=version, actor=actor.id, data={
+        **payload.model_dump(), "task": task, "relation": answer.relation,
+        "subject": get_or_404(db, User, answer.subject_id).name}))
+    audit(db, actor.id, "登记申诉备注", task, f"第 {answer.attempt} 轮")
+    return op.commit({"version": version})
 
 
 @router.post("/projects/{project}/anomalies/{task}/{decision}")

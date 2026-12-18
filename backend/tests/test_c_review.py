@@ -62,6 +62,31 @@ class ReviewFlow(CProjectCase):
         return self.api("POST", PROJECT + f"/anomalies/{self.task}/{action}",
                         {"attempt": attempt, **extra}, status, headers=headers)
 
+    def test_appeal_note_stays_internal_and_bound_to_review_round(self):
+        self.configure(min_seconds=600)
+        self.answer(RATINGS)
+        notes = PROJECT + "/appeal-notes"
+        path = notes + "/" + self.task
+        body = {"attempt": 1, "text": "内部核对记录"}
+        self.api("GET", notes, status=403)
+        self.api("POST", path, body, 403)
+        self.login("hr-demo")
+        self.api("POST", path, {**body, "text": "   "}, 422)
+        self.api("POST", path, {**body, "attempt": 2}, 409)
+        for _ in range(2):
+            self.api("POST", path, body, headers={"Idempotency-Key": "same-note"})
+        self.assertEqual(self.api("GET", PROJECT + "/anomalies")[0]["disposition"], "pending")
+        self.decide("resend", 1, reason="请重新填写")
+        self.api("POST", path, body, 409)
+        note, = self.api("GET", notes)
+        self.assertEqual((note["task"], note["attempt"], note["text"]), (self.task, 1, body["text"]))
+        self.assertNotIn(body["text"], str(self.api("GET", "/audit")))
+        self.login("rater-demo")
+        form = self.api("GET", f"/tasks/{self.task}")
+        self.assertEqual(form["return_reason"], "请重新填写")
+        self.assertNotIn(body["text"], str(form))
+        self.assertNotIn(body["text"], str(self.api("GET", "/messages")))
+
     def test_repeated_return_clean_resubmission_and_stale_hr(self):
         self.configure(min_seconds=600, blank_subjective_ids=["q4"])
         self.answer(RATINGS)
