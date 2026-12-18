@@ -177,14 +177,17 @@ def eligible_ids(db, project, subject, actor):
 
 def candidates(db, project, subject, actor, keyword="", relation=None):
     allowed = eligible_ids(db, project, subject, actor)
-    query = select(User).where(User.active.is_(True)).order_by(User.name, User.id)
+    query = (select(User, DirectoryEntry, EmployeeProfile).outerjoin(DirectoryEntry, DirectoryEntry.user_id == User.id)
+             .outerjoin(EmployeeProfile, EmployeeProfile.user_id == User.id)
+             .where(User.active.is_(True)).order_by(User.name, User.id))
     if keyword.strip():
-        query = query.where(User.name.contains(keyword.strip(), autoescape=True))
+        term = keyword.strip()
+        query = query.where(User.name.contains(term, autoescape=True) | EmployeeProfile.employee_no.contains(term, autoescape=True))
     results = []
     target = db.get(User, subject)
     central = db.get(Project, project).rules.get("central_release", False)
     manager_id = target.manager_id if target else None
-    for u in db.scalars(query):
+    for u, entry, profile in db.execute(query):
         if u.id not in allowed:
             continue
         if relation == "up":
@@ -200,7 +203,9 @@ def candidates(db, project, subject, actor, keyword="", relation=None):
                 valid, reason = False, "RELATION_MISMATCH"
         org_relation = ("self" if u.id == subject else "up" if u.id == manager_id else
                         "down" if u.manager_id == subject else "peer" if u.department == target.department else None)
-        results.append({**slots, "org_relation": org_relation, "id": u.id, "name": u.name, "department": u.department, "active": u.active,
+        results.append({**slots, "employee_no": profile.employee_no if profile else None,
+                        "level": profile.level if profile else None, "department_id": directory_id(u, entry),
+                        "parent_id": entry.parent_id if entry else None, "org_relation": org_relation, "id": u.id, "name": u.name, "department": u.department, "active": u.active,
                         "user_id": u.id, "display_name": u.name, "department_name": u.department,
                         "selectable": valid, "reason_code": None if valid else reason})
     return results

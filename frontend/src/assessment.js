@@ -292,7 +292,8 @@ async function survey({ id, action, guards, main, mobile, link, live }) {
     </dialog>`
 }
 
-async function relationships({ id, project, staff, main, grid, action, status, link, live }) {
+async function relationships(ctx) {
+  const { id, project, staff, main, grid, action, status, link, live } = ctx
   const { esc, btn } = window.App
   let pid = project
   if (!pid) {
@@ -322,7 +323,8 @@ async function relationships({ id, project, staff, main, grid, action, status, l
         ['peer','down'].filter(key => u['can_'+key] !== false).map(key => `<option value="${key}" ${current === key ? 'selected' : ''}>${relationName[key]}</option>`).join('')}</select>`
     const change = replaceable && Object.hasOwn(data.revisions,u.id) ? `<select aria-label="接替${esc(u.name)}">
       <option value="">选择接替人</option>${choices.filter(c => c['can_'+selected.get(u.id)] !== false).map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.department)}</option>`).join('')}</select>${btn('换人','replaceRater',u.id)}` : ''
-    return [u.id, [esc(u.name), esc(u.department), editable ? field : esc(relationName[selected.get(u.id)]) + change]]
+    const label = [u.name, u.employee_no, u.level].filter(Boolean).join(' · ')
+    return [u.id, [esc(label), esc(u.department), editable ? field : esc(relationName[selected.get(u.id)]) + change]]
   }))
   const sections = new Map([
     ['up', ['上级评价人', []]], ['peer', ['平级评价人', []]], ['down', ['下属评价人', []]],
@@ -358,6 +360,12 @@ async function relationships({ id, project, staff, main, grid, action, status, l
       })
     }
   })
+  let picker
+  if(live && editable){
+    const {candidatePicker}=await import('./candidatePicker.js')
+    picker=candidatePicker(main,ordered,data.max_raters,action,summary)
+    ctx.mounted=picker.mount
+  }
   const empty = ['peer','down'].filter(k => data.rule.groups[k]?.required > 0 && data.rule.groups[k].selected === 0)
   const adjust = central && staff && data.review === 'review' && empty.length
   const reasons = {peer:'平级缺额',down:'下属缺额',other:'他评总数不足'}
@@ -408,7 +416,8 @@ async function relationships({ id, project, staff, main, grid, action, status, l
     ${editable && central ? `<p>平级限同部门，下属限直接下属。各组按最低人数检查，可在总人数上限内多选。${data.allow_exemption ? '缺额须逐组书面说明' : '本项目禁止豁免'}。</p>` : editable ? '<p>请手选熟悉被评人工作的同事。平级优先选择同一直属上级的同事，下属优先选择直接下属。以下仅为选人提示。</p>' : ''}
     ${staff && data.weights ? '<p>评价权重 · '+Object.entries(relationName).map(([k,v])=>esc(v)+' '+esc(data.weights[k])+'%').join(' · ')+'</p>' : ''}
     <p id="bShort">${summary(candidates.map(u => selected.get(u.id)).filter(Boolean))}</p>
-    <div class="tools"><input id="bCandidate" type="search" aria-label="搜索评价人" placeholder="搜索姓名、部门或编号"></div>
+    <div class="tools"><input id="bCandidate" type="search" aria-label="搜索评价人" placeholder="搜索姓名、工号、部门或编号"></div>
+    ${picker?.html || ''}
     <div id="bCandidates">${groupedRows}</div>
     ${editable || data.exemption || Object.keys(data.reasons || {}).length ? '<h4>缺额与豁免原因</h4>' : ''}
     ${fields}${weights}
