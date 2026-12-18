@@ -48,3 +48,33 @@
 .connected .b-selected > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line) }
 .connected .b-selected button { flex: 0 0 auto }
 .connected .phone .b-panel .tools > input[type=search] { width: 100% }
+.connected .survey-instructions { padding: 0; overflow: hidden }
+.connected dialog.survey-instructions {
+  width: min(820px, calc(100% - 32px)); max-height: min(84vh, 780px);
+  border: 1px solid var(--line); border-radius: 12px; color: inherit; overflow: auto
+}
+.connected .survey-instructions::backdrop { background: #172a4266 }
+.connected .survey-instructions-head, .connected .survey-instructions-footer {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  flex-wrap: wrap; padding: 14px clamp(14px, 3vw, 26px)
+}
+.connected .survey-instructions-head { border-bottom: 1px solid var(--line) }
+.connected .survey-instructions-head h3 { margin: 0; font-size: 18px }
+.connected .survey-instructions-body { padding: 18px clamp(14px, 3vw, 26px); overflow-wrap: anywhere }
+.connected .survey-instructions-list { margin: 16px 0 0; padding-left: 1.55em; line-height: 1.65 }
+.connected .survey-instructions-list li + li { margin-top: 12px }
+.connected .survey-instructions-list li > div { display: inline }
+.connected .survey-instructions-list strong { margin-right: .6em }
+.connected .survey-scale-reference { color: var(--muted, #506176); margin-top: 4px }
+.connected .survey-frequency { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; margin-top: 8px; text-align: center }
+.connected .survey-frequency span { padding: 7px 2px; background: #fae5d5; color: #263341 }
+.connected .survey-frequency b { display: block }
+.connected .survey-frequency span:nth-child(2) { background: #fce9db }
+.connected .survey-frequency span:nth-child(3) { background: #fdf1cb }
+.connected .survey-frequency span:nth-child(4) { background: #deedd7 }
+.connected .survey-frequency span:nth-child(5) { background: #c7e1b7 }
+.connected .survey-instructions-footer { background: #f6f8fb; border-top: 1px solid var(--line) }
+.connected .survey-instructions-footer .btn { margin-left: auto }
+.connected .survey-item-reference { grid-column: 1 / -1; margin-top: 5px }
+.connected .survey-item-reference summary { cursor: pointer }
+.connected .survey-item-reference p { margin: 5px 0 }

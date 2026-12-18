@@ -1,4 +1,5 @@
 import { projects, progress as projectProgress } from './projects.js'
+import { frequencyLabels } from './bankTemplate.js'
 import { operationKey, request, relationName } from './api.ts'
 
 const enc = encodeURIComponent
@@ -12,7 +13,7 @@ export async function assessment(ctx) {
     if (!project) return projects(ctx)
     return projectProgress(ctx)
   }
-  const [tasks, workspace] = await Promise.all([request('/tasks'), request('/tasks/workspace')])
+  const [tasks, workspace] = await (ctx.taskData || Promise.all([request('/tasks'), request('/tasks/workspace')]))
   const assignments = workspace.assignments.map(a => `<div class="card">${esc(a.project)} · ${esc(a.name)}
     ${a.reminded_at ? `<p>催办提醒 · ${esc(new Date(a.reminded_at).toLocaleString())} 请完成指定</p>` : ''}
     ${link('指定评价人', 'todo', a.subject_id, a.project_id)}</div>`).join('')
@@ -42,13 +43,52 @@ export async function assessment(ctx) {
     ${state === 'pending' && t.total_count ? ' · 已答 ' + t.answered_count + ' / ' + t.total_count : ''}</p>
     ${state === 'pending' && t.reminder ? `<p class="alert warn">催办提醒 · ${esc(new Date(t.reminder.created_at).toLocaleString())} · ${esc(t.reminder.message || '请及时完成作答')}</p>` : ''}
     <div class="tools">${openTask(t,state)}${state === 'pending' && t.end_at ? ' 截止 ' + esc(new Date(t.end_at).toLocaleString()) : ''}</div></div>`).join('')
-  const managed = (workspace.managed || []).map(a => `<div class="card">${esc(a.project)} · ${esc(a.name)} · ${a.review === "ready" ? "待统一发卷" : status(a.review)}
-    ${link(a.review === 'approved' ? '查看关系与换人' : '查看待审名单','todo',a.subject_id,a.project_id)}</div>`).join('')
+  const relationCard = a => `<div class="card">${esc(a.project)} · ${esc(a.name)} · ${a.review === "ready" ? "待统一发卷" : status(a.review)}
+    ${link(a.review === 'approved' ? '查看关系与换人' : '查看待审名单','todo',a.subject_id,a.project_id)}</div>`
+  const managed = (workspace.managed || []).filter(a => a.review !== 'approved').map(relationCard).join('')
+  const approved = (workspace.managed || []).filter(a => a.review === 'approved').map(relationCard).join('')
+  const history = approved ? `<details class="card b-panel"><summary>已审核的评价关系</summary>${approved}</details>` : ''
   const alerts = (workspace.anomaly_reviews || []).map(a => `<div class="card">${esc(a.project)} · 有 ${a.count} 份异常答卷待审核
     ${link('处理异常','scores','',a.project_id)}</div>`).join('')
-  if (ctx.renderTasks) return ctx.renderTasks({ordered, count, openTask, alerts, assignments, managed, progress, workspace})
+  if (ctx.renderTasks) return ctx.renderTasks({ordered, count, openTask, alerts, assignments, managed, history, progress, workspace})
   return alerts + (assignments ? '<h2>待指定评价人</h2>' + assignments : '') + managed + progress +
-    `<h2>我当前还要填 ${count} 份</h2>` + (cards || '<div class="card empty">暂无测评任务</div>')
+    `<h2>我当前还要填 ${count} 份</h2>` + (cards || '<div class="card empty">暂无测评任务</div>') + history
+}
+
+const frequencyScale = q => q.kind === 'scale' && Object.keys(q.options || {}).length === frequencyLabels.length
+const surveyOptions = q => frequencyScale(q)
+  ? frequencyLabels.map((label,i) => [String(i+1),label]) : Object.entries(q.options || {})
+
+function surveyInstructions(t) {
+  const { esc } = window.App
+  const scales = t.items.filter(q => q.kind === 'scale')
+  const openCount = t.items.length - scales.length
+  const requiredCount = t.items.filter(q => q.required).length
+  const subjectRelation = {down:'你的上级', up:'你的下属', peer:'你的同级', self:'你本人'}[t.relation] || ''
+  const options = [...new Set(scales.map(q => surveyOptions(q)
+    .map(([key, label]) => key + '＝' + label).join('、')))]
+  const frequencyGuide = scales.length && scales.every(frequencyScale)
+    ? '<div class="survey-frequency">' + frequencyLabels.map((label,i) => `<span><b>${i+1}</b>${label}</span>`).join('') + '</div>' : ''
+  const scoring = !scales.length ? '请根据实际观察填写开放题，尽量举一个具体例子。'
+    : '按你实际观察到的行为频率评分。可在题目下方展开「查看评分参考」。' +
+      (frequencyGuide || (options.length === 1 ? '<div class="survey-scale-reference">' + esc(options[0]) + '</div>' : ''))
+  const required = requiredCount === t.items.length ? '本轮所有题目均须作答。'
+    : `本轮有 ${requiredCount} 道必答题，带 * 的题目必答，其余可留空。`
+  const availability = scales.length ? (t.allow_na && scales.some(q=>!frequencyScale(q))
+    ? '部分旧题提供「无法评价」，选项以题目显示为准。'
+    : '本题本未设置「无法评价」，请依据你实际观察到的行为评分。') : ''
+  const sections = [
+    ['评价对象：', `${subjectRelation}【${esc(t.subject)}】`],
+    ['匿名说明', t.relation === 'self' ? '本份问卷为本人自评。报告按授权范围开放。'
+      : '他评结果按权限汇总展示。面向被评价者的报告不会列出你的姓名或逐份评分。'],
+    ['评分标准', scoring],
+    ['作答要求', required + availability],
+    ['中途保存', '答题过程中系统会自动保存。离开前请确认草稿已保存，返回后可继续。交卷后可查看回执，答案将锁定。'],
+    ['用途说明', esc(t.purpose || '本次测评用于人才发展反馈。')],
+    ['题目数量', `共 ${t.items.length} 题（${scales.length} 道量表题、${openCount} 道开放题）。`],
+  ]
+  return '<ol class="survey-instructions-list">' + sections.map(([label, copy]) =>
+    `<li><strong>${label}</strong><div>${copy}</div></li>`).join('') + '</ol>'
 }
 
 async function survey({ id, action, guards, main, mobile, link, live }) {
@@ -62,22 +102,26 @@ async function survey({ id, action, guards, main, mobile, link, live }) {
     ${t.submitted_at ? esc(new Date(t.submitted_at).toLocaleString()) : ''}
     ${t.receipt_id ? `<p>提交回执 ${esc(t.receipt_id)}</p>` : ''}
     <p>交卷后不能查看或修改原答案。如需更正，请联系测评管理员。</p>${link('返回任务','tasks')}</section>`
-  const instructions = '按实际观察作答，带 * 为必答。被评人只能看到他评未交数量。提交后不能自行查看或修改答案。'
+  const instructions = surveyInstructions(t)
   const flags = (t.rework_mode === 'FULL_RETAKE' || t.full_retake ? '<p>本轮须重新填写整份问卷。提交后由 HR 复核。</p>' : '') + (t.return_flags?.length ? `<p class="alert warn">退回重填 · ${esc(t.return_flags.join('、'))}</p>` : '') +
+    (t.return_reason ? `<p class="alert warn">退回原因：${esc(t.return_reason)}</p>` : '') +
     (t.return_comment ? `<p>管理员意见 · ${esc(t.return_comment)}</p><p>仅显示指定重填的题目，其余答案保持不变。</p>` : '')
   if (!t.started_at) {
-    const scales = [...new Set(t.items.filter(q => q.kind === 'scale').map(q =>
-      Object.entries(q.options).map(([key,label]) => key + ' · ' + label).join('　')))]
     action('beginSurvey', async () => {
       await request(path + '/start','POST')
       location.reload()
     })
-    return `<section class="card b-panel">${title}${flags}<h3>作答说明 · 共 ${t.items.length} 题</h3>
-      <p>${instructions}</p>${scales.map(scale => `<p>${esc(scale)}</p>`).join('')}
-      <p>${t.end_at ? '截止时间 ' + esc(new Date(t.end_at).toLocaleString()) : '未设截止时间'}</p>
-      <div class="tools">${btn('开始作答','beginSurvey',null,'primary')}${link('返回任务','tasks')}</div></section>`
+    return `<section class="card b-panel survey-instructions">
+      <header class="survey-instructions-head"><h3>作答说明</h3>${link('返回任务','tasks')}</header>
+      <div class="survey-instructions-body">${title}${flags}${instructions}</div>
+      <footer class="survey-instructions-footer">
+        <span>${t.end_at ? '截止时间 ' + esc(new Date(t.end_at).toLocaleString()) : '未设截止时间'}</span>
+        ${btn('开始作答','beginSurvey',null,'primary')}</footer></section>`
   }
-  const answered = (q, value) => q.kind === 'text' ? Boolean(value?.trim()) : value !== undefined
+  action('showSurveyInstructions', () => main.querySelector('#survey-instructions-dialog').showModal())
+  action('hideSurveyInstructions', () => main.querySelector('#survey-instructions-dialog').close())
+  const answered = (q, value) => q.kind === 'text' ? Boolean(value?.trim())
+    : value != null || (value === null && t.allow_na && !frequencyScale(q))
   const firstBlank = t.items.findIndex(q => !answered(q,t.answers[q.id]))
   const bookmark = 'survey:' + id + ':' + t.attempt
   const previous = Number(sessionStorage.getItem(bookmark))
@@ -85,14 +129,17 @@ async function survey({ id, action, guards, main, mobile, link, live }) {
   if (!t.writable) position = 0
   const questions = t.items.map((q, i) => {
     const value = t.answers[q.id]
-    const options = Object.entries(q.options || {})
-    if (t.allow_na) options.push(['na', '无法评价'])
+    const options = surveyOptions(q)
+    if (t.allow_na && !frequencyScale(q)) options.push(['na', '无法评价'])
     const input = q.kind === 'text'
       ? `<textarea name="q${i}" maxlength="${q.max_chars || 2000}">${esc(value)}</textarea>`
       : options.map(([key, label]) => `<label><input type="radio" name="q${i}" value="${esc(key)}"
           ${(value === null ? 'na' : String(value)) === key ? 'checked' : ''}> ${key === 'na' ? '' : esc(key) + ' · '}${esc(label)}</label>`).join('')
     return `<fieldset class="card ${q.kind === 'scale' ? 'scale-options' : ''}" ${mobile && i !== position ? "hidden" : ""} ${t.writable ? '' : 'disabled'}>
-      <legend>${i + 1}. ${t.return_comment ? esc(q.id) + ' · ' : ''}${esc(q.prompt)}${q.required ? ' *' : ''}</legend>${input}</fieldset>`
+      <legend>${i + 1}. ${t.return_comment ? esc(q.id) + ' · ' : ''}${esc(q.prompt)}${q.required ? ' *' : ''}</legend>${input}
+      ${q.kind === 'scale' ? `<details class="survey-item-reference"><summary>查看评分参考</summary>
+        <p>${surveyOptions(q).map(([key,label]) => esc(key) + '＝' + esc(label)).join('、')}</p>
+        ${q.benchmark ? '<p>' + esc(q.benchmark) + '</p>' : ''}</details>` : ''}</fieldset>`
   }).join('')
   if (t.active_clock) {
     const pulse = running => request(path + '/clock?attempt=' + t.attempt + '&running=' + running,'POST')
@@ -226,7 +273,7 @@ async function survey({ id, action, guards, main, mobile, link, live }) {
   }
   const done = t.items.filter(q => answered(q,t.answers[q.id])).length
   return `<div class="card b-panel survey-head">${title}${flags}
-    ${mobile ? '<details><summary>作答说明</summary><p>' + instructions + '</p></details>' : '<p>' + instructions + '</p>'}
+    ${btn('查看作答说明','showSurveyInstructions')}
     <div class="tools"><span>已答 <b id="bDone">${done}</b> / ${t.items.length}</span><span id="bSaveState">${t.writable ? '自动保存已开启' : '已提交 · 只读'}</span>
     ${mobile && previous > 0 && previous < t.items.length ? btn('回到上次浏览位置','jump',previous) : ''}</div>
     <details><summary>按维度跳题 · 绿色为已答</summary>${t.items.map((q,i) =>
@@ -236,10 +283,16 @@ async function survey({ id, action, guards, main, mobile, link, live }) {
       ${btn('保存草稿','saveAnswers','draft')}${btn('提交答卷','saveAnswers','check','primary')}</div>
       <div class="card b-panel" id="bConflict" hidden>服务器状态已变化，重新读取会丢弃本页修改。${btn('重新读取','reloadDraft')}</div>
       <div class="card" id="bConfirm" hidden>提交后不能修改，请确认已检查全部答案。
-      ${btn('继续检查','cancelSubmit')}${btn('确认交卷','saveAnswers','submit','primary')}</div>` : ''}`
+      ${btn('继续检查','cancelSubmit')}${btn('确认交卷','saveAnswers','submit','primary')}</div>` : ''}
+    <dialog class="survey-instructions" id="survey-instructions-dialog" aria-labelledby="survey-instructions-title">
+      <header class="survey-instructions-head"><h3 id="survey-instructions-title">作答说明</h3>
+        ${btn('关闭','hideSurveyInstructions')}</header>
+      <div class="survey-instructions-body">${instructions}</div>
+      <footer class="survey-instructions-footer">${btn('我知道了','hideSurveyInstructions',null,'primary')}</footer>
+    </dialog>`
 }
 
-async function relationships({ id, project, staff, main, grid, action, status, link }) {
+async function relationships({ id, project, staff, main, grid, action, status, link, live }) {
   const { esc, btn } = window.App
   let pid = project
   if (!pid) {
@@ -255,9 +308,12 @@ async function relationships({ id, project, staff, main, grid, action, status, l
   const replaceable = active && data.can_assign && data.review === 'approved'
   const central = data.central_release
   const selected = new Map(data.assignments.map(a => [a.rater_id, a.relation]))
-  const candidates = data.candidates.filter(u => (editable && u.active !== false) || (!editable && selected.has(u.id)))
+  const candidates = data.candidates.filter(u => editable
+    ? u.active !== false && (!central || u.can_peer !== false || u.can_down !== false ||
+      u.id === id || u.id === data.manager_id || selected.has(u.id))
+    : selected.has(u.id))
   const choices = data.candidates.filter(u => u.active && !selected.has(u.id))
-  const rows = candidates.map(u => {
+  const rows = new Map(candidates.map(u => {
     const fixed = u.id === id ? 'self' : u.id === data.manager_id ? 'up' : ''
     const current = fixed || (['peer','down'].includes(selected.get(u.id)) ? selected.get(u.id) : '')
     if (editable) selected.set(u.id, current)
@@ -266,8 +322,22 @@ async function relationships({ id, project, staff, main, grid, action, status, l
         ['peer','down'].filter(key => u['can_'+key] !== false).map(key => `<option value="${key}" ${current === key ? 'selected' : ''}>${relationName[key]}</option>`).join('')}</select>`
     const change = replaceable && Object.hasOwn(data.revisions,u.id) ? `<select aria-label="接替${esc(u.name)}">
       <option value="">选择接替人</option>${choices.filter(c => c['can_'+selected.get(u.id)] !== false).map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.department)}</option>`).join('')}</select>${btn('换人','replaceRater',u.id)}` : ''
-    return [esc(u.name), esc(u.department), editable ? field : esc(relationName[selected.get(u.id)]) + change]
-  })
+    return [u.id, [esc(u.name), esc(u.department), editable ? field : esc(relationName[selected.get(u.id)]) + change]]
+  }))
+  const sections = new Map([
+    ['up', ['上级评价人', []]], ['peer', ['平级评价人', []]], ['down', ['下属评价人', []]],
+    ['self', ['自评', []]], ['other', ['其他候选人', []]],
+  ])
+  for (const u of candidates) {
+    const key = u.id === id ? 'self' : u.id === data.manager_id ? 'up'
+      : selected.get(u.id) || (u.can_down ? 'down' : u.can_peer ? 'peer' : u.org_relation) || 'other'
+    sections.get(key)[1].push(u)
+  }
+  const ordered = [...sections.values()].flatMap(([, people]) => people)
+  const groupedRows = [...sections.entries()].filter(([key, [, people]]) => key !== 'other' || people.length)
+    .map(([, [label, people]]) => `<section class="relation-group"><h4>${label}</h4>${
+      people.length ? grid(['评价人','部门','关系'],people.map(u => rows.get(u.id))) : '<p class="empty">暂无人员</p>'
+    }</section>`).join('')
   const read = () => [...main.querySelectorAll('[data-rater]')].filter(el => el.value)
     .map(el => ({ rater_id: el.dataset.rater, relation: el.value }))
   function summary(relations) {
@@ -283,7 +353,7 @@ async function relationships({ id, project, staff, main, grid, action, status, l
     if (event.target.id === 'bCandidate') {
       const query = event.target.value.trim().toLowerCase()
       main.querySelectorAll('#bCandidates tbody tr').forEach((el,i) => {
-        const u = candidates[i]
+        const u = ordered[i]
         if (u) el.hidden = !(u.name + u.department + u.id).toLowerCase().includes(query)
       })
     }
@@ -331,16 +401,17 @@ async function relationships({ id, project, staff, main, grid, action, status, l
     location.reload()
   })
   const subject = data.candidates.find(u => u.id === id)
-  return `<div class="card b-panel">${staff ? link('返回进度','projects','',pid) : link('返回任务','tasks')}
+  return `<div class="card b-panel">${staff ? link(live ? '返回评价关系审核' : '返回进度',live ? 'relations' : 'projects','',pid) : link('返回任务','tasks')}
     <h3>${esc(subject?.name || id)} · ${data.review === "ready" ? "待统一发卷" : status(data.review)}</h3>
     ${data.feedback ? `<p class="alert warn">补正要求 · ${esc(data.feedback)}</p>` : ''}
     ${data.unavailable_count ? '<p class="alert warn">名单中有人员不在当前可选范围，请核对组织变动。</p>' : ''}
     ${editable && central ? `<p>平级限同部门，下属限直接下属。各组按最低人数检查，可在总人数上限内多选。${data.allow_exemption ? '缺额须逐组书面说明' : '本项目禁止豁免'}。</p>` : editable ? '<p>请手选熟悉被评人工作的同事。平级优先选择同一直属上级的同事，下属优先选择直接下属。以下仅为选人提示。</p>' : ''}
     <p id="bShort">${summary(candidates.map(u => selected.get(u.id)).filter(Boolean))}</p>
+    <div class="tools"><input id="bCandidate" type="search" aria-label="搜索评价人" placeholder="搜索姓名、部门或编号"></div>
+    <div id="bCandidates">${groupedRows}</div>
+    ${editable || data.exemption || Object.keys(data.reasons || {}).length ? '<h4>缺额与豁免原因</h4>' : ''}
     ${fields}${weights}
     <div class="tools">${editable ? btn('保存草稿','assign','draft') + btn('提交关系','assign','submit','primary') : ''}
     ${active && staff && data.review === 'review' ? btn('退回','review','reject') + btn(central ? '核准名单' : '通过并发放','review','approve','primary') : ''}
-    ${central && active && staff && data.review === 'ready' ? btn('退回补正','review','reopen/list') : ''}
-    <input id="bCandidate" type="search" placeholder="搜索姓名、部门或编号"></div>
-    <div id="bCandidates">${grid(['评价人','部门','关系'],rows)}</div></div>`
+    ${central && active && staff && data.review === 'ready' ? btn('退回补正','review','reopen/list') : ''}</div></div>`
 }

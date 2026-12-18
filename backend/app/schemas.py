@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 Relation = Literal["self", "up", "peer", "down"]
 Role = Literal["employee", "manager", "hr", "admin"]
+FREQUENCY_LABELS = ("几乎从不", "很少", "有时", "经常", "几乎总是")
 
 def to_timestamp(value: datetime | None) -> str | None:
     if value is None:
@@ -19,7 +20,7 @@ class Question(BaseModel):
     prompt: str = Field(min_length=1, max_length=600)
     kind: Literal["scale", "text"] = "scale"
     role_prompts: dict[Relation, str] = Field(default_factory=dict)
-    options: dict[int, str] = Field(default_factory=lambda: {1: "很少符合", 2: "较少符合", 3: "基本符合", 4: "多数符合", 5: "持续符合"})
+    options: dict[int, str] = Field(default_factory=lambda: dict(enumerate(FREQUENCY_LABELS, 1)))
     required: bool = True
 
     @model_validator(mode="after")

@@ -32,6 +32,11 @@
 .live .step-nav button{flex:auto}
 .live [hidden]{display:none!important}
 .live .b-panel>summary{cursor:pointer}
+.live .work-badge{display:inline-grid;place-items:center;min-width:1.4em;padding:1px 4px;margin-left:4px;border-radius:12px;background:var(--brand);color:white;font-size:.8em}
+.live .message-filters{flex-wrap:wrap;margin-bottom:14px}
+.live .message-filters [aria-pressed=true]{background:var(--brand);color:white}
+.live .relation-group{margin:12px 0 16px;padding:12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.live .relation-group h4{margin:0 0 8px}
 .live .section-actions{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
 .live .live-note{font-size:13px;color:var(--muted);line-height:1.75}
 .live .live-hero{border-left:4px solid var(--brand)}

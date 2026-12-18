@@ -44,6 +44,10 @@ test('主观题退回只传轮次和理由', async ({ page }) => {
   await serve(page, 'active', [{ ...review, flags: ['主观题空白'], rework_mode: 'SUBJECTIVE_ONLY' }])
   const submitted = page.waitForRequest(r => r.url().endsWith('/anomalies/task-1/resend'))
   await page.getByRole('button', { name: '退回 · 补填主观题' }).click()
+  const panel = page.getByRole('dialog')
+  await expect(panel).toContainText('原作答人可在重填页面查看该原因。')
+  await panel.getByRole('textbox', { name: '处理理由' }).fill('请核对')
+  await panel.getByRole('button', { name: '确认处理' }).click()
   expect((await submitted).postDataJSON()).toEqual({ attempt: 2, reason: '请核对' })
 })
 

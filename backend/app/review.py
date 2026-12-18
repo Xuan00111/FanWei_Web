@@ -47,6 +47,7 @@ class DecisionInput(BaseModel):
 class Correction:
     archive: AnswerArchive | None = None
     scope: ReturnScope | None = None
+    reason: str = ""
 
     @property
     def mode(self):
@@ -96,6 +97,8 @@ def correction_for(db, task, items):
         check_review_items(items, scope.question_ids)
         if not scope.question_ids or (review and scope.question_ids != review.evidence["blank_ids"]):
             raise HTTPException(409, "补填范围与退回记录不一致")
+    if review and review.evidence.get("share_return_reason"):
+        return Correction(archive, scope, review.reason or "")
     return correction
 
 
@@ -201,6 +204,7 @@ def decide_review(db, project, task, actor, decision, command):
         raise HTTPException(409, "当前提交与复核单不一致")
     review.reviewer_id, review.decided_at, review.reason = actor.id, timestamp(), command.reason.strip()
     if decision == "resend":
+        review.evidence = {**review.evidence, "share_return_reason": True}
         reopen_task(db, project, task, review)
     else:
         review.disposition = task.disposition = decision

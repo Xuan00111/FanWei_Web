@@ -25,7 +25,7 @@ export function projectRows(ctx,rows,banks){
     ]
   }))+'</div>'
 }
-export function tasks(ctx,{ordered,count,openTask,alerts,assignments,managed,progress,workspace}){
+export function tasks(ctx,{ordered,count,openTask,alerts,assignments,managed,history,progress,workspace}){
   const done=ordered.filter(r=>r.state==='submitted')
   const pending=ordered.filter(r=>r.state!=='submitted')
   const metrics=[[count,'待我作答'],[done.length,'已完成作答'],[workspace.assignments.length,'待指定评价人'],[workspace.progress.length,'对我的评价']]
@@ -46,11 +46,11 @@ export function tasks(ctx,{ordered,count,openTask,alerts,assignments,managed,pro
       (assignments?heading('待指定评价人',workspace.assignments.length)+assignments:'')+managed+
       heading('参与的测评',pending.length)+(pending.map(item).join('')||empty('没有待完成的作答任务'))+
       (done.length?heading('已完成',done.length)+done.map(item).join(''):'')+
-      (progress?heading('对我的评价',workspace.progress.length)+progress:'')
+      (progress?heading('对我的评价',workspace.progress.length)+progress:'')+history
   }
   const list=(label,items)=>card(label+' · '+items.length,ctx.grid(['项目名称','评价对象','评价关系','轮次','进度','截止时间','操作'],items.map(({t,state})=>[
     e(t.project)+(state==='pending'?note(t):''),e(t.subject),mode(t),t.attempt,state==='pending'?meter(t):e(stateText[state]),date(t.end_at),openTask(t,state)])))
   return '<div class="grid g4 live-stats">'+metrics.map(([n,label])=>stat(n,label)).join('')+'</div>'+alerts+
     (assignments||managed?card('指定评价人',assignments+managed):'')+list('参与的测评',pending)+(done.length?list('已完成',done):'')+
-    (progress?card('对我的评价',progress):'')
+    (progress?card('对我的评价',progress):'')+history
 }

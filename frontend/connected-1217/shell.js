@@ -9,12 +9,12 @@ import { request, e, b, toast, link, date, options, stat, card, table, tools, pa
 import { settings, users, notify } from './admin.js'
 import { plans, archives, changes } from './development.js'
 import { compare, templates, detail, jobs, listing } from './results.js'
-import { catalog, overview, progress, rules, scores, inventory } from './projects.js'
+import { catalog, overview, progress, reviewRelations, rules, scores, inventory } from './projects.js'
 import {tasks} from './overview.js'
 
 const roles={employee:'员工', manager:'上级', hr:'测评管理员', admin:'超级管理员'}
 const names={inbox:'消息提醒',tasks:'我的测评任务',reports:'报告汇总',history:'历史对比',idp:'反馈与IDP',compare:'对比分析',
-  team:'下属测评结果',projects:'项目总览',relations:'评价关系',progress:'进度看板',scores:'异常答卷',notify:'通知与提醒',
+  team:'下属测评结果',projects:'测评项目管理',relations:'评价关系审核',progress:'进度看板',scores:'异常答卷',notify:'通知与提醒',
   users:'用户与权限',people:'组织与人员',settings:'系统设置',audit:'审计日志',deliveries:'消息投递',model:'能力模型',
   qbank:'题本管理',talent:'九宫格配置',archives:'外部报告归档',export:'数据导出',import:'数据导入',changes:'待确认事项',
   templates:'报告模板',jobs:'报告生成记录',rules:'读者与提醒设置',me:'我的',todo:'指定评价人','rel-hr':'关系审核',
@@ -68,13 +68,12 @@ function login({root,brand,flags,accounts,mobile,query}) {
   if(flags.demo) action('signin',async id=>{await request('/auth/demo/'+enc(id),'POST');location.reload()})
 }
 async function home(ctx){
-  const [messages,tasks,work]=await Promise.all([request('/messages'),request('/tasks'),request('/tasks/workspace')])
+  const {messages,pending,work,tasks,actions}=await ctx.workbench()
   const {items,unread}=messages
-  const pending=tasks.filter(x=>x.status==='pending'&&x.project_status!=='closed')
   const counts=`<div class="grid g4 live-stats">
     ${stat(pending.length,'待我作答','共 '+tasks.length+' 份问卷')}
     ${stat(work.assignments.length,'待指定评价人','待处理的名单')}
-    ${stat(items.filter(i=>i.actionable).length,'待我处理','含项目待办')}
+    ${stat(actions,'其他待办','含名单审核与答卷复核')}
     ${stat(unread,'未读消息','共 '+items.length+' 条')}</div>`
   action('readAll',async()=>{
     const ids=items.filter(i=>!i.read_at).map(i=>i.id)
@@ -83,7 +82,7 @@ async function home(ctx){
   })
   return pageHead('消息提醒','你好，'+e(ctx.user.name)+'（'+e(ctx.user.department)+'）',
     (unread?b('全部标为已读','readAll'):'')+link('我的测评任务','tasks','','','btn primary'))+
-    (ctx.mobile?'':counts)+await inbox({...ctx,messages})
+    (ctx.mobile?'':counts)+await inbox({...ctx,messages,categorized:true})
 }
 function mine({user,accounts,flags}) {
   return card(e(user.name),`<p>${e(user.department)} · ${e(roles[user.role])}</p>`+
@@ -119,7 +118,7 @@ export async function start(env){
   const views={inbox:home,tasks:assessment,todo:assessment,survey:assessment,me:mine,reports:listing,
     'my-report':detail,idp:plans,history:compare,compare,team:compare}
   if(user.role==='manager'){views.talent=talent;labels.talent='团队九宫格'}
-  if(staff)Object.assign(views,{projects:overview,relations:progress,progress,model:catalog,qbank:catalog,
+  if(staff)Object.assign(views,{projects:overview,relations:reviewRelations,progress,model:catalog,qbank:catalog,
     'rel-hr':assessment,scores,people:organization,deliveries:organization,audit:organization,users,
     notify,settings,rules,changes,talent,templates,archives,jobs,import:inventory,export:compare})
   const guards=createLeaveGuards()
@@ -135,14 +134,16 @@ export async function start(env){
   document.title=(Object.hasOwn(labels,page)?labels[page]:'工作台')+' · Sendex 360 · '+brand.name
   root.className='connected live'
   const navigation=groups.map(([title,...items])=>`<div class="grp">${title}</div>`+
-    items.map(k=>link(labels[k],k,'','',page===k?'on':'')).join('')).join('')
+    items.map(k=>k==='inbox'?`<a href="?page=inbox" class="${page===k?'on':''}">${labels[k]} <span class="work-badge" data-work-count hidden></span></a>`
+      :link(labels[k],k,'','',page===k?'on':'')).join('')).join('')
   const tab=['inbox','me','reports','history','my-report','idp','team'].includes(page)?(page==='inbox'?'inbox':'me'):'tasks'
   const badge=`<a data-inbox href="?page=inbox" class="bell">消息 <span class="badge">…</span></a>`
   root.innerHTML=mobile?`<div class="phone"><header class="ph-head">
     ${!['inbox','tasks','me'].includes(page)?link('‹',tab,'','','mback'):logo(brand,true,true)}
     <b>${e(labels[page]||'测评')}</b><small>${e(user.name)} · ${e(roles[user.role])}</small></header>
     <main class="ph-body" id="m-body"></main>
-    <nav class="tabbar">${['inbox','tasks','me'].map((k,i)=>link(['消息','任务','我的'][i],k,'','',tab===k?'on':'')).join('')}</nav></div>`:
+    <nav class="tabbar"><a href="?page=inbox" class="${tab==='inbox'?'on':''}">消息 <span class="work-badge" data-work-count hidden></span></a>
+    ${link('任务','tasks','','',tab==='tasks'?'on':'')}${link('我的','me','','',tab==='me'?'on':'')}</nav></div>`:
     `<header class="topbar"><div class="logo">${logo(brand,true)}<span class="sys-name">${e(brand.name)}</span></div>
     <div class="right">${flags.demo?'<span class="demo-flag">本地联调</span>':''}${badge}
       <a href="/mobile.html">移动端</a>${switcher(flags,accounts,user)}
@@ -154,9 +155,22 @@ export async function start(env){
   main.textContent='正在读取数据…'
   const ctx={...env,page,project,id,main,action,link,staff,roles,guards,grid,live:true,status:v=>e(stateName[v]||v)}
   ctx.renderTasks=payload=>tasks(ctx,payload)
-  if(!mobile&&page!=='inbox')request('/messages?summary=true').then(r=>{
-    root.querySelector('[data-inbox] span').textContent=r.unread
-  }).catch(()=>{root.querySelector('[data-inbox] span').textContent='—'})
+  ctx.taskData=Promise.all([request('/tasks'),request('/tasks/workspace')])
+  const dashboard = Promise.all([request('/messages'),ctx.taskData]).then(([messages,[tasks,work]])=>{
+    const now=Date.now()
+    const pending=tasks.filter(t=>t.status==='pending'&&(t.project_status==='active'||!t.project_status)&&
+      (!t.start_at||Date.parse(t.start_at)<=now)&&(!t.end_at||Date.parse(t.end_at)>now))
+    const actions=new Set(messages.items.filter(i=>i.actionable&&!['survey','todo'].includes(i.page))
+      .map(i=>JSON.stringify([i.page,i.project_id,i.target]))).size
+    const count=pending.length+work.assignments.length+actions
+    const indicator=root.querySelector('[data-work-count]')
+    if(indicator&&count){indicator.textContent=count;indicator.setAttribute('aria-label',count+' 项待办');indicator.hidden=false}
+    const unread=root.querySelector('[data-inbox] span')
+    if(unread)unread.textContent=messages.unread
+    return {messages,tasks,work,pending,actions}
+  })
+  dashboard.catch(()=>{const unread=root.querySelector('[data-inbox] span');if(unread)unread.textContent='—'})
+  ctx.workbench=()=>dashboard
   try{
     if(!Object.hasOwn(views,page))throw new Error('当前账号无权访问此页面或链接已失效。')
     const html=await views[page](ctx)

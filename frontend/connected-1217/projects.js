@@ -12,7 +12,7 @@ export async function overview(ctx){
   const init=ctx.user.role==='hr'?wizard(ctx):null
   const [setup,html]=await Promise.all([init,projects(ctx)])
   ctx.wizard=setup
-  return window.App.pageHead('项目总览','每个项目独立配置题本、计分权重、异常判定和报告授权。',setup?b('新建项目','newProject',null,'primary'):'')+
+  return window.App.pageHead('测评项目管理','每个项目独立配置题本、计分权重、异常判定和报告授权。',setup?b('新建项目','newProject',null,'primary'):'')+
     (setup?.html||'')+html+window.App.alert('info','草稿保存后可核对并发布。主管指定评价人，HR 核准后统一发卷。回收结束后可计分、生成报告、审核和开放。复制配置会保留原项目及其答卷。')+
     tools(link('能力模型','model'),link('题本管理','qbank'),link('读者与提醒设置','rules'),link('待确认事项','changes'))
 }
@@ -43,6 +43,23 @@ export async function progress(ctx){
   return menu+tools(link('读者与提醒设置','rules','',p.id,'btn'),link('通知与提醒','notify','',p.id,'btn'),
     link('组织变动及申请','changes','',p.id,'btn'),link('异常与计分','scores','',p.id,'btn'))+
     await showProgress({...ctx,project:p.id})
+}
+export async function reviewRelations(ctx){
+  const {project,menu}=scoped(ctx,await request('/projects'))
+  if(!project)return menu
+  const rows=await request('/projects/'+enc(project.id)+'/relationship-status')
+  const people=new Map(project.participants.map(u=>[u.id,u.name]))
+  const order={review:0,returned:1,draft:2,ready:3,approved:4}
+  rows.sort((a,b)=>(order[a.review]??5)-(order[b.review]??5))
+  const count=rows.filter(row=>row.review==='review').length
+  return menu+tools(link('前往进度看板与发卷','progress','',project.id,'btn'))+
+    card('评价关系名单'+(count?' · '+count+' 项待审核':''),ctx.grid(
+      ['被评人','指定主管','名单状态','豁免申请','操作'],rows.map(row=>[
+        e(people.get(row.subject_id) || row.subject_id),e(row.manager || '未指定'),
+        row.review==='ready'?'待统一发卷':ctx.status(row.review),
+        row.exemption ? e(row.exemption.reason) : '—',
+        link(row.review==='review'?'审核名单':'查看名单','rel-hr',row.subject_id,project.id,'btn'+(row.review==='review'?' primary':'')),
+      ])))
 }
 function local(iso){
   if(!iso)return ''

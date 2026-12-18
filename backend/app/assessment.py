@@ -21,7 +21,7 @@ from .common import audit, get_or_404, is_staff, locked_project, manages, partic
 from .db import SessionLocal, database, timestamp, identifier
 from .delivery import cancel_pending_tasks, enqueue, finish_relations
 from .integrations import link_to
-from .models import AnswerArchive, Score, Delivery, Participant, Project, QuestionBank, Task, User
+from .models import AnswerArchive, EmployeeProfile, Score, Delivery, Participant, Project, QuestionBank, Task, User
 from .assessment_workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, AssignmentSchedule, direct_manager, issue_tasks,
     notify_assignment, rule_summary)
 from .assessment_policy import (BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
@@ -29,8 +29,8 @@ from .assessment_policy import (BankRelease, StaffingDecision, SlotWindow, absen
 from .review import assess_submission, correction_for
 from .score_rules import check_review_items, fingerprint
 from .receipts import Operation, RetryKey
-from .directory import Publication, roster, candidates, eligible_ids, page, permitted
-from .schemas import Question, Rules, Relation, AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
+from .directory import DirectoryEntry, Publication, roster, candidates, eligible_ids, page, permitted
+from .schemas import FREQUENCY_LABELS, Question, Rules, Relation, AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -211,9 +211,17 @@ class WorkspaceAnswerInput(AnswerInput):
     attempt: int | None = Field(default=None, ge=1)
     revision: int | None = Field(default=None, ge=1)
 
+def frequency_item(item):
+    options = {str(i): label for i, label in enumerate(FREQUENCY_LABELS, 1)}
+    if item["kind"] == "scale" and set(item["options"]) == options.keys():
+        return {**item, "options": options}
+    return item
+
+
 def bank_view(db, bank):
     release = db.get(BankRelease, bank.id)
-    return {**bank_options(db, bank), **{key: getattr(bank, key) for key in ("id", "name", "version", "items", "created_at")},
+    return {**bank_options(db, bank), **{key: getattr(bank, key) for key in ("id", "name", "version", "created_at")},
+        "items": [frequency_item(item) for item in bank.items],
         "published": not release or bool(release.published_at), "batch": release.batch if release else None,
         "pilot": bool(release and release.pilot), "unified": bool(db.get(QuestionBankSettings, bank.id))}
 
@@ -253,6 +261,7 @@ def create_bank(payload: WorkspaceBankInput, db: Session = Depends(database), ac
         if not payload.unified:
             raise HTTPException(400, "试点题本须使用统一题干")
         check_pilot(row.items)
+    row.items = [frequency_item(item) for item in row.items]
     db.add(row)
     db.flush()
     if payload.audience or payload.version_label or payload.draft:
@@ -1288,14 +1297,21 @@ def task_detail(task: str, db: Session = Depends(database), actor: User = Depend
     if row.status == "submitted":
         return {**base, **answer_result(row), "writable": False, "items": [], "answers": {}}
     check_window(project, deadline(db, project, row))
-    items = [{**item, "prompt": item["role_prompts"].get(row.relation, item["prompt"])} for item in bank.items]
+    items = [{**frequency_item(item), "prompt": item["role_prompts"].get(row.relation, item["prompt"])} for item in bank.items]
     correction = correction_for(db, row, items)
     items, answers = correction.form(items, row.answers)
     for item in items:
         if item["id"] in project.rules.get("blank_subjective_ids", ()):
             item["required"] = False
+    subject = db.get(User, row.subject_id)
+    entry = db.get(DirectoryEntry, row.subject_id)
+    profile = db.get(EmployeeProfile, row.subject_id)
+    setup = db.get(ProjectSetup, project.id)
     return {**base, "items": items, "answers": answers, "rework_mode": correction.mode, "active_clock": central(project),
+            "subject_department": subject.department, "subject_position": entry.position if entry and entry.position else profile.level if profile else None,
+            "purpose": setup.purpose if setup else "",
             "return_comment": correction.scope.comment if correction.scope else "",
+            "return_reason": correction.reason,
             "return_flags": correction.archive.flags if correction.archive else [], "writable": True}
 
 def answer_result(row):

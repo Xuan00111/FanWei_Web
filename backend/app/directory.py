@@ -198,7 +198,9 @@ def candidates(db, project, subject, actor, keyword="", relation=None):
             slots = {"can_peer": u.department == target.department, "can_down": u.manager_id == subject}
             if relation in ("peer", "down") and not slots["can_" + relation]:
                 valid, reason = False, "RELATION_MISMATCH"
-        results.append({**slots, "id": u.id, "name": u.name, "department": u.department, "active": u.active,
+        org_relation = ("self" if u.id == subject else "up" if u.id == manager_id else
+                        "down" if u.manager_id == subject else "peer" if u.department == target.department else None)
+        results.append({**slots, "org_relation": org_relation, "id": u.id, "name": u.name, "department": u.department, "active": u.active,
                         "user_id": u.id, "display_name": u.name, "department_name": u.department,
                         "selectable": valid, "reason_code": None if valid else reason})
     return results

@@ -21,6 +21,8 @@ export function parseTemplate(sheets) {
     const label = compact(rows[header][n + 5])
     if (!label.startsWith(String(n)) || label.length < 2 || label.length > 101)
       errors.push(`第 ${header + 1} 行 ${String.fromCharCode(70 + n)} 列须提供 ${n} 分锚点`)
+    else if (label.slice(1) !== frequencyLabels[n-1])
+      errors.push(`第 ${header + 1} 行 ${n} 分锚点应为「${frequencyLabels[n-1]}」`)
     options[n] = label.slice(1)
   }
   let benchmark = ''

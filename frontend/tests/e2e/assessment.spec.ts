@@ -107,17 +107,39 @@ test('HR 看板区分当前待办和已交，退回仍能催答', async ({page})
 
 test('只在本人退回任务显示原因与管理员意见，说明页不启动计时', async ({page}) => {
   const calls = await mock(page,'employee',{'/tasks/t':{
-    project:'模拟',subject:'对象',relation:'peer',status:'pending',writable:true,attempt:2,
-    return_flags:['重复分值'],return_comment:'请检查说明 <b>第二项</b>',
+    project:'模拟',subject:'对象',subject_department:'生产部',subject_position:'主管',relation:'peer',status:'pending',writable:true,attempt:2,
+    return_flags:['重复分值'],return_comment:'请检查说明 <b>第二项</b>',return_reason:'请按实际观察重新评价',
     items:[{id:'q2',prompt:'第二项',kind:'scale',options:{1:'几乎从不',5:'几乎总是'}}]
   }})
   await page.goto('/mobile.html?page=survey&id=t')
   await expect(page.locator('main')).toContainText('仅显示指定重填')
   await expect(page.locator('main')).toContainText('重复分值')
-  await expect(page.locator('main')).toContainText('5 · 几乎总是')
+  await expect(page.locator('main')).toContainText('5＝几乎总是')
+  await expect(page.locator('main')).toContainText('退回原因：请按实际观察重新评价')
+  await expect(page.locator('.survey-instructions-list li').first()).toHaveText('评价对象：你的同级【对象】')
+  await expect(page.locator('main')).toContainText('共 1 题（1 道量表题、0 道开放题）')
+  await expect(page.locator('main')).toContainText('本题本未设置「无法评价」')
   await expect(page.locator('main b')).toHaveCount(0)
   await expect(page.getByText('开始作答')).toBeVisible()
   expect(calls).toHaveLength(0)
+})
+
+test('旧五级题在评分参考和作答中统一显示行为频率', async ({page}) => {
+  await mock(page,'employee',{'/tasks/t':{
+    project:'示例测评',subject:'周明',relation:'down',writable:true,status:'pending',started_at:'2026-12-18T00:00:00Z',
+    allow_na:true, attempt:1, answers:{q1:null},
+    items:[{id:'q1',prompt:'及时反馈',kind:'scale',required:true,options:{1:'很少符合',2:'较少符合',3:'基本符合',4:'多数符合',5:'持续符合'}}],
+  }})
+  await page.goto('/?page=survey&id=t')
+  const choices = page.getByRole('radio')
+  await expect(choices).toHaveCount(5)
+  await expect(page.getByRole('radio',{name:'4 · 经常',exact:true})).toBeVisible()
+  await expect(page.locator('#bDone')).toHaveText('0')
+  await page.getByText('查看评分参考',{exact:true}).click()
+  await expect(page.locator('.survey-item-reference')).toContainText('5＝几乎总是')
+  await page.getByRole('button',{name:'查看作答说明'}).click()
+  await expect(page.getByRole('dialog').locator('.survey-instructions-list li').first()).toHaveText('评价对象：你的上级【周明】')
+  await expect(page.getByRole('dialog').locator('.survey-frequency span')).toHaveText(['1几乎从不','2很少','3有时','4经常','5几乎总是'])
 })
 
 test('发布项目所需两个 XLSX 模板能直接载入', async ({page}) => {

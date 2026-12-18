@@ -116,6 +116,7 @@ export async function scoring({ project, id, action, grid, status, link, main, l
   const priority = row => row.disposition !== 'pending' ? 2 : row.id === id ? 0 : 1
   alerts.sort((a, b) => priority(a) - priority(b))
   const keys = new Map()
+  let pendingDecision
 
   async function save(path, method, body, idempotencyKey) {
     try {
@@ -126,18 +127,46 @@ export async function scoring({ project, id, action, grid, status, link, main, l
     }
     location.reload()
   }
-  action('decide', async (value, el) => {
+  async function submitDecision(value, reason) {
     const [index, decision] = value.split(':')
     const row = alerts[index]
-    const label = '答卷 ' + row.id + ' · ' + row.subject + ' · ' + relationName[row.relation] + ' · 第 ' + row.attempt + ' 轮'
-    const reason = decision === 'valid' ? '' : window.prompt(label + '，请填写' + el.textContent + '的理由（仅 HR 可见）')
-    if (reason === null) return
-    if (decision !== 'valid' && !reason.trim()) throw new Error('请填写处理理由')
-    if (!confirm(`确认对「${label}」执行「${el.textContent}」？`)) return
     const key = JSON.stringify([value, reason])
     if (!keys.has(key)) keys.set(key, operationKey())
     await save('/anomalies/' + enc(row.id) + '/' + decision, 'POST',
-      { attempt: row.attempt, reason: reason.trim() }, keys.get(key))
+      { attempt: row.attempt, reason }, keys.get(key))
+  }
+  action('decide', async (value, el) => {
+    const [index, decision] = value.split(':')
+    const row = alerts[index]
+    const label = row.subject + ' · ' + relationName[row.relation] + ' · 第 ' + row.attempt + ' 轮'
+    if (decision === 'valid') {
+      if (confirm(`确认将「${label}」的答卷判为有效？`)) await submitDecision(value, '')
+      return
+    }
+    const dialog = main.querySelector('#review-decision')
+    pendingDecision = value
+    dialog.querySelector('h3').textContent = el.textContent.trim()
+    dialog.querySelector('[data-review-subject]').textContent = label
+    dialog.querySelector('[data-review-visibility]').textContent =
+      decision === 'resend' ? '原作答人可在重填页面查看该原因。' : '判无效的原因仅 HR 可见。'
+    dialog.querySelector('textarea').value = ''
+    dialog.querySelector('[role=alert]').textContent = ''
+    dialog.showModal()
+  })
+  action('cancelDecision', () => main.querySelector('#review-decision').close())
+  action('submitDecision', async (_, el) => {
+    const dialog = el.closest('dialog')
+    const field = dialog.querySelector('textarea')
+    const feedback = dialog.querySelector('[role=alert]')
+    const reason = field.value.trim()
+    if (!reason) {
+      feedback.textContent = '请填写处理理由'
+      field.focus()
+      return
+    }
+    feedback.textContent = ''
+    try { await submitDecision(pendingDecision, reason) }
+    catch (error) { feedback.textContent = error.message }
   })
   action('process', async (path, el) => {
     if (confirm(`确认对「${info.name}」执行「${el.textContent}」？`)) await save('/' + path, 'POST')
@@ -187,5 +216,12 @@ export async function scoring({ project, id, action, grid, status, link, main, l
       esc(s.subject), esc(s.valid_count), esc(s.overall ?? '—'), esc(s.other_overall ?? '—'),
       btn('查看批次', 'history', s.subject_id, 'sm') + (live ? btn('逐题核对','items',s.subject_id,'sm') : '') + btn('生成报告', 'generate', s.subject_id, 'sm'),
     ])) + '<p>“—”表示样本不足或没有可展示的分数。</p>' : '<p>关闭回收并完成复核后，可在此查看计分结果。</p>'}</div>
-    <div class="card" id="score-history" hidden></div></section>`
+    <div class="card" id="score-history" hidden></div>
+    <dialog id="review-decision" class="c-review-dialog" aria-labelledby="review-decision-title">
+      <h3 id="review-decision-title"></h3>
+      <p data-review-subject></p><p data-review-visibility></p>
+      <label>处理理由<textarea required autofocus maxlength="1000" rows="4"></textarea></label>
+      <p class="c-error" role="alert"></p>
+      <div class="tools">${btn('取消','cancelDecision')}${btn('确认处理','submitDecision',null,'primary')}</div>
+    </dialog></section>`
 }

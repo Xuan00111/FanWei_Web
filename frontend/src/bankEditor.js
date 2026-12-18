@@ -1,8 +1,8 @@
-import { parseTemplate, pilotDimensions, checkPilot, dimensionSummary } from './bankTemplate.js'
+import { parseTemplate, pilotDimensions, checkPilot, dimensionSummary, frequencyLabels } from './bankTemplate.js'
 import { competencies } from './competencies.js'
 import { request } from './api.ts'
 
-const anchors = { 1: '几乎从不', 2: '很少', 3: '有时', 4: '经常', 5: '几乎总是' }
+const anchors = Object.fromEntries(frequencyLabels.map((label,i) => [i+1,label]))
 
 export function bankEditor({ main, action, guards, live }, banks) {
   const { esc, btn } = window.App
@@ -51,7 +51,7 @@ export function bankEditor({ main, action, guards, live }, banks) {
         ${field('subdimension','子维度',100)}${field('definition','子维度定义',1500)}${field('benchmark','达标参照',1500)}</div>
         <label>题目陈述<textarea name="prompt" maxlength="600" required>${esc(q.prompt)}</textarea></label>
         <div class="b-fields">${q.kind === 'text' ? `<label>字数上限<input type="number" name="max_chars" min="1" max="2000" required value="${q.max_chars || 2000}"></label>` :
-          Object.keys(anchors).map(n => `<label>${n} 分<input required name="${n}" maxlength="100" value="${esc(q.options[n] || '')}"></label>`).join('')}</div>
+          Object.entries(anchors).map(([n,label]) => `<span>${n} 分 · ${esc(label)}</span>`).join('')}</div>
         <div class="tools">${btn('上移','bankUp',index)}${btn('下移','bankDown',index)}${btn('移除','bankRemove',index)}</div></details>`
     }).join('')
     items.forEach(q => { q.groupKey = q.dimension })
@@ -73,8 +73,7 @@ export function bankEditor({ main, action, guards, live }, banks) {
       const q = items[i]
       q.include = checked.has(q.groupKey ?? q.dimension)
       for (const el of detail.querySelectorAll('input,textarea')) {
-        if (el.name in anchors) q.options[el.name] = el.value.trim()
-        else q[el.name] = el.type === 'number' ? Number(el.value) : el.value.trim()
+        q[el.name] = el.type === 'number' ? Number(el.value) : el.value.trim()
       }
     })
   }
@@ -126,7 +125,7 @@ export function bankEditor({ main, action, guards, live }, banks) {
       find('#bankLabel').value=bank.version_label || ''
     }
     find('#boundModel').textContent = boundLabel(bank)
-    items = structuredClone(bank.items).map(q => ({ ...q, options: { ...anchors, ...q.options }, required: true, role_prompts: {} }))
+    items = structuredClone(bank.items).map(q => ({ ...q, options: { ...anchors }, required: true, role_prompts: {} }))
     render()
     reviewSelection()
   })

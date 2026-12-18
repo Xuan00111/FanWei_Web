@@ -24,3 +24,6 @@
 .c-scoring .c-weight { display: inline-block; white-space: nowrap; margin-right: 8px }
 .c-scoring .c-id { display: inline-block; max-width: 19ch; font: 12px/1.5 monospace; overflow-wrap: anywhere }
 .c-scoring .tools .btn.danger { color: #8a231a; border: 1px solid #cc645b; background-color: #fff5f3 }
+.c-review-dialog{width:min(480px,calc(100% - 32px));border:1px solid var(--line,#dbe3eb);border-radius:12px;padding:20px;color:inherit}
+.c-review-dialog::backdrop{background:#172a4266}
+.c-review-dialog textarea{display:block;width:100%;margin:6px 0 14px;box-sizing:border-box}
