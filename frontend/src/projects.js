@@ -273,7 +273,7 @@ export async function progress({ project, main, grid, link, action, status, live
     if (list.length>250) throw new Error('每次最多 250 位被评人，请继续按部门或姓名缩小范围')
     const subjects = Object.fromEntries(list.map(u => [u.id,kind === 'answers' ? null : groups.get(u.id).manager_id]))
     const actionText = kind === 'answers' ? '只催未交和待重填答卷' : '催 '+chosen.size+' 位主管完成指定'
-    if (!confirm(`项目「${p.name}」· ${actionText}。范围为 ${list.length} 位被评人，24 小时内跳过重复项。\n${list.map(u=>u.name+'（'+u.id+'）').join('、')}`)) return
+    if (!confirm(`项目「${p.name}」· ${actionText}。范围为 ${list.length} 位被评人，${schedule.cooldown_hours || 24} 小时内跳过重复项。\n${list.map(u=>u.name+'（'+u.id+'）').join('、')}`)) return
     const result = await request(base + '/reminders/scoped','POST',{kind,subjects},{idempotencyKey:operationKey()})
     const issues = list.filter(u=>result.results[u.id] && !['queued','recent'].includes(result.results[u.id]))
     find('#bScopeResult').textContent = `已排队 ${result.queued} 项，跳过 ${result.skipped} 项。` +
@@ -315,7 +315,7 @@ export async function progress({ project, main, grid, link, action, status, live
     el.scrollIntoView({ block: 'center' })
   })
   async function remind(path, scope) {
-    if (!confirm(`项目「${p.name}」 · ${scope}。仅催办未完成事项，同一条任务 24 小时内不重复通知。确认继续？`)) return
+    if (!confirm(`项目「${p.name}」 · ${scope}。仅催办未完成事项，同一条任务 ${schedule.cooldown_hours || 24} 小时内不重复通知。确认继续？`)) return
     const result = await request(base + path,'POST')
     toast(`已排队 ${result.queued} 项，跳过 ${result.skipped || 0} 项`)
   }
@@ -379,7 +379,7 @@ export async function progress({ project, main, grid, link, action, status, live
     ${active ? btn('催办全部未交','remindAll',null,'primary') : ''}</div>
     ${p.status !== 'closed' ? `<details><summary>通知模板、自动提醒与延期</summary>
       <form class="b-fields" id="bTemplate">${templates(p.notice_templates)}</form>${btn('保存通知模板','saveTemplates')}
-      <p>分别设置截止前天数，逗号分隔，留空停用。仅提醒未完成事项，24 小时内不重复。</p>
+      <p>分别设置截止前天数，逗号分隔，留空停用。仅提醒未完成事项，${schedule.cooldown_hours || 24} 小时内不重复。</p>
       <div class="tools"><label>自动催指定（截止前天数）<input id="bAssignmentDays" placeholder="5,3" value="${esc((schedule.assignment_days_before || []).join(','))}"></label>
       <label>自动催答卷（截止前天数）<input id="bDays" placeholder="7,2" value="${esc(schedule.days_before.join(','))}"></label>
       ${btn('保存自动提醒','saveSchedule')}</div></details>` : ''}

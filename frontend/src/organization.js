@@ -40,7 +40,7 @@ export async function organization({ page, user, roles, action, grid, status, ma
     const readiness = `<div class="card">报告模型 · ${info.ai_enabled && info.ai_configured ? '已配置，待验证' : '模板模式'}
      　 OA 投递 · ${info.delivery_configured ? '已配置，待验证' : info.demo ? '模拟' : '未配置'}</div>`
     return readiness + search + grid(['创建时间', '通知', '接收人', '任务 / 作答轮次', '状态', '投递尝试次数', '报告 / 批次', '操作'], rows.map(r =>
-      [esc(localTime(r.created_at)), esc(r.kind) + (live ? '<br>' + (r.channels || []).map(c=>esc(({oa:'OA',email:'邮件',inbox:'站内'})[c]||c)).join(' / ') : ''), esc(r.recipient_id),
+      [esc(localTime(r.created_at)), esc(r.kind) + (live ? '<br>' + (r.channels || []).map(c=>esc(({oa:'OA',email:'邮件',inbox:'站内',off:'已停用'})[c]||c)).join(' / ') : ''), esc(r.recipient_id),
         esc([r.task_id, r.attempt ? '第 ' + r.attempt + ' 轮' : ''].filter(Boolean).join(' / ') || '—'),
         status(r.status), esc(r.attempts),
         esc([r.report_id, r.batch_id].filter(Boolean).join(' / ') || '—'),

@@ -76,6 +76,11 @@ class ReminderWindow(Base):
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
     config: Mapped[dict] = mapped_column(JSON)
 
+def notification_policy(db, project_id):
+    row = db.get(ReminderWindow, project_id)
+    return row.config if row else {}
+
+
 class AssignmentSchedule(Base):
     __tablename__ = "assignment_reminder_schedule"
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
@@ -144,6 +149,7 @@ def issue_tasks(db, project: Project, tasks: list[Task]):
 
     if not tasks:
         return
+    channel = notification_policy(db, project.id).get("release_channel", "oa")
     extensions = expiry_map(db, project)
     names = dict(db.execute(select(User.id, User.name).where(
         User.id.in_({task.subject_id for task in tasks}))).all())
@@ -152,11 +158,13 @@ def issue_tasks(db, project: Project, tasks: list[Task]):
         enqueue(db, f"task:{task.id}:{task.attempt}", "task_create", task.rater_id, {
             "task_id": task.id, "project_id": project.id, "attempt": task.attempt,
             **({"title": project.notice_templates["task_title"]} if project.notice_templates.get("task_title") else {}),
+            **({"channel": channel} if channel != "oa" else {}),
             "message": task_message(project, task, names[task.subject_id], end), "url": link_to("survey", task.id),
         })
 
-def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str, title: str = ""):
+def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str, title: str = "", *, channel="oa"):
     enqueue(db, key, "relation_assignment", manager.id, {
+        **({"channel": "inbox"} if channel == "inbox" else {}),
         "project_id": project.id, "subject_id": subject_id, "message": message, **({"title": title} if title else {}),
         "url": link_to("todo", subject_id, project=project.id),
     })

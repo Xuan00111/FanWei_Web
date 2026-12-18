@@ -14,7 +14,7 @@ from .auth import current_user, initiator, staff
 from .catalog import BankOptions, Edition, ModelOptions, bank_options, check_available, model_view, require_model
 from .common import managed_projects, project_staff, reviewers
 from .models import ProjectOfficer
-from .assessment_workflow import ReminderWindow
+from .assessment_workflow import ReminderWindow, notification_policy
 from .config import settings
 from .reader_rules import ReaderRule, preset, save_preset, freeze_granted
 from .common import audit, get_or_404, is_staff, locked_project, manages, participants
@@ -92,7 +92,18 @@ def policy_version(db, project):
     manual = sorted(p.subject_id for p in participants(db, project.id) if p.manual_only)
     return fingerprint([project.send_mode, project.open_at, manual, preset(db, project.id)])
 
+AutoChannel = Literal["off", "inbox", "oa"]
+
+
 class ReminderScheduleInput(BaseModel):
+    launch_channel: AutoChannel = "oa"
+    release_channel: AutoChannel = "oa"
+    anomaly_channel: AutoChannel = "oa"
+    assignment_channel: AutoChannel = "oa"
+    answer_channel: AutoChannel = "oa"
+    answer_relations: list[Literal["up", "down", "peer", "self"]] = Field(
+        default_factory=lambda: list(GROUPS), min_length=1, max_length=4)
+    cooldown_hours: StrictInt = Field(default=24, ge=24, le=168)
     local_hour: StrictInt | None = Field(default=None, ge=0, le=23)
     assignment_daily: bool | None = None
     answers_daily: bool | None = None
@@ -475,10 +486,13 @@ def publish_project(project: str, key: RetryKey = None, db: Session = Depends(da
         raise HTTPException(409, "请先核对组织关系：" + "；".join(f"{i['subject']}（{i['reason']}）" for i in issues))
     snapshot = Publication(project_id=project, roster=roster(db))
     db.add(snapshot)
+    launch = notification_policy(db, project).get("launch_channel", "oa")
     for person, manager, name in invitations:
+        if launch == "off":
+            continue
         notify_assignment(db, row, person.subject_id, manager, f"assignment:{project}:{person.subject_id}",
-            f"请为{name}指定评价人。")
-    waiting = len(invitations)
+            f"请为{name}指定评价人。", channel=launch)
+    waiting = len(invitations) if launch != "off" else 0
     row.status = "active"
     audit(db, actor.id, "发布测评项目", project, f"已排队 {waiting} 条指定待办")
     db.flush()
@@ -521,7 +535,7 @@ def reminder_schedule(project: str, db: Session = Depends(database), _: User = D
 def save_reminder_schedule(project: str, payload: ReminderScheduleInput, db: Session = Depends(database), actor: User = Depends(staff)):
     config = locked_project(db, project)
     changed = {}
-    extra = payload.model_dump(include={"local_hour", "assignment_daily", "answers_daily"}, exclude_unset=True)
+    extra = payload.model_dump(exclude={"days_before", "assignment_days_before"}, exclude_unset=True)
     if extra:
         old = db.get(ReminderWindow, project)
         window = {**(old.config if old else {}), **extra}
@@ -983,8 +997,8 @@ def progress_detail(project: str, subject: str, db: Session = Depends(database),
         "collection_state": task.disposition if task.status == "submitted" else
             "refill" if task.id in returned else "in_progress" if task.started_at else "not_started"} for task in group_tasks(db, project, subject)]
 
-def recent_reminder(db, prefix):
-    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
+def recent_reminder(db, prefix, policy):
+    since = (datetime.now(timezone.utc) - timedelta(hours=policy.get("cooldown_hours", 24))).isoformat(timespec="seconds")
     return db.scalar(select(Delivery.id).where(Delivery.id.startswith(prefix, autoescape=True),
         Delivery.created_at > since).limit(1)) is not None
 
@@ -1007,7 +1021,7 @@ def remind(project: str, subject: str | None = None, task_id: str | None = None,
         if task.project_id != project or task.subject_id not in approved:
             raise HTTPException(404, "该问卷任务不在本次催办范围")
     queued, skipped = queue_answer_reminders(db, row, approved, task_id=task_id, delivery=delivery)
-    audit(db, actor.id, "催办答卷", project, f"{queued} 项；{skipped} 项已在过去 24 小时催办")
+    audit(db, actor.id, "催办答卷", project, f"{queued} 项；{skipped} 项在催办间隔内跳过")
     return op.commit({"queued": queued, "skipped": skipped})
 
 def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, delivery=None, daily=None):
@@ -1015,6 +1029,14 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
         Task.project_id == row.id, Task.status == "pending", Task.subject_id.in_(approved))
     if task_id is not None:
         query = query.where(Task.id == task_id)
+    policy = notification_policy(db, row.id)
+    if scheduled_day or daily:
+        if policy.get("answer_channel") == "off":
+            return 0, 0
+        if policy.get("answer_relations"):
+            query = query.where(Task.relation.in_(policy["answer_relations"]))
+        if policy.get("answer_channel") == "inbox":
+            delivery = {"channel": "inbox"}
     batch = identifier()
     queued, skipped = 0, 0
     extensions = expiry_map(db, row)
@@ -1032,7 +1054,7 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
         if daily:
             suffix = "daily-" + daily
         key = prefix + suffix
-        if recent_reminder(db, prefix) or db.get(Delivery, key):
+        if recent_reminder(db, prefix, policy) or db.get(Delivery, key):
             skipped += 1
             continue
         enqueue(db, key, "task_reminder", task.rater_id, {
@@ -1120,7 +1142,11 @@ def assignment_job(db, row, person, expected=None, day=None):
     prefix = f"relation-remind:{row.id}:{subject.id}:"
     suffix = f"{int(datetime.fromisoformat(row.end_at).timestamp())}:auto-{day}" if day else identifier()
     key = prefix + suffix
-    if recent_reminder(db, prefix) or db.get(Delivery, key):
+    policy = notification_policy(db, row.id)
+    channel = policy.get("assignment_channel", "oa") if day else "oa"
+    if channel == "off":
+        return "disabled"
+    if recent_reminder(db, prefix, policy) or db.get(Delivery, key):
         return "recent"
     gaps = rule_summary(row, editable_assignments(db, row.id, subject.id))["shortages"]
     group_name = {"up": "上级", "peer": "平级", "down": "下属", "self": "自评"}
@@ -1128,7 +1154,7 @@ def assignment_job(db, row, person, expected=None, day=None):
     template = row.notice_templates.get("assignment_reminder", "").strip()
     notify_assignment(db, row, subject.id, manager, key,
         f"请完成对{subject.name}的评价人指定。" + " ".join(v for v in (missing, template) if v),
-        title=row.notice_templates.get("assignment_title", "").strip())
+        title=row.notice_templates.get("assignment_title", "").strip(), channel=channel)
     return "queued"
 
 

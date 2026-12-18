@@ -17,7 +17,10 @@ def _enqueue_once(db, key, kind, recipient, payload):
         return False
     try:
         with db.begin_nested():
-            db.add(Delivery(id=key, kind=kind, recipient_id=recipient, payload=payload))
+            # Keep a skipped receipt so later changes cannot send OA completion
+            # or cancellation for a task whose original invitation was disabled.
+            status = "skipped" if payload.get("channel") == "off" else "queued"
+            db.add(Delivery(id=key, kind=kind, recipient_id=recipient, payload=payload, status=status))
             db.flush()
     except IntegrityError:
         if db.get(Delivery, key) is None:
@@ -32,6 +35,10 @@ def review_pending(task):
 
 
 def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
+    if kind in {"task_cancel", "task_complete"}:
+        original = db.get(Delivery, f"task:{payload['task_id']}:{payload['attempt']}")
+        if original and original.payload.get("channel") in {"inbox", "off"}:
+            payload = {**payload, "channel": "inbox"}
     if not _enqueue_once(db, key, kind, recipient, payload) or kind != "task_complete":
         return
     # The task owner records this event in the submission transaction. Reuse
@@ -40,9 +47,14 @@ def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
     if (not task or task.rater_id != recipient or task.attempt != payload.get("attempt")
             or not review_pending(task)):
         return
+    from .assessment_workflow import notification_policy
+    channel = notification_policy(db, task.project_id).get("anomaly_channel", "oa")
+    if channel == "off":
+        return
     for uid in reviewers(db, task.project_id):
         _enqueue_once(db, f"anomaly:{task.id}:{task.attempt}:{uid}", "anomaly_review", uid, {
             "project_id": task.project_id, "task_id": task.id, "attempt": task.attempt,
+            **({"channel": "inbox"} if channel == "inbox" else {}),
             "url": link_to("scores", task.id, project=task.project_id),
         })
 
@@ -115,6 +127,7 @@ def finish_relations(db, project, subject, kind):
             job.status = "skipped"
         elif job.status != "skipped":
             enqueue(db, key, kind + "_complete", job.recipient_id, {
+                **({"channel": "inbox"} if job.payload.get("channel") == "inbox" else {}),
                 "project_id": project, "subject_id": subject, "original_key": job.id,
             })
 
@@ -217,6 +230,7 @@ def cycle_once():
                 continue
             job = db.get(Delivery, key)
             kind, recipient, attempts = job.kind, job.recipient_id, job.attempts
+            inbox_only = job.payload.get("channel") == "inbox"
             payload = current_payload(db, job)
             if payload is None:
                 job.status, job.lease_until, job.error = "skipped", None, None
@@ -224,7 +238,7 @@ def cycle_once():
                 continue
         retry_at = None
         try:
-            state, error = deliver(kind, recipient, payload, key), None
+            state, error = ("sent" if inbox_only else deliver(kind, recipient, payload, key)), None
         except (ValueError, httpx.HTTPError) as exc:
             state, error = "failed", "通知接口调用失败或尚未配置"
             transient = isinstance(exc, httpx.TransportError) or (
