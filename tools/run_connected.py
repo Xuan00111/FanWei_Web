@@ -65,7 +65,7 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8017)
+    parser.add_argument("--port", type=int, default=18019)
     parser.add_argument("--temporary", action="store_true")
     parser.add_argument("--open", action="store_true")
     parser.add_argument("--check", action="store_true")

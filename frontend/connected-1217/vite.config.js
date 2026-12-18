@@ -6,7 +6,7 @@ const root = import.meta.dirname
 export default defineConfig({
   root, publicDir: false,
   server: { host: '127.0.0.1', port: 5176, strictPort: true, fs: {allow: [resolve(root,'..')]},
-    proxy: { '/api': 'http://127.0.0.1:8017' } },
+    proxy: { '/api': 'http://127.0.0.1:18019' } },
   build: {
     rollupOptions: {input: ['index.html','mobile.html'].map(page => resolve(root,page))},
   },
