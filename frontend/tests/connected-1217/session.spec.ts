@@ -280,3 +280,52 @@ test('历史报告批量生成仅创建新稿，已发布的旧版继续可读',
   expect(all.filter((r:{status:string})=>r.status==='draft')).toHaveLength(2)
   expect(all.filter((r:{status:string})=>r.status==='published')).toHaveLength(3)
 })
+
+test('P04 发卷按收件人显示四种关系，模板修改仅影响后续发送',async({page})=>{
+  page.on('dialog',dialog=>dialog.accept())
+  await login(page,'hr-demo')
+  const name='消息正文走查'
+  const project=await page.request.post('/api/projects',{data:{
+    name,bank_id:'demo-bank',participants:['subject-one'],automatic_relationships:true,
+    end_at:'2030-01-02T04:30:00Z',rules:{central_release:true,seconds_per_question:30,
+      relation_min:{up:1,peer:1,down:1}},
+  }})
+  expect(project.ok()).toBeTruthy()
+  const {id}=await project.json()
+  const base='/api/projects/'+id
+  const people=[
+    ['subject-one','self','【周明】，请完成您的 360 行为自评'],
+    ['manager-demo','up','您下属【周明】'],
+    ['peer-demo','peer','您同级同事【周明】'],
+    ['rater-demo','down','您上级【周明】'],
+  ]
+  expect((await page.request.post(base+'/publish')).ok()).toBeTruthy()
+  await login(page,'manager-demo')
+  const assigned=await page.request.put(base+'/relations/subject-one',{data:{
+    assignments:people.map(([rater_id,relation])=>({rater_id,relation})),
+  }})
+  expect((await assigned.json()).review).toBe('ready')
+  await login(page,'hr-demo')
+  await go(page,'progress&project='+id)
+  await btn(page,'统一发卷').click()
+  await expect(btn(page,'统一发卷')).toHaveCount(0)
+  const cards=page.locator('[data-message-index]').filter({hasText:name})
+  for(const [uid,relation,expected] of people){
+    await login(page,uid)
+    await go(page,'inbox',relation==='down')
+    await expect(cards).toContainText(expected)
+    await expect(cards).toContainText('2030-01-02 12:30（北京时间）')
+  }
+  await login(page,'hr-demo')
+  await go(page,'notify&project='+id)
+  await page.locator('[name=task_down]').fill('{项目名} | 上级【{被评价人}】 | {截止时间}')
+  const saved=page.waitForResponse(r=>r.url().endsWith(base+'/templates')&&r.request().method()==='PUT')
+  await btn(page,'保存项目模板').click()
+  expect((await saved).ok()).toBeTruthy()
+  await btn(page,'催办未交答卷').click()
+  await expect(page.locator('[data-result]')).toContainText('已排队 4 项')
+  await login(page,'rater-demo')
+  await go(page,'inbox',true)
+  await expect(cards.filter({hasText:'作答提醒'})).toContainText(name+' | 上级【周明】 | 2030-01-02 12:30')
+  await expect(cards.filter({hasText:'待作答'})).toContainText('请完成对您上级【周明】')
+})

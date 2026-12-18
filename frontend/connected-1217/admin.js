@@ -90,6 +90,9 @@ export async function notify(ctx){
   if(!p)return nav+menu
   const base='/projects/'+enc(p.id)
   const t=p.notice_templates
+  const relations={task_down:'下属评价上级',task_peer:'同级互评',task_up:'上级评价下属',task_self:'本人自评'}
+  const relationFields=Object.entries(relations).map(([key,label])=>
+    area(key,label,t[key]||p.task_message_defaults[key],500)).join('')
   let preview
   const payload=el=>{
     const f=dataFor(el)
@@ -109,8 +112,16 @@ export async function notify(ctx){
     el.closest('[data-preview]').textContent='已发送 '+sent.sent+' 人，批次 '+sent.batch_id
   })
   action('saveProjectNotice',async(_,el)=>{
-    await request(base+'/templates','PUT',Object.fromEntries(dataFor(el)))
-    toast('已更新项目模板')
+    const values=Object.fromEntries(dataFor(el))
+    for(const key of Object.keys(relations)){
+      values[key]=values[key].trim()
+      if(values[key]===p.task_message_defaults[key])values[key]=''
+    }
+    const saved=await request(base+'/templates','PUT',values)
+    for(const key of Object.keys(relations)){
+      el.closest('.live-form').querySelector('[name="'+key+'"]').value=saved[key]||p.task_message_defaults[key]
+    }
+    toast('项目模板已保存，后续发送时生效')
   })
   action('remindAll',async(_,el)=>{
     const f=dataFor(el)
@@ -125,7 +136,11 @@ export async function notify(ctx){
     tools(b('预览收件人','previewNotice',null,'primary'))+'<div data-preview aria-live="polite"></div>')+
     card('答卷催办',tools(check('channel','OA',true,'oa'),flags.demo?check('channel','邮件（仅演练）',false,'email'):'')+
       area('note','补充说明','',500)+tools(b('催办未交答卷','remindAll'),link('按人催办','progress','',p.id),'<span data-result></span>'))+
-    card('当前项目通知模板','<div class="live-columns">'+Object.entries(noticeNames).map(([k,label])=>
-      '<div>'+field(k+'_title',label+'标题',t[k+'_title'],'maxlength="80"')+area(noticeKey(k),'正文',t[noticeKey(k)],500)+'</div>').join('')+
+    card('当前项目通知模板','<h4>发卷与催答卷 · 按评价关系设置正文</h4>'+
+      '<p>可插入 {被评价人}、{项目名}、{截止时间}。系统自动附上轮次。清空后保存可恢复默认正文，已发消息保持不变。</p>'+
+      '<div class="live-columns">'+relationFields+'</div><h4>标题与通用内容</h4>'+
+      '<div class="live-columns">'+Object.entries(noticeNames).map(([k,label])=>
+      '<div>'+field(k+'_title',label+'标题',t[k+'_title'],'maxlength="80"')+area(noticeKey(k),
+        k==='task'||k==='reminder'?'附加说明（接在关系正文后）':'正文',t[noticeKey(k)],500)+'</div>').join('')+
       '</div>'+tools(b('保存项目模板','saveProjectNotice',null,'primary')))
 }

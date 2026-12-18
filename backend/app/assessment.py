@@ -23,7 +23,7 @@ from .delivery import cancel_pending_tasks, enqueue, finish_relations
 from .integrations import link_to
 from .models import AnswerArchive, EmployeeProfile, Score, Delivery, Participant, Project, QuestionBank, Task, User
 from .assessment_workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, AssignmentSchedule, direct_manager, issue_tasks,
-    notify_assignment, rule_summary)
+    notify_assignment, rule_summary, TASK_MESSAGES, task_message)
 from .assessment_policy import (BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
     central, check_pilot, deadline, expiry_map, tick, validate_candidates, validate_weights)
 from .review import assess_submission, correction_for
@@ -60,6 +60,10 @@ router = APIRouter(tags=["assessments"], lifespan=reminder_lifespan)
 
 class NoticeInput(BaseModel):
     task: str = Field(default="", max_length=500)
+    task_up: str = Field(default="", max_length=500)
+    task_down: str = Field(default="", max_length=500)
+    task_peer: str = Field(default="", max_length=500)
+    task_self: str = Field(default="", max_length=500)
     reminder: str = Field(default="", max_length=500)
     reminder_title: str = Field(default="", max_length=80)
     assignment_title: str = Field(default="", max_length=80)
@@ -303,6 +307,7 @@ def project_view(db, row, actor):
     setup = db.get(ProjectSetup, row.id)
     alerts = {}
     if is_staff(actor):
+        alerts["task_message_defaults"] = TASK_MESSAGES
         alerts["reader_rule"] = preset(db, row.id)
         alerts["policy_version"] = policy_version(db, row)
         alerts["rules_version"] = fingerprint(row.rules)
@@ -987,14 +992,15 @@ def remind(project: str, subject: str | None = None, task_id: str | None = None,
     return op.commit({"queued": queued, "skipped": skipped})
 
 def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, delivery=None, daily=None):
-    query = select(Task).where(Task.project_id == row.id, Task.status == "pending", Task.subject_id.in_(approved))
+    query = select(Task, User.name).join(User, User.id == Task.subject_id).where(
+        Task.project_id == row.id, Task.status == "pending", Task.subject_id.in_(approved))
     if task_id is not None:
         query = query.where(Task.id == task_id)
     batch = identifier()
     queued, skipped = 0, 0
     extensions = expiry_map(db, row)
     now = datetime.now(timezone.utc)
-    for task in db.scalars(query.order_by(Task.id)):
+    for task, subject_name in db.execute(query.order_by(Task.id)):
         end = max(row.end_at or "", extensions.get(task.id, ""))
         if end and datetime.fromisoformat(end) <= now:
             if task_id:
@@ -1015,7 +1021,7 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
             "attempts": {task.id: task.attempt}, "project_id": row.id,
             "title": row.notice_templates.get("reminder_title", "").strip(),
             **(delivery or {}),
-            "message": "\n".join(filter(None, (row.notice_templates.get("reminder", ""),
+            "message": "\n".join(filter(None, (task_message(row, task, subject_name, end, reminder=True),
                         (delivery or {}).get("note")))), "url": link_to("survey", task.id)})
         queued += 1
     return queued, skipped

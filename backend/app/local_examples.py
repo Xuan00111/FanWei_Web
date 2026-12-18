@@ -1,11 +1,12 @@
 """Historical, fully synthetic cases for the local trial only. Never inserted into an existing database."""
 from sqlalchemy import select
 
+from .assessment_workflow import task_message
 from .common import audit
 from .db import identifier
 from .grants import Audience, Grant
 from .integrations import write_report
-from .models import Delivery, Participant, Project, ProjectOfficer, QuestionBank, Report, Score, Task
+from .models import Delivery, Participant, Project, ProjectOfficer, QuestionBank, Report, Score, Task, User
 from .reports_plus import Generation, active_template
 from .score_calculator import calculated
 from .talent import TalentValue
@@ -22,7 +23,8 @@ def history(db):
     pending = db.scalar(select(Task).where(Task.project_id == active.id, Task.status == "pending"))
     db.add(Delivery(id=f"task:{pending.id}:1", kind="task_create", recipient_id=pending.rater_id,
                     status="simulated", payload={"task_id": pending.id, "project_id": active.id, "attempt": 1,
-                                                 "title": "测评邀请", "message": "请完成周明的下属评价。"}))
+                                                 "title": "测评邀请", "message": task_message(
+                                                     active, pending, db.get(User, pending.subject_id).name, active.end_at)}))
     for year in (2024, 2025):
         pid = f"sample-{year}"
         at = f"{year}-12-16T08:00:00+00:00"
