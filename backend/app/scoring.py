@@ -17,7 +17,8 @@ from .score_rules import ReviewRuleUpdate, change_rules, check_review_items, rev
 from .models import Project, QuestionBank, Score, Task, User
 from .schemas import ScoreWeights
 from .score_calculator import average, calculated, rounded  # re-export the existing calculation API
-from .score_runs import current_scores, refresh_scores, run_history
+from .score_runs import current_scores, refresh_scores, run_history, load_inputs, ScoreRun
+from .score_calculator import score_items
 
 router = APIRouter(tags=["scoring"])
 
@@ -36,6 +37,9 @@ def update_review_rules(project: str, payload: ReviewRuleUpdate, db: Session = D
         raise HTTPException(409, "项目已发布或规则已更新，请刷新后查看")
     check_review_items(db.get(QuestionBank, row.bank_id).items, payload.blank_subjective_ids)
     rules = payload.model_dump(exclude={"expected_version"})
+    for key in ("check_speed", "check_uniform", "check_missing"):
+        if key not in payload.model_fields_set:
+            rules[key] = config["rules"][key]
     if "flag_empty_feedback" not in payload.model_fields_set:
         rules["flag_empty_feedback"] = config["rules"]["flag_empty_feedback"]
     change_rules(db, row, actor, "review", config["rules"], rules)
@@ -46,13 +50,17 @@ def update_review_rules(project: str, payload: ReviewRuleUpdate, db: Session = D
 
 @router.get("/projects/{project}/anomalies")
 def anomalies(project: str, db: Session = Depends(database), _: User = Depends(staff)):
+    from .models import QuestionBank
     config = get_or_404(db, Project, project)
+    prompts = {item["id"]: item for item in get_or_404(db, QuestionBank, config.bank_id).items}
     windows = expiry_map(db, config)
     rows = db.execute(select(Task, User.name, SubmissionReview).join(User, Task.subject_id == User.id)
         .outerjoin(SubmissionReview, and_(SubmissionReview.task_id == Task.id,
                                          SubmissionReview.attempt == Task.attempt))
         .where(Task.project_id == project, Task.status == "submitted").order_by(Task.submitted_at, Task.id))
-    return [{"id": t.id, "subject": name, "relation": t.relation,
+    return [{"id": t.id, "subject": name, "relation": t.relation, "bank_id": config.bank_id,
+             "questions": {k: prompts[k].get("role_prompts", {}).get(t.relation) or prompts[k]["prompt"]
+                           for k in t.answers if k in prompts},
              "flags": t.flags, "disposition": t.disposition, "answers": t.answers, "attempt": t.attempt,
              "rework_mode": rework_mode(t.flags), "evidence": review.evidence if review else {},
              "end_at": max(config.end_at or "", windows.get(t.id, "")) or None,
@@ -107,10 +115,20 @@ def update_weights(project: str, payload: ScoreWeights, db: Session = Depends(da
 
 
 @router.get("/projects/{project}/scores")
-def scores(project: str, db: Session = Depends(database), _: User = Depends(staff)):
-    current = current_scores(db, get_or_404(db, Project, project))
+def scores(project: str, db: Session = Depends(database), _: User = Depends(staff), detail: str | None = None):
+    row = get_or_404(db, Project, project)
+    current = current_scores(db, row, detail)
+    extra = {}
+    if detail is not None and detail in current and current[detail][1]:
+        bank, _, inputs = load_inputs(db, row, detail)
+        data = inputs.get(detail)
+        if not data or db.get(ScoreRun, current[detail][1]).input_version != data.version:
+            raise HTTPException(409, "有效样本已变化，请刷新结果")
+        breakdown = {}
+        score_items(bank.items, data.tasks, data.rules, breakdown)
+        extra["item_groups"] = breakdown
     people = db.execute(select(User.id, User.name).where(User.id.in_(current.keys())).order_by(User.id))
-    return [{"subject_id": uid, "subject": name, **current[uid][0]} for uid, name in people]
+    return [{"subject_id": uid, "subject": name, **current[uid][0], **extra} for uid, name in people]
 
 
 @router.get("/projects/{project}/score-runs")
@@ -124,6 +142,9 @@ def safe_csv(value):
 
 @router.get("/projects/{project}/answers.csv")
 def export_answers(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
+    from .analysis import permissions
+    if permissions(db, actor)["data"]["export_disabled"]:
+        raise HTTPException(403, "当前账号不能导出测评数据")
     get_or_404(db, Project, project)
     output = StringIO()
     writer = csv.writer(output)

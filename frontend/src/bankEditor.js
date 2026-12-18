@@ -4,7 +4,7 @@ import { request } from './api.ts'
 
 const anchors = { 1: '几乎从不', 2: '很少', 3: '有时', 4: '经常', 5: '几乎总是' }
 
-export function bankEditor({ main, action, guards }, banks) {
+export function bankEditor({ main, action, guards, live }, banks) {
   const { esc, btn } = window.App
   const find = selector => main.querySelector(selector)
   let items = []
@@ -121,6 +121,10 @@ export function bankEditor({ main, action, guards }, banks) {
     if (dirty && !confirm('放弃当前编辑内容并载入所选版本？')) return
     find('#bankNotes').textContent = '按通用题干复制，统一为五级量表、全部必答，原版本保留。'
     find('#bankName').value = bank.name
+    if(live) {
+      find('#bankAudience').value=bank.audience || ''
+      find('#bankLabel').value=bank.version_label || ''
+    }
     find('#boundModel').textContent = boundLabel(bank)
     items = structuredClone(bank.items).map(q => ({ ...q, options: { ...anchors, ...q.options }, required: true, role_prompts: {} }))
     render()
@@ -159,12 +163,14 @@ export function bankEditor({ main, action, guards }, banks) {
       }
     }
     if (!confirm(`保存「${name}」为新版本，共 ${selected.length} 题，全部必答。已发布项目不受影响。`)) return
-    const saved = await request('/banks', 'POST', { name, staged:true, pilot:find('#pilotCheck').checked, unified: true, items: selected.map(({include, groupKey, ...q}) => q) })
+    const saved = await request('/banks', 'POST', { name, staged:true, pilot:find('#pilotCheck').checked, unified: true,
+      ...(live ? {audience:find('#bankAudience').value,version_label:find('#bankLabel').value} : {}),
+      items: selected.map(({include, groupKey, ...q}) => q) })
     dirty = false
     window.alert(`已保存 ${saved.name} · V${saved.version}。请在题本管理中核对后发布。`)
     location.reload()
   })
-  const models = competencies({ main, action, guards }, () => {
+  const models = competencies({ main, action, guards, live }, () => {
     sync()
     return items.filter(q => q.include)
   }, applyModel)
@@ -187,6 +193,8 @@ export function bankEditor({ main, action, guards }, banks) {
     <div class="tools"><input id="bankFile" type="file" accept=".xlsx,.xls,.csv">${btn('读取题本','readBank')}</div></details>
     <details><summary>复制已有版本</summary><div class="tools"><select id="bankSource"><option value="">已有版本</option>${banks.map(b => `<option value="${esc(b.id)}">${esc(b.name)} · V${b.version}</option>`).join('')}</select>
     ${btn('复制并编辑','copyBank')}</div></details><div id="bankNotes"></div><p id="boundModel"></p>
+    ${live?`<div class="tools"><label>版本标签 <input id="bankLabel" maxlength="64"></label>
+      <label>适用对象 <input id="bankAudience" list="knownLevels" maxlength="100"></label>${btn('建立空白草稿','emptyBank')}</div>`:''}
     <div class="tools"><label>题本名称 <input id="bankName" maxlength="100"></label>${btn('添加量表题','addItem','scale')}
     ${btn('添加开放题','addItem','text')}</div><div id="bankGroups"></div>
     <div class="tools">${btn('选取一期 10 个维度','pilotSelect')}

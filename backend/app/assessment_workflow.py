@@ -68,6 +68,12 @@ class ReminderSchedule(Base):
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
     days_before: Mapped[list[int]] = mapped_column(JSON)
 
+
+class ReminderWindow(Base):
+    __tablename__ = "assessment_reminder_windows"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    config: Mapped[dict] = mapped_column(JSON)
+
 class AssignmentSchedule(Base):
     __tablename__ = "assignment_reminder_schedule"
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
@@ -112,6 +118,7 @@ def issue_tasks(db, project: Project, tasks: list[Task]):
         prompt = f"《{project.name}》请为{names[task.subject_id]}完成{labels[task.relation]}评价（第 {task.attempt} 轮）。"
         enqueue(db, f"task:{task.id}:{task.attempt}", "task_create", task.rater_id, {
             "task_id": task.id, "project_id": project.id, "attempt": task.attempt,
+            **({"title": project.notice_templates["task_title"]} if project.notice_templates.get("task_title") else {}),
             "message": prompt + extra, "url": link_to("survey", task.id),
         })
 

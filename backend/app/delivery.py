@@ -52,6 +52,7 @@ def notify_report(db, project, report, grant, batch, mode):
     grant.notification_id = f"report:{report.id}:{identifier()}"
     enqueue(db, grant.notification_id, "report_release", grant.recipient_id, {
         "batch_id": batch, "project_id": project.id, "report_id": report.id, "version": report.version,
+        **({"title": project.notice_templates["report_title"]} if project.notice_templates.get("report_title") else {}),
         "mode": mode, "message": project.notice_templates.get("report", ""), "url": link_to("my-report", report.id)})
 
 

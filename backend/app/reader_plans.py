@@ -18,7 +18,7 @@ from .common import locked_project, project_staff
 from .db import Base, database, identifier, timestamp
 from .directory import DirectoryVersion
 from .models import Participant, ProjectOfficer, Report, User
-from .reader_rules import preset, resolve
+from .reader_rules import effective, resolve
 from .schemas import to_timestamp
 
 router = APIRouter(prefix="/projects/{project}/reader-plans", tags=["report grants"])
@@ -61,7 +61,7 @@ def inspect_report(db, config, rid, actor, executing=False):
     result = {"id": rid, "subject": db.get(User, row.subject_id).name, "subject_id": row.subject_id,
               "version": row.version, "readers": [], "issues": []}
     errors = result["issues"]
-    rule = preset(db, config.id)
+    rule = effective(db, row)
     if not rule:
         errors.append("未设读者预设，请逐份办理")
     if row.status != "confirmed" or not (row.confirmed_by and row.confirmed_at):

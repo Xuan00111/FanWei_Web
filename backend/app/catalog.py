@@ -1,7 +1,7 @@
 """Lifecycle controls independent of immutable bank and competency versions."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StrictBool
-from sqlalchemy import ForeignKey, select
+from sqlalchemy import ForeignKey, JSON, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .assessment_workflow import CompetencyModel
@@ -31,10 +31,24 @@ class Availability(BaseModel):
     previous: StrictBool | None = None
 
 
+class Edition(Base):
+    """Additional metadata for immutable model and question-bank versions."""
+    __tablename__ = "catalog_editions"
+    kind: Mapped[str] = mapped_column(primary_key=True)
+    version_id: Mapped[str] = mapped_column(primary_key=True)
+    info: Mapped[dict] = mapped_column(JSON)
+
+
+def edition(db, kind, key):
+    row = db.get(Edition, (kind, key))
+    return row.info if row else {}
+
+
 def model_view(db, model, *, detail=True):
     options = db.get(ModelOptions, model.id)
     metadata = {"id": model.id, "name": model.name, "version": model.version,
                 "active": options.active if options else True, "audience": options.audience if options else ""}
+    metadata.update(edition(db, "model", model.id))
     if detail:
         metadata.update(items=model.items, created_at=model.created_at)
     return metadata
@@ -51,7 +65,7 @@ def bank_options(db, bank):
     option = db.get(BankOptions, bank.id)
     bound = next((q["model_id"] for q in bank.items if q.get("model_id")), None)
     model = model_view(db, get_or_404(db, CompetencyModel, bound), detail=False) if bound else None
-    return {"active": option.active if option else True, "model": model}
+    return {"active": option.active if option else True, "model": model, **edition(db, "bank", bank.id)}
 
 
 def check_available(db, bank):
@@ -68,6 +82,8 @@ def change(db, actor, key, command, *, model):
     row = db.scalar(select(entity).where(entity.id == key).with_for_update())
     if row is None:
         raise HTTPException(404, "版本不存在")
+    if command.active and edition(db, "model" if model else "bank", key).get("draft"):
+        raise HTTPException(409, "草稿须补全并另存为完整版本后使用")
     options = db.get(meta, key)
     active = options.active if options else True
     if command.previous is not None and active != command.previous:

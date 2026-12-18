@@ -5,7 +5,7 @@ import { readRoster, rosterHint } from './roster.js'
 const clock = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'medium'})
 const localTime = value => value ? clock.format(new Date(value)) : '—'
 
-export async function organization({ page, user, roles, action, grid, status, main }) {
+export async function organization({ page, user, roles, action, grid, status, main, live }) {
   const { esc, btn, toast } = window.App
   const admin = user.role === 'admin'
   const query = new URLSearchParams(location.search)
@@ -26,7 +26,8 @@ export async function organization({ page, user, roles, action, grid, status, ma
   const rows = await request('/' + page + (params.size ? '?' + params : ''))
   if (page === 'audit') {
     const more = rows.length === 150 ? auditLink(filters, rows.at(-1).id, '更早记录') : ''
-    return search + '<p>日志时间均为北京时间（UTC+8）</p>' + grid(['时间', '操作人', '操作', '对象', '详情'], rows.map(r =>
+    const download = live ? `<a class="btn" href="/api/audit/export.csv?${esc(params)}" download>导出当前页</a>` : ''
+    return search + download + '<p>日志时间均为北京时间（UTC+8）</p>' + grid(['时间', '操作人', '操作', '对象', '详情'], rows.map(r =>
       [localTime(r.created_at), r.actor, r.action, r.reference, r.detail].map(esc))) + (back ? auditLink(filters, null, '最新记录') : '') + more
   }
   if (page === 'deliveries') {
@@ -39,7 +40,7 @@ export async function organization({ page, user, roles, action, grid, status, ma
     const readiness = `<div class="card">报告模型 · ${info.ai_enabled && info.ai_configured ? '已配置，待验证' : '模板模式'}
      　 OA 投递 · ${info.delivery_configured ? '已配置，待验证' : info.demo ? '模拟' : '未配置'}</div>`
     return readiness + search + grid(['创建时间', '通知', '接收人', '任务 / 作答轮次', '状态', '投递尝试次数', '报告 / 批次', '操作'], rows.map(r =>
-      [esc(localTime(r.created_at)), esc(r.kind), esc(r.recipient_id),
+      [esc(localTime(r.created_at)), esc(r.kind) + (live ? '<br>' + (r.channels || []).map(c=>esc(({oa:'OA',email:'邮件',inbox:'站内'})[c]||c)).join(' / ') : ''), esc(r.recipient_id),
         esc([r.task_id, r.attempt ? '第 ' + r.attempt + ' 轮' : ''].filter(Boolean).join(' / ') || '—'),
         status(r.status), esc(r.attempts),
         esc([r.report_id, r.batch_id].filter(Boolean).join(' / ') || '—'),
@@ -52,7 +53,8 @@ export async function organization({ page, user, roles, action, grid, status, ma
       const role = el.value
       el.value = person.role
       if (!confirm(`确定将${person.name}的角色改为${roles[role]}？`)) return
-      const updated = await request('/people/' + encodeURIComponent(id) + '/role?role=' + role, 'PUT')
+      const expected = live ? '&expected_role=' + encodeURIComponent(person.role) : ''
+      const updated = await request('/people/' + encodeURIComponent(id) + '/role?role=' + role + expected, 'PUT')
       el.value = person.role = updated.role
       toast('角色已更新')
     })

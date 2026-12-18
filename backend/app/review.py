@@ -110,11 +110,11 @@ def detect_flags(items, answers, seconds, rules, mode=None):
         per_item = rules["min_seconds_per_item"]
         minimum = rules["min_seconds"] if per_item is None else per_item * len(scale)
         evidence.update(scale_count=len(scale), rated=len(ratings), most_frequent=most, minimum_seconds=minimum)
-        if seconds < minimum:
+        if rules.get("check_speed", True) and seconds < minimum:
             flags.append("作答过快")
-        if len(ratings) >= 5 and most / len(ratings) >= rules["uniform_ratio"]:
+        if rules.get("check_uniform", True) and len(ratings) >= 5 and most / len(ratings) >= rules["uniform_ratio"]:
             flags.append("重复分值")
-        if scale and (len(scale) - len(ratings)) / len(scale) >= rules["missing_ratio"]:
+        if rules.get("check_missing", True) and scale and (len(scale) - len(ratings)) / len(scale) >= rules["missing_ratio"]:
             flags.append("无法评价较多")
     if rules.get("flag_empty_feedback"):
         # Explicitly tracked blanks are eligible for a text-only correction.

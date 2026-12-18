@@ -45,7 +45,7 @@ def item_result(groups, rules):
     return {**values, "other": other, "weighted": weighted}, hidden
 
 
-def score_items(items, tasks, rules):
+def score_items(items, tasks, rules, breakdown=None):
     ratings = defaultdict(lambda: defaultdict(list))
     for task in tasks:
         for key, value in task.answers.items():
@@ -59,6 +59,10 @@ def score_items(items, tasks, rules):
             continue
         key, dimension = item["id"], item["dimension"]
         row, hidden = item_result(ratings[key], rules)
+        if breakdown is not None:
+            breakdown[key] = {"dimension": dimension, "prompt": item["prompt"],
+                "groups": {g: None if row[g] is None else
+                    {"score": rounded(row[g]), "count": len(ratings[key][g])} for g in (*OTHERS, "self")}}
         if hidden:
             suppressed[key] = sorted(hidden)
         totals[key] = row["weighted"]

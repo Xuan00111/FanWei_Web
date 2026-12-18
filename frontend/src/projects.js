@@ -111,9 +111,11 @@ export async function projects(ctx) {
   })
   for (const name of ['editProject','copyProject','newProject']) action(name, id => {
     const p = project(id)
+    if (ctx.wizard && !ctx.guards.allow() && !confirm('切换项目将放弃尚未暂存的内容，继续？')) return
     editing = name === 'editProject' ? p : null
     const el = find('#bDraft')
     el.innerHTML = form(p, name === 'copyProject')
+    ctx.wizard?.open(el, name, p)
     el.hidden = false
     resetPreview()
     filter()
@@ -123,6 +125,7 @@ export async function projects(ctx) {
   async function saveDraft(check) {
     if (saving) return
     const el = find('#bProject')
+    if (ctx.wizard && !el.checkValidity()) ctx.wizard.showInvalid(el)
     if (!el.reportValidity()) return
     const data = new FormData(el)
     const n = name => Number(data.get(name))
@@ -145,7 +148,9 @@ export async function projects(ctx) {
     saving = true
     find('#bDraft').inert = true
     try {
+      ctx.wizard?.complete(body, data)
       const saved = await request(editing ? '/projects/' + enc(editing.id) : '/projects', editing ? 'PATCH' : 'POST', body)
+      await ctx.wizard?.saved(saved)
       if (!check) return location.reload()
       if (editing) list.splice(list.indexOf(editing), 1, saved)
       else list.unshift(saved)
@@ -199,11 +204,12 @@ export async function projects(ctx) {
     window.alert(`已排队 ${result.queued} 条指定待办` + (result.needs_hr.length ? '\n以下人员缺少有效主管，请核对组织关系：' + result.needs_hr.join('、') : ''))
     location.reload()
   })
-  return bankEditor(ctx,banks) + `<div class="tools">${canLaunch ? btn('新建项目','newProject',null,'primary') : '请由测评管理员新建或发起项目。'}</div>
+  return (ctx.live ? '' : bankEditor(ctx,banks)) + `<div class="tools">${canLaunch ? (ctx.live ? '' : btn('新建项目','newProject',null,'primary')) : '请由测评管理员新建或发起项目。'}</div>
     <section id="bReview" class="card b-panel" hidden></section><section id="bDraft" class="card b-panel" hidden></section>` +
     '<div id="bList">' + projectRows() + '</div>'
 
   function projectRows() {
+    if(ctx.projectRows) return ctx.projectRows(list,banks)
     return grid(['项目 / 题本','被评人数','状态','截止时间','操作'], list.map(p => [
       esc(p.name) + '<br>' + esc(version(p.bank_id)?.name) + ' · V' + version(p.bank_id)?.version, p.participants.length,
       status(p.status), dateText(p.end_at),
@@ -214,7 +220,7 @@ export async function projects(ctx) {
   }
 }
 
-export async function progress({ project, main, grid, link, action, status }) {
+export async function progress({ project, main, grid, link, action, status, live }) {
   const { esc, btn, toast } = window.App
   const base = '/projects/' + enc(project)
   const [p, people, schedule, relations] = await Promise.all(['','/progress','/reminder-schedule','/relationship-status'].map(path => request(base + path)))
@@ -321,11 +327,11 @@ export async function progress({ project, main, grid, link, action, status }) {
   async function extend(scope, label) {
     const end_at = toISO(find('#bEnd').value)
     if (!end_at) throw new Error('请先设置新的截止时间')
-    const preview = await request(base + '/deadline','PATCH',{ ...scope, end_at, preview:true })
+    const preview = await request(base + '/deadline','PATCH',{ ...scope, end_at, preview:true, previous_end_at:p.end_at })
     if (!confirm(`${label} 延期至 ${dateText(end_at)}，影响 ${preview.affected} 份，通知 ${preview.pending} 份待交。确认继续？`)) return
     const reason = window.prompt('请填写延期原因')
     if (!reason?.trim()) return
-    const result = await request(base + '/deadline','PATCH',{ ...scope, end_at, reason })
+    const result = await request(base + '/deadline','PATCH',{ ...scope, end_at, reason, previous_end_at:p.end_at })
     window.alert('已延期，重新排队 ' + result.queued + ' 项')
     location.reload()
   }
@@ -361,7 +367,7 @@ export async function progress({ project, main, grid, link, action, status }) {
     setTimeout(() => URL.revokeObjectURL(a.href),1000)
   })
   return `<section class="card b-panel"><div class="tools">${link('返回项目','projects')}<b>${esc(p.name)}</b>${status(p.status)}
-    ${link('异常与计分（待审 ' + (p.pending_anomalies || 0) + '）','scores','',project)}${btn('导出基础分值','exportBasic')}
+    ${link('异常与计分（待审 ' + (p.pending_anomalies || 0) + '）','scores','',project)}${live ? link('导出项目统计','export','',project,'btn') : btn('导出基础分值','exportBasic')}
     <a class="btn" href="/api${esc(base)}/answers.csv" download>导出已交答卷（匿名明细）</a></div>
     ${active && p.rules?.central_release && !approved ? `<div class="tools"><b>名单已核准 ${ready} / ${people.length} 人</b>
     ${ready === people.length ? btn('统一发卷','releaseBatch',null,'primary') : '请完成全部指定、豁免和调权后统一发卷。'}</div>` : ''}

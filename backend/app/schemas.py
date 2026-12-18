@@ -54,6 +54,9 @@ class ScoreWeights(BaseModel):
 
 
 class ReviewRules(BaseModel):
+    check_speed: bool = True
+    check_uniform: bool = True
+    check_missing: bool = True
     flag_empty_feedback: bool = False
     min_seconds: int = Field(default=20, ge=0, le=600)
     uniform_ratio: float = Field(default=0.9, gt=0, le=1)

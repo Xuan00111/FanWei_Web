@@ -5,9 +5,9 @@ export function updateBadge(count) {
   if (badge) badge.textContent = count == null ? '—' : String(count)
 }
 
-export async function inbox({ action }) {
+export async function inbox({ action, messages }) {
   const { esc, btn } = window.App
-  const data = await request('/messages')
+  const data = messages || await request('/messages')
   updateBadge(data.unread)
   async function seen(row) {
     if (row.read_at) return

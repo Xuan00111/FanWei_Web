@@ -1,3 +1,5 @@
+from time import monotonic
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,7 +10,7 @@ from .config import settings
 from .common import audit, get_or_404, is_staff, locked_project
 from .db import database, timestamp, identifier
 from .delivery import release
-from . import grants
+from . import grants, reports_plus
 from .integrations import write_report
 from .models import Delivery, Participant, Project, Report, User
 from .receipts import Operation, RetryKey
@@ -32,6 +34,7 @@ def report_view(db, row, actor):
         "subject": person.name, "department": person.department, "version": row.version, "revision": row.revision,
         "status": row.status, "source": row.source, "content": row.content, "score": row.score,
         "confirmed_at": row.confirmed_at, "published_at": row.published_at, "notification_status": delivery_state,
+        "template": reports_plus.public_style(db, row),
         "access": {"can_view": True, "can_download": False, "can_edit": editable,
                    "can_manage_delivery": staff_view, "can_manage_grants": staff_view and row.status in {"confirmed", "published"}},
         **({"grant_revision": grants.revision(db, row),
@@ -60,13 +63,25 @@ def report_detail(report: str, db: Session = Depends(database), actor: User = De
     return report_view(db, row, actor)
 
 @router.post("/projects/{project}/reports/{subject}", status_code=201)
-def generate_report(project: str, subject: str, db: Session = Depends(database), actor: User = Depends(staff)):
+def generate_report(project: str, subject: str, db: Session = Depends(database), actor: User = Depends(staff),
+                    template_only: bool = False):
     snapshot, run_id = get_report_snapshot(db, project, subject)
     if db.scalar(select(Report.id).where(Report.project_id == project, Report.subject_id == subject,
                                         Report.status.notin_(("published", "superseded")))):
         raise HTTPException(409, "已有未发送版本，请继续编辑当前报告")
     db.rollback()
-    content, source = write_report(snapshot)
+    started = monotonic()
+    try:
+        content, source = write_report(snapshot, template_only=True) if template_only else write_report(snapshot)
+    except Exception as error:
+        db.add(reports_plus.Generation(project=project, subject=subject, actor=actor.id, report=None,
+            source="failed", section="all", elapsed_ms=int((monotonic()-started)*1000)))
+        audit(db, actor.id, "报告生成失败", project, "正文生成失败，请核对成绩后重试")
+        db.commit()
+        if not template_only:
+            # Existing callers handle provider errors using their original exception type.
+            raise
+        raise HTTPException(503, "正文生成失败，已有报告保持不变") from error
     locked_project(db, project)
     if get_report_snapshot(db, project, subject) != (snapshot, run_id):
         raise HTTPException(409, "生成期间成绩已更新，请重新生成报告")
@@ -80,6 +95,7 @@ def generate_report(project: str, subject: str, db: Session = Depends(database),
     db.flush()
     if run_id:
         db.add(ReportSource(report_id=row.id, run_id=run_id))
+    reports_plus.record(db, actor, row, source, started)
     audit(db, actor.id, "生成个人报告", row.id, source)
     db.commit()
     return report_view(db, row, actor)

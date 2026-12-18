@@ -35,8 +35,13 @@ def list_people(request: Request, department_id: str | None = None, keyword: str
 
 
 @router.put("/people/{person}/role")
-def set_role(person: str, role: Role, db: Session = Depends(database), actor: User = Depends(admin)):
-    account = get_or_404(db, User, person)
+def set_role(person: str, role: Role, db: Session = Depends(database), actor: User = Depends(admin),
+             expected_role: Role | None = None):
+    account = db.scalar(select(User).where(User.id == person).with_for_update())
+    if not account:
+        raise HTTPException(404, "账号不存在")
+    if expected_role is not None and account.role != expected_role:
+        raise HTTPException(409, "角色已变化，请刷新后重试")
     if account.id == actor.id and role != "admin":
         raise HTTPException(400, "当前管理员不能移除自己的管理权限")
     previous = account.role
@@ -148,7 +153,8 @@ def delivery_list(project: str | None = None, event: str | None = None, batch_id
     return [{**{key: getattr(row, key) for key in
                  ("id", "kind", "recipient_id", "status", "attempts", "error", "created_at", "sent_at")},
              "project_id": pid, "task_id": task_id or row.payload.get("task_id"), "attempt": attempt_no,
-             "report_id": row.payload.get("report_id"), "batch_id": row.payload.get("batch_id")}
+             "report_id": row.payload.get("report_id"), "batch_id": row.payload.get("batch_id"),
+             "channels": row.payload.get("channels") or [row.payload.get("channel", "oa")]}
             for row, pid, attempt_no in rows]
 
 

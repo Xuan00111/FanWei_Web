@@ -16,6 +16,28 @@ class ReaderPreset(Base):
     rule: Mapped[dict] = mapped_column(JSON)
 
 
+class ReportPreset(Base):
+    __tablename__ = "individual_reader_presets"
+    report_id: Mapped[str] = mapped_column(ForeignKey("reports.id"), primary_key=True)
+    rule: Mapped[dict | None] = mapped_column(JSON)
+    revision: Mapped[int] = mapped_column(default=1)
+    __mapper_args__ = {"version_id_col": revision}
+
+
+def effective(db, report):
+    override = db.get(ReportPreset, report.id)
+    return override.rule if override else preset(db, report.project_id)
+
+
+def freeze_granted(db, project):
+    from . import grants
+    from .models import Report
+    old = preset(db, project)
+    for report in db.scalars(select(Report).where(Report.project_id == project)):
+        if not db.get(ReportPreset, report.id) and (grants.revision(db, report) or grants.entries(db, report)):
+            db.add(ReportPreset(report_id=report.id, rule=old))
+
+
 class ReaderRule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     include_self: StrictBool = False
@@ -45,15 +67,19 @@ def save_preset(db, project, rule):
         if previous:
             db.delete(previous)
         return
+    validate_people(db, rule)
+    db.merge(ReaderPreset(project_id=project, rule=rule.model_dump()))
+
+
+def validate_people(db, rule):
     ids = set(rule.specified_ids)
     if ids and ids != set(db.scalars(select(User.id).where(User.active.is_(True), User.id.in_(ids)))):
         raise HTTPException(422, "指定读者须为在职人员，请刷新后核对")
-    db.merge(ReaderPreset(project_id=project, rule=rule.model_dump()))
 
 
 def resolve(db, row):
     """Resolve the live chain for this subject. Never substitute a missing level."""
-    rule = preset(db, row.project_id)
+    rule = effective(db, row)
     person = db.get(User, row.subject_id)
     people, issues = {}, []
     if not person or not person.active:

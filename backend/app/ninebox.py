@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from .auth import current_user, staff
 from .common import audit, get_or_404, is_staff, manages, require_project_staff
 from .db import Base, database, identifier, timestamp
-from .models import EmployeeProfile, Project, Score, User
+from .models import EmployeeProfile, Participant, Project, QuestionBank, Score, User
 from .talent import TalentValue, Text, source_id, sources, year_of
 
 router = APIRouter(prefix="/talent/boxes", tags=["ninebox"])
@@ -31,6 +31,7 @@ class Axis(BaseModel):
     key: str = ""
     pid: str = ""
     follow: bool = True
+    modelId: str = Field(default="", max_length=64)
     scope: str = Field(default="all", pattern=r"^(all|dim:.+|code:.+)$", max_length=110)
 
 
@@ -52,6 +53,19 @@ class Config(BaseModel):
     granted: bool = False
 
 
+def validate_model(db, axis, project):
+    if not axis.modelId:
+        return
+    bank = get_or_404(db, QuestionBank, project.bank_id)
+    items = [q for q in bank.items if q.get("kind") == "scale"]
+    if not items or any(q.get("model_id") != axis.modelId for q in items):
+        raise HTTPException(409, "所选项目与坐标轴的能力模型版本不一致")
+    if axis.scope.startswith("dim:") and not any(q["dimension"] == axis.scope[4:] for q in items):
+        raise HTTPException(422, "所选维度不属于当前题本")
+    if axis.scope.startswith("code:") and not any(q["id"] == axis.scope[5:] for q in items):
+        raise HTTPException(422, "所选题号不属于当前题本")
+
+
 def validate(db, config):
     catalog = sources(db)
     if config.x.src == config.y.src == "ext" and config.x.key == config.y.key:
@@ -59,12 +73,17 @@ def validate(db, config):
     for key in ("x", "y"):
         axis = getattr(config, key)
         if axis.src == "ext":
+            if axis.modelId:
+                raise HTTPException(422, "外部数据源不使用能力模型")
             if axis.key not in catalog:
                 raise HTTPException(400, "数据源不存在")
             low, high = 0, catalog[axis.key].max
         else:
+            if axis.modelId:
+                from .assessment_workflow import CompetencyModel
+                get_or_404(db, CompetencyModel, axis.modelId)
             if not axis.follow:
-                get_or_404(db, Project, axis.pid)
+                validate_model(db, axis, get_or_404(db, Project, axis.pid))
             low, high = 1, 5
         for cut in (config.cuts, *config.cutsByLevel.values()):
             a, b = getattr(cut, key)
@@ -139,7 +158,9 @@ def axis_data(db, axis, project, catalog):
         values = db.execute(select(TalentValue.person, TalentValue.value).where(TalentValue.source == target))
         return catalog[axis.key].name, dict(values.all())
     pid = project.id if axis.follow else axis.pid
-    name = get_or_404(db, Project, pid).name
+    source = get_or_404(db, Project, pid)
+    validate_model(db, axis, source)
+    name = source.name
     values = db.scalars(select(Score).where(Score.project_id == pid))
     label = "全部能力项均分" if axis.scope == "all" else axis.scope.split(":", 1)[1]
     return f"{name} · 总分（加权） · {label}", {s.subject_id: weighted(s.result, axis.scope) for s in values}
@@ -151,10 +172,16 @@ def distribution(db, config, project, actor):
         for axis in (config.x, config.y):
             if axis.src != "ext" and not axis.follow:
                 require_project_staff(db, actor, axis.pid)
+    else:
+        from .assessment import visible_project
+        for axis in (config.x, config.y):
+            if axis.src == "360" and not axis.follow and not visible_project(db, get_or_404(db, Project, axis.pid), actor):
+                raise HTTPException(403, "无权查看固定项目")
     catalog = sources(db, year_of(project))
     xlabel, xs = axis_data(db, config.x, project, catalog)
     ylabel, ys = axis_data(db, config.y, project, catalog)
     rows = []
+    allowed = set(db.scalars(select(Participant.subject_id).where(Participant.project_id == project.id)))
     people = select(User, EmployeeProfile).outerjoin(EmployeeProfile).where(
         User.active.is_(True), User.role.not_in(["admin", "hr"])).order_by(User.name)
     for user, profile in db.execute(people):
@@ -162,7 +189,7 @@ def distribution(db, config, project, actor):
             continue
         level = profile.level if profile else None
         cuts = config.cutsByLevel.get(level, config.cuts)
-        x, y = xs.get(user.id), ys.get(user.id)
+        x, y = (xs.get(user.id), ys.get(user.id)) if user.id in allowed else (None, None)
         cell = None if x is None or y is None else bisect_right(cuts.y, y)*3 + bisect_right(cuts.x, x)
         rows.append(dict(id=user.id, name=user.name, department=user.department, level=level,
                          x=x, y=y, cell=cell, cuts=cuts))

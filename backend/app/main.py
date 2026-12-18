@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError as Poo
 from sqlalchemy.orm.exc import StaleDataError
 
 from . import assessment, scoring, auth, organization, results, talent, ninebox, grants, officers, catalog, inbox, reader_plans
+from . import workspace, development, reports_plus, analysis
 from .box_defaults import initialize_boxes
 from .config import settings
 from .db import Base, SessionLocal, engine, identifier
@@ -34,13 +35,17 @@ async def scheduler(stop: asyncio.Event, run=cycle_once, interval=3):
             pass
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(application: FastAPI):
     Base.metadata.create_all(engine)
     bootstrap = os.getenv("BOOTSTRAP_ADMIN_ID", "").strip()
     with SessionLocal.begin() as db:
         initialize_boxes(db, settings.demo)
         if settings.demo:
+            first_run = db.scalar(select(User.id).limit(1)) is None
             seed(db)
+            if first_run and getattr(application.state, "local_examples", False):
+                from .local_examples import history
+                history(db)
         elif bootstrap and not db.scalar(select(User.id).where(User.role == "admin")):
             db.add(User(id=bootstrap, name="平台管理员", department="系统管理", role="admin"))
     stop = asyncio.Event()
@@ -54,7 +59,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="360° 测评系统 API", version="0.2.0", lifespan=lifespan,
     docs_url="/api/docs" if settings.demo else None, openapi_url="/api/openapi.json" if settings.demo else None)
-for module in (auth, organization, assessment, scoring, grants, results, talent, ninebox, officers, catalog, inbox, reader_plans):
+for module in (auth, organization, assessment, scoring, grants, workspace, development, reports_plus,
+               results, talent, ninebox, officers, catalog, inbox, reader_plans, analysis):
     app.include_router(module.router, prefix="/api")
 
 @app.get("/api/health")

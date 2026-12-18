@@ -2,7 +2,7 @@ import { request } from './api.ts'
 
 const fields = {category:'能力维度',code:'能力项编码',name:'能力项名称',description:'能力描述',low:'1 分行为',middle:'3 分行为',high:'5 分行为'}
 
-export function competencies({ main, action, guards }, readQuestions, applyModel) {
+export function competencies({ main, action, guards, live }, readQuestions, applyModel) {
   const { esc, btn, toast } = window.App
   const find = s => main.querySelector(s)
   let models = []
@@ -48,6 +48,11 @@ export function competencies({ main, action, guards }, readQuestions, applyModel
     if (render(model.items)) {
       find('#bModelName').value = model.name
       find('#bAudience').value = model.audience || ''
+      if (live) {
+        find('#modelDescription').value = model.description || ''
+        find('#modelCategories').value = (model.categories || []).join('、')
+        find('#modelLabel').value = model.version_label || ''
+      }
       dirty = false
     }
   })
@@ -92,12 +97,15 @@ export function competencies({ main, action, guards }, readQuestions, applyModel
     }).filter(Boolean)
     render(items)
   })
-  action('saveModel', async () => {
+  action('saveModel', async mode => {
     const items = [...main.querySelectorAll('#bModelItems details')].map(group =>
       Object.fromEntries([...group.querySelectorAll('input')].map(el => [el.name,el.type === 'checkbox' ? el.checked : el.value.trim()])))
     const name = find('#bModelName').value.trim()
-    if (!name || !items.length) throw new Error('请填写模型名称并添加能力项')
-    const result = await request('/competency-models','POST',{name,items,audience:find('#bAudience').value.trim()})
+    const draft = !!live && mode === 'draft'
+    if (!name || (!draft && !items.length)) throw new Error('请填写模型名称并添加能力项')
+    const extra = live ? {draft, description:find('#modelDescription').value, version_label:find('#modelLabel').value,
+      categories: find('#modelCategories').value.split(/[、，,]/).map(s=>s.trim()).filter(Boolean)} : {}
+    const result = await request('/competency-models','POST',{name,items,audience:find('#bAudience').value.trim(),...extra})
     dirty = false
     await load()
     find('#bModels').value = result.id
@@ -113,5 +121,8 @@ export function competencies({ main, action, guards }, readQuestions, applyModel
     <input type="file" accept=".xlsx,.xls,.csv" id="bModelFile">${btn('读取能力表','importModelSheet')}</details>
     <div class="tools"><label>模型名称 <input id="bModelName" maxlength="100"></label>
     <label>适用序列 <input id="bAudience" placeholder="通用或具体岗位序列" maxlength="100"></label>${btn('保存模型新版本','saveModel',null,'primary')}</div>
+    ${live ? `<div class="b-fields"><label>版本标签<input id="modelLabel" maxlength="64"></label>
+    <label>维度（用顿号分开）<input id="modelCategories" list="knownCategories"></label>
+    <label>模型说明<input id="modelDescription" maxlength="1500"></label>${btn('保存为模型草稿','saveModel','draft')}</div>` : ''}
     <div id="bModelItems"></div></details>`
 }

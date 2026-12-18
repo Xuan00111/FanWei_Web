@@ -15,7 +15,7 @@ from .models import Delivery, Participant, Project, Task, User
 router = APIRouter(tags=["inbox"])
 TITLES = {"task_create": "待作答", "task_reminder": "作答提醒", "task_complete": "提交回执",
           "relation_assignment": "指定评价人", "relation_exemption_review": "名单豁免待审",
-          "anomaly_review": "答卷待复核", "report_release": "报告已开放"}
+          "anomaly_review": "答卷待复核", "report_release": "报告已开放", "notice": "项目通知"}
 
 
 class MessageRead(Base):
@@ -71,9 +71,11 @@ def message(db, actor, job):
         page, key = "scores", payload["task_id"]
     elif kind == "report_release":
         page, key = "my-report", payload["report_id"]
+    elif kind == "notice":
+        page = "tasks"
     return {"id": job.id, "created_at": job.created_at, "title": payload.get("title") or TITLES[kind], "project": project.name,
             "message": payload.get("message", ""), "page": page, "target": key, "project_id": pid,
-            "actionable": kind not in {"report_release", "task_complete"}}
+            "actionable": kind not in {"report_release", "task_complete", "notice"}}
 
 
 @router.get("/messages")
@@ -104,3 +106,17 @@ def read_message(payload: ReadInput, db: Session = Depends(database), actor: Use
         db.add(marker)
         db.commit()
     return {"read_at": marker.read_at}
+
+
+class ReadSelection(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+
+
+@router.put("/messages/read-all")
+def mark_seen(payload: ReadSelection, db: Session = Depends(database), actor: User = Depends(current_user)):
+    # Pinned to what the caller saw. New arrivals are never silently marked.
+    visible = {item["id"] for item in inbox(False, db, actor)["items"] if not item["read_at"]}
+    ids = visible.intersection(payload.ids)
+    db.add_all(MessageRead(delivery_id=mid) for mid in ids)
+    db.commit()
+    return {"updated": len(ids), **inbox(True, db, actor)}

@@ -79,7 +79,7 @@ export async function reports(ctx) {
   if (ctx.page === 'reports') return listReports(ctx)
   const { esc, btn } = window.App
   const { id, staff, main, action, guards, grid, status, link } = ctx
-  let r = await call('/reports/' + encodeURIComponent(id))
+  let r = ctx.selectedReport || await call('/reports/' + encodeURIComponent(id))
   const {metrics,note,details} = scores(r.score, grid)
   const next = staff && transitions[r.status]
   let busy = false

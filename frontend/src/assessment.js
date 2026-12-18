@@ -46,14 +46,16 @@ export async function assessment(ctx) {
     ${link(a.review === 'approved' ? '查看关系与换人' : '查看待审名单','todo',a.subject_id,a.project_id)}</div>`).join('')
   const alerts = (workspace.anomaly_reviews || []).map(a => `<div class="card">${esc(a.project)} · 有 ${a.count} 份异常答卷待审核
     ${link('处理异常','scores','',a.project_id)}</div>`).join('')
+  if (ctx.renderTasks) return ctx.renderTasks({ordered, count, openTask, alerts, assignments, managed, progress, workspace})
   return alerts + (assignments ? '<h2>待指定评价人</h2>' + assignments : '') + managed + progress +
     `<h2>我当前还要填 ${count} 份</h2>` + (cards || '<div class="card empty">暂无测评任务</div>')
 }
 
-async function survey({ id, action, guards, main, mobile, link }) {
+async function survey({ id, action, guards, main, mobile, link, live }) {
   const { esc, btn, toast } = window.App
   const path = '/tasks/' + enc(id)
-  const t = await request(path)
+  const [t, prefs] = await Promise.all([request(path),live ? request('/preferences') : null])
+  const autosaveMs = prefs ? prefs.autosave * 1000 : 800
   const title = `<strong>${esc(t.project)} · ${esc(t.subject)} · ${esc(relationName[t.relation])}</strong>`
   if (!t.writable) return `<section class="card b-panel">${title}
     <h3>${t.status === 'submitted' ? '已提交' : '当前不可作答'}</h3>
@@ -155,7 +157,7 @@ async function survey({ id, action, guards, main, mobile, link }) {
       edits++
       submitKey = undefined
       clearTimeout(timer)
-      timer = setTimeout(() => save('auto').catch(error => toast(error.message, 'err')), 800)
+      timer = setTimeout(() => save('auto').catch(error => toast(error.message, 'err')), autosaveMs)
     })
     action('cancelSubmit', () => { main.querySelector('#bConfirm').hidden = true })
     action('reloadDraft', () => {
@@ -210,7 +212,7 @@ async function survey({ id, action, guards, main, mobile, link }) {
         }
         else if (dirty) {
           clearTimeout(timer)
-          timer = setTimeout(() => save('auto').catch(error => toast(error.message, 'err')), 800)
+          timer = setTimeout(() => save('auto').catch(error => toast(error.message, 'err')), autosaveMs)
         } else main.querySelector('#bSaveState').textContent = '草稿已保存'
       } catch (error) {
         main.querySelector('#bSaveState').textContent = '保存失败，请保留本页并重试'
