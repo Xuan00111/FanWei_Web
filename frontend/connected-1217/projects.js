@@ -1,4 +1,4 @@
-import {request,enc,e,b,date,field,check,area,select,card,tools,link,reload,dataFor,scoped,empty,toast} from './ui.js'
+import {request,operationKey,enc,e,b,date,field,check,area,select,card,tools,link,reload,dataFor,scoped,empty,toast} from './ui.js'
 import {bankEditor} from '../src/bankEditor.js'
 import {projects,progress as showProgress} from '../src/projects.js'
 import {readerControls,readPreset,readerInput} from '../src/readerRules.js'
@@ -9,11 +9,38 @@ import {projectRows} from './overview.js'
 export async function overview(ctx){
   if(ctx.project)return progress(ctx)
   ctx.projectRows=(rows,banks)=>projectRows(ctx,rows,banks)
+  let reopening
+  const dialog=()=>ctx.main.querySelector('#reopenProject')
+  ctx.action('showReopen',async id=>{
+    const p=await request('/projects/'+enc(id))
+    reopening={id,key:operationKey(),name:p.name}
+    dialog().querySelector('h3').textContent='重新启用 · '+p.name
+    const input=dialog().querySelector('input')
+    input.required=!!p.end_at&&Date.parse(p.end_at)<=Date.now()
+    input.value=''
+    dialog().querySelector('p').textContent='原截止时间 '+date(p.end_at)+'。'+(input.required?'已过期，请指定新时间。':'留空沿用原期限。')
+    dialog().querySelector('[role=alert]').textContent=''
+    dialog().showModal()
+  })
+  ctx.action('cancelReopen',()=>dialog().close())
+  ctx.action('confirmReopen',async()=>{
+    const input=dialog().querySelector('input')
+    if(!input.reportValidity())return
+    if(!confirm('确认重新启用「'+reopening.name+'」并重新通知未交卷人员？已提交的答卷和草稿会保留。'))return
+    try{
+      await request('/projects/'+enc(reopening.id)+'/reopen','POST',
+        {confirmed:true,end_at:input.value?new Date(input.value).toISOString():null},{idempotencyKey:reopening.key})
+      reload()
+    }catch(err){dialog().querySelector('[role=alert]').textContent=err.message}
+  })
   const init=ctx.user.role==='hr'?wizard(ctx):null
   const [setup,html]=await Promise.all([init,projects(ctx)])
   ctx.wizard=setup
   return window.App.pageHead('测评项目管理','每个项目独立配置题本、计分权重、异常判定和报告授权。',setup?b('新建项目','newProject',null,'primary'):'')+
-    (setup?.html||'')+html+window.App.alert('info','草稿保存后可核对并发布。主管指定评价人，HR 核准后统一发卷。回收结束后可计分、生成报告、审核和开放。复制配置会保留原项目及其答卷。')+
+    (setup?.html||'')+html+`<dialog id="reopenProject" class="c-review-dialog"><h3></h3>
+      <p></p><label>新截止时间<input type="datetime-local"></label>
+      <p>仅恢复未交卷任务。已计分或已生成报告的项目不可重开。</p><p role="alert" class="c-error"></p>
+      ${tools(b('取消','cancelReopen'),b('确认重新启用','confirmReopen',null,'primary'))}</dialog>`+window.App.alert('info','草稿保存后可核对并发布。主管指定评价人，HR 核准后统一发卷。回收结束后可计分、生成报告、审核和开放。复制配置会保留原项目及其答卷。')+
     tools(link('能力模型','model'),link('题本管理','qbank'),link('读者与提醒设置','rules'),link('待确认事项','changes'))
 }
 export async function catalog(ctx){

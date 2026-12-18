@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, StrictInt, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, StrictInt, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -24,7 +24,7 @@ from .integrations import link_to
 from .models import AnswerArchive, EmployeeProfile, Score, Delivery, Participant, Project, QuestionBank, Task, User
 from .assessment_workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, AssignmentSchedule, direct_manager, issue_tasks,
     notify_assignment, rule_summary, TASK_MESSAGES, task_message)
-from .assessment_policy import (BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
+from .assessment_policy import (ActiveClock, BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
     central, check_pilot, deadline, expiry_map, tick, validate_candidates, validate_weights)
 from .review import assess_submission, correction_for
 from .score_rules import check_review_items, fingerprint
@@ -1252,6 +1252,50 @@ def close_collection(project: str, db: Session = Depends(database), actor: User 
     audit(db, actor.id, "关闭问卷回收", project)
     db.commit()
     return {"status": row.status}
+
+class ReopenInput(BaseModel):
+    end_at: AwareDatetime | None = None
+    confirmed: Literal[True]
+
+
+@router.post("/projects/{project}/reopen")
+def reopen_collection(project: str, payload: ReopenInput, key: RetryKey = None,
+                      db: Session = Depends(database), actor: User = Depends(initiator)):
+    from .models import Report
+    from .score_runs import ScoreRun
+
+    row = locked_project(db, project)
+    op = Operation(db, actor, key, "reopen", project, payload.model_dump(mode="json"))
+    if op.previous is not None:
+        return op.previous
+    if row.status != "closed":
+        raise HTTPException(409, "仅可重新启用已关闭的项目")
+    if any(db.scalar(select(model.project_id).where(model.project_id == project).limit(1))
+           for model in (Score, ScoreRun, Report)):
+        raise HTTPException(409, "项目已计分或已生成报告，不可重新启用")
+    end = to_timestamp(payload.end_at) or row.end_at
+    if end and (end <= timestamp() or (row.start_at and end <= row.start_at)):
+        raise HTTPException(422, "请设置晚于当前时间和开始时间的新截止时间")
+    if row.end_at and end < row.end_at:
+        raise HTTPException(422, "新截止时间不能早于原截止时间")
+    approved = {p.subject_id for p in participants(db, project) if p.review == "approved"}
+    tasks = list(db.scalars(select(Task).where(Task.project_id == project, Task.status == "pending",
+                                               Task.subject_id.in_(approved))))
+    old_end = row.end_at
+    row.end_at, row.status = end, "active"
+    # Closed reminders have cancellation receipts. A new attempt gives the invitation
+    # a fresh idempotency key without copying a questionnaire or clearing its draft.
+    for task in tasks:
+        clock = db.get(ActiveClock, (task.id, task.attempt))
+        task.attempt += 1
+        if clock:
+            db.add(ActiveClock(task_id=task.id, attempt=task.attempt, seconds=clock.seconds))
+    db.flush()
+    issue_tasks(db, row, tasks)
+    audit(db, actor.id, "重新启用测评项目", project,
+          f"恢复未交任务 {len(tasks)} 份，截止时间 {old_end or '未设置'} → {end or '未设置'}")
+    return op.commit({"status": row.status, "queued": len(tasks), "end_at": end})
+
 
 def task_view(db, row):
     project = db.get(Project, row.project_id)
