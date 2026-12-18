@@ -104,6 +104,8 @@ class ReminderTargets(ReminderOptions):
     subjects: dict[str, str | None] = Field(min_length=1, max_length=250)
 
 class CompetencyInput(BaseModel):
+    level: str = Field(default="", max_length=100)
+    weight: float | None = Field(default=None, ge=0, le=100)
     category: str = Field(min_length=1, max_length=100)
     code: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     name: str = Field(min_length=1, max_length=100)
@@ -135,11 +137,14 @@ class ModelInput(BaseModel):
 @router.get("/competency-models")
 def competency_models(db: Session = Depends(database), _: User = Depends(staff)):
     models = db.scalars(select(CompetencyModel).order_by(CompetencyModel.name, CompetencyModel.version.desc()))
-    return [model_view(db, model) for model in models]
+    return [v for model in models if not (v := model_view(db, model)).get("deleted")]
 
 @router.get("/competency-models/{model_id}")
 def competency_model(model_id: str, db: Session = Depends(database), _: User = Depends(staff)):
-    return model_view(db, get_or_404(db, CompetencyModel, model_id))
+    view = model_view(db, get_or_404(db, CompetencyModel, model_id))
+    if view.get("deleted"):
+        raise HTTPException(404, "模型版本不存在")
+    return view
 
 @router.post("/competency-models", status_code=201)
 def save_competencies(payload: ModelInput, db: Session = Depends(database), actor: User = Depends(staff)):
@@ -231,7 +236,8 @@ def bank_view(db, bank):
 
 @router.get("/banks")
 def banks(db: Session = Depends(database), _: User = Depends(staff)):
-    return [bank_view(db, bank) for bank in db.scalars(select(QuestionBank).order_by(QuestionBank.name, QuestionBank.version.desc()))]
+    rows = db.scalars(select(QuestionBank).order_by(QuestionBank.name, QuestionBank.version.desc()))
+    return [v for bank in rows if not (v := bank_view(db, bank)).get("deleted")]
 
 @router.post("/banks", status_code=201)
 def create_bank(payload: WorkspaceBankInput, db: Session = Depends(database), actor: User = Depends(staff)):

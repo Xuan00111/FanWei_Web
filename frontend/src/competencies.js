@@ -15,6 +15,8 @@ export function competencies({ main, action, guards, live }, readQuestions, appl
     return `<details class="b-question" ${item.code ? '' : 'open'}><summary>${esc(item.category)} / ${esc(item.name || '新能力项')} · ${esc(item.code)}</summary>
       <div class="b-fields">${Object.entries(fields).map(([k,name]) => `<label>${name}
         <input name="${k}" value="${esc(item[k])}" ${['category','name','code'].includes(k) ? 'required' : ''}></label>`).join('')}</div>
+      ${live ? `<div class="b-fields"><label>能力层级<input name="level" maxlength="100" value="${esc(item.level || '')}"></label>
+        <label>能力项权重 %（模型记录）<input name="weight" type="number" step="any" min="0" max="100" value="${esc(item.weight ?? '')}"></label></div>` : ''}
       <label><input type="checkbox" name="active" ${item.active === false ? '' : 'checked'}> 启用此能力项</label>
       ${btn('从新版中移除','removeCompetency')}</details>`
   }
@@ -42,6 +44,13 @@ export function competencies({ main, action, guards, live }, readQuestions, appl
     if (!confirm(`确认${active ? '启用' : '停用'}模型「${model.name}」V${model.version}？停用后关联题本不可再建项或发布。已发布项目不受影响。`)) return
     await request('/competency-models/' + encodeURIComponent(model.id) + '/availability', 'PUT', { active, previous:!active })
     location.reload()
+  })
+  action('deleteModel', async () => {
+    const m = selected()
+    if (!confirm(`确定删除「${m.name}」V${m.version}？被引用的版本无法删除。`)) return
+    await request('/competency-models/' + encodeURIComponent(m.id), 'DELETE')
+    await load()
+    toast('已删除模型版本')
   })
   action('editModel', () => {
     const model = selected()
@@ -100,6 +109,7 @@ export function competencies({ main, action, guards, live }, readQuestions, appl
   action('saveModel', async mode => {
     const items = [...main.querySelectorAll('#bModelItems details')].map(group =>
       Object.fromEntries([...group.querySelectorAll('input')].map(el => [el.name,el.type === 'checkbox' ? el.checked : el.value.trim()])))
+    if (live) for (const item of items) item.weight = item.weight === '' ? null : Number(item.weight)
     const name = find('#bModelName').value.trim()
     const draft = !!live && mode === 'draft'
     if (!name || (!draft && !items.length)) throw new Error('请填写模型名称并添加能力项')
@@ -114,7 +124,7 @@ export function competencies({ main, action, guards, live }, readQuestions, appl
   return `<details class="card b-panel"><summary>能力模型 · 维护与绑定</summary>
     <p>可先在题本管理中读取 Excel，再从题本提取一级维度和二级能力项。自动生成的编码可在保存前修改。修改已有模型会生成新版本。</p>
     <div class="tools">${btn('加载模型列表','loadModels')}<select id="bModels"></select>
-    ${btn('查看并编辑','editModel')}${btn('绑定到当前题本','useModel')}${btn('启用或停用模型版本','toggleModel')}</div>
+    ${btn('查看并编辑','editModel')}${btn('绑定到当前题本','useModel')}${btn('启用或停用模型版本','toggleModel')}${live ? btn('删除模型版本','deleteModel') : ''}</div>
     <a class="btn" href="/templates/model.xlsx" download="能力模型模板.xlsx">下载能力模型模板</a>
     <div class="tools">${btn('从当前题本提取','buildModel')}${btn('新增能力项','addCompetency')}</div>
     <details><summary>从能力模型表导入</summary><p>按能力维度、能力项编码、能力项名称、能力描述、1 / 3 / 5 分行为共七列排列。</p>
