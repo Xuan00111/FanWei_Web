@@ -106,7 +106,7 @@ def history(report: str, db: Session = Depends(database), _: User = Depends(staf
 
 
 @router.get("/projects/{project}/report-jobs")
-def jobs(project: str, db: Session = Depends(database), _: User = Depends(staff)):
+def jobs(project: str, db: Session = Depends(database), _: User = Depends(staff), overview: bool = False):
     current = current_scores(db, get_or_404(db, Project, project))
     pending = {r.subject_id for r in db.scalars(select(Report).where(
         Report.project_id == project, Report.status.notin_(("published", "superseded"))))}
@@ -115,7 +115,23 @@ def jobs(project: str, db: Session = Depends(database), _: User = Depends(staff)
         sid = p.subject_id
         state = "待计分" if sid not in current else "已有待发送版本" if sid in pending else "可生成"
         subjects.append({"id": sid, "subject": db.get(User, sid).name, "state": state})
-    return {"subjects": subjects, "events": logs(db, select(Generation).where(Generation.project == project))}
+    result = {"subjects": subjects, "events": logs(db, select(Generation).where(Generation.project == project))}
+    if overview:
+        # Use the same score snapshot and revision check as the individual changes endpoint.
+        reports = db.execute(select(Report, ReportSource, ReportPreset)
+            .outerjoin(ReportSource, ReportSource.report_id == Report.id)
+            .outerjoin(ReportPreset, ReportPreset.report_id == Report.id)
+            .where(Report.project_id == project))
+        versions = {}
+        for report, source, override in reports:
+            score = current.get(report.subject_id)
+            versions[report.id] = {
+                "changed": bool(score and (score[0] != report.score or (source.run_id if source else None) != score[1])),
+                "needs_recalculation": not score, "override": bool(override),
+                "rule": override.rule if override else None,
+            }
+        result["versions"] = versions
+    return result
 
 
 @router.get("/reports/{report}/changes")

@@ -2,10 +2,9 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from test_workflow import app
+from test_workflow import workflow_client
 from app.assessment import apply_scheduled_reminders
 from app.assessment_workflow import ReplacedAttempt
 from app.db import SessionLocal
@@ -24,7 +23,7 @@ class AssessmentRevision(unittest.TestCase):
         self.call("POST", "/auth/demo/" + actor)
 
     def setUp(self):
-        self.client = self.enterContext(TestClient(app))
+        self.client = self.enterContext(workflow_client())
         self.login("hr-demo")
         self.items = [{"id": f"B-0{i}", "category": "协同", "dimension": "沟通",
                        "subdimension": "倾听", "definition": "测试定义", "benchmark": "测试参照",

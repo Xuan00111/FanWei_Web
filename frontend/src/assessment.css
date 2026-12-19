@@ -23,7 +23,35 @@
 .connected .b-panel :is(select, input, textarea):focus { outline: 2px solid #5183d1 }
 .connected .b-panel .b-number { min-width: 32px; margin: 3px; padding: 4px; border: 1px solid var(--line); border-radius: 4px; cursor: pointer }
 .connected .b-panel .b-number.done { background: #e4f5ed; color: #126445 }
-.connected .b-survey label:has(input:checked) { color: #1759a2; font-weight: 600 }
+.connected .b-survey { container-type: inline-size }
+.connected .b-survey legend { max-width: 100%; font-size: 15px; font-weight: 600; line-height: 1.65; padding: 0 4px }
+.connected .b-survey .rating-grid {
+  display: grid; grid-template-columns: repeat(var(--choices), minmax(0, 1fr));
+  grid-auto-rows: 1fr; gap: 10px; margin: 10px 0 4px
+}
+.connected .b-survey .rating-grid .rating-choice {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 10px 4px; min-height: 74px; min-width: 0; margin: 0;
+  border: 1px solid #b6c9db; border-radius: 9px; background: #f6f9fc; color: #24415b;
+  text-align: center; line-height: 1.4; font-size: 14px; font-weight: 500; cursor: pointer
+}
+.connected .rating-choice b {
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: #dbe9f6; color: #144f83; font-size: 15px; font-variant-numeric: tabular-nums
+}
+.connected .rating-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.connected .b-survey .rating-grid .rating-na { grid-column: 1 / -1; border-style: dashed; color: #536579 }
+.connected .b-survey .rating-grid label:hover { background: #e7f2ff; border-color: #2572b3 }
+.connected .b-survey .rating-grid label:has(:checked) { background: #165487; border-color: #165487; color: #fff; font-weight: 600 }
+.connected .rating-choice:has(:checked) b { color: #134c7d; background: white }
+.connected .rating-choice:has(:focus-visible) { outline: 3px solid #4292d4; outline-offset: 2px }
+@container (max-width: 460px) {
+  .connected .b-survey .rating-grid { grid-template-columns: 1fr; gap: 7px }
+  .connected .b-survey .rating-grid .rating-choice {
+    flex-direction: row; justify-content: flex-start; gap: 16px; min-height: 46px; padding: 8px 14px; text-align: left
+  }
+  .connected .b-survey .rating-grid .rating-na { justify-content: center }
+}
 .connected .b-survey textarea { width: 100%; min-height: 90px }
 .connected .b-panel .tools > * { max-width: 100% }
 
@@ -34,17 +62,93 @@
 .connected .phone [data-view=survey] .tools { margin-bottom: 6px }
 .connected .phone [data-view=survey] .page-head { margin-bottom: 6px }
 .connected .phone .b-survey fieldset { margin: 8px 0; padding: 6px 12px }
-.connected .phone .b-survey label { margin: 4px 0; min-height: 44px; padding: 9px 10px }
 .connected [data-act=step]:disabled { opacity: .5; cursor: default }
-.connected .b-survey label:has([value=na]) { border-style: dashed; color: #455469; background: #f7f8fb }
-@media (min-width: 760px) {
-  .connected .main .scale-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(105px,1fr)); gap: 8px }
-  .connected .main .scale-options label { padding: 12px 8px; border: 1px solid var(--line); border-radius: 6px }
-  .connected .main .scale-options label:has([value=na]) { border-style: dashed }
-}
 .connected .phone #bProject .tools :is(input[type=search],select) { width: 100% }
 
-.connected .b-selected { max-height: 200px; overflow: auto }
-.connected .b-selected > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line) }
-.connected .b-selected button { flex: 0 0 auto }
+.connected #bProject #bOptions, .connected #bReview .b-roster {
+  grid-template-columns: repeat(auto-fill, minmax(min(122px,100%),1fr)); gap: 8px; padding: 12px; max-height: 245px
+}
+.connected #bProject #bOptions label, .connected #bReview .b-roster span {
+  display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; cursor: pointer;
+  border-radius: 6px; border: 1px solid #d4deea; background: white; color: #213d56; font-size: 14px; font-weight: 500
+}
+.connected #bProject #bOptions label:has(:checked), .connected #bProject #namedReaders label:has(:checked),
+.connected .s-picker label:has(input:checked) {
+  background: #dbedff; color: #134f84; border-color: #5594cd; font-weight: 600
+}
+.connected #bCount { color: #173f67; font-size: 15px }
+.connected #bSelected { display: flex; flex-wrap: wrap; gap: 12px; max-height: 210px; overflow: auto; padding: 12px 6px }
+.connected #bSelected > div {
+  position: relative; padding: 8px 21px 8px 15px; border-radius: 7px;
+  background: #174e7e; color: white; font-size: 14px; font-weight: 600
+}
+.connected #bSelected button {
+  position: absolute; top: -7px; right: -6px; width: 23px; height: 23px; padding: 0; cursor: pointer;
+  border: 2px solid white; border-radius: 50%; color: white; background: #345f85; font: 18px/1 Arial
+}
+.connected #bSelected button:is(:hover,:focus-visible) { background: #a52b29 }
+.connected #bProject .b-policy, .connected #bProject .review-settings p {
+  color: #264d73; background: #edf5fd; border-left: 3px solid #3c7ab3; padding: 12px 16px; line-height: 1.75
+}
+.connected #bProject .report-mode { border-top: 1px solid #dce5ee; padding-top: 14px }
+.connected #bProject .review-settings { container-type: inline-size }
+.connected #bProject .review-settings table { width: 100%; border-collapse: collapse; text-align: left; color: #21384c; line-height: 1.65 }
+.connected #bProject .review-settings :is(td,th) { text-align: left; padding: 13px 12px; border-bottom: 1px solid #e1e8ef }
+.connected #bProject .review-settings thead { background: #f0f5fa }
+.connected #bProject .review-settings th { white-space: nowrap; font-weight: 600 }
+.connected #bProject .review-settings td:last-child { color: #506478; font-size: 13px }
+.connected #bProject .review-settings td:nth-child(3) { white-space: nowrap }
+.connected #bProject .review-settings input[type=number] { display: inline-block; width: 76px; margin: 0 3px; padding: 6px; text-align: center }
+.connected #bProject .review-settings input[type=checkbox] { width: 17px; height: 17px; accent-color: #1d598d; cursor: pointer }
+.connected #bProject .review-settings tr:has(:not(:checked)[type=checkbox]) { color: #60758a; background: #f8fafc }
+.connected #bProject .review-settings output { margin-right: auto; color: #194f7f; font-weight: 600 }
+@container (max-width: 800px) {
+  .connected #bProject .review-settings :is(table,tbody) { display: block }
+  .connected #bProject .review-settings thead { display: none }
+  .connected #bProject .review-settings tr {
+    display: grid; grid-template-columns: 28px 1fr; align-items: center; gap: 7px;
+    padding: 12px; border: 1px solid #d4deea; border-radius: 8px; margin-bottom: 10px
+  }
+  .connected #bProject .review-settings tr :is(td,th) { border: 0; padding: 0; white-space: normal }
+  .connected #bProject .review-settings td:nth-child(n+3) { grid-column: 1 / -1; white-space: normal }
+}
 .connected .phone .b-panel .tools > input[type=search] { width: 100% }
+
+.connected #bShort, .connected #relationOutcome {
+  padding: 12px 16px; background: #eaf3fc; color: #143f66; border-radius: 8px;
+  font-weight: 600; line-height: 1.8
+}
+.connected #relationOutcome:not(.warn) { background: #e8f7ef; color: #146346 }
+.connected #relationOutcome.warn { background: #fff3da; color: #7c4108 }
+.connected #bCandidates .relation-group h4, .connected #exemptionFields h4 {
+  padding: 9px 12px; border-left: 4px solid #206194; background: #edf4fa; color: #153c60; font-size: 15px
+}
+.connected #bCandidates :is(tr.is-picked, tr.is-picked td) { background: #e2f1ff; color: #103f68; font-weight: 600 }
+.connected #bCandidates tr.is-picked td:first-child { box-shadow: inset 3px 0 #2479bd }
+.connected #bCandidates tr.is-picked select { border-color: #5b96c6; color: #103f68; font-weight: 600 }
+.connected #pickPreview > span.picked-person {
+  display: inline-flex; align-items: center; gap: 6px; background: #e0efff; color: #124a78;
+  border: 1px solid #8cb9df; padding: 6px 10px; border-radius: 6px; font-weight: 600
+}
+.connected #pickFilters summary, .connected #pickFilters strong { color: #143e64; font-size: 15px }
+.connected #pickFilters label:has(input:checked) { color: #104f87; font-weight: 600 }
+.connected .b-panel :is([data-act=assign], [data-act=review]) {
+  min-height: 40px; padding-inline: 22px; font-weight: 600
+}
+.connected .release-panel {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;
+  margin-block: 16px; padding: 16px 20px; background: #f4f7fb; border: 1px solid #c9d8e8;
+  border-radius: 9px; color: #244667
+}
+.connected .release-panel.ready { background: #e9f4ff; border-color: #86b8ea; border-left: 5px solid #175caa }
+.connected .release-panel strong { font-size: 17px; color: #0a396c }
+.connected .release-panel p { margin: 4px 0 0; line-height: 1.6; font-size: 14px }
+.connected .release-panel [data-act=releaseBatch] {
+  min-height: 44px; padding: 10px 26px; font-size: 16px; font-weight: 600; border-radius: 7px
+}
+.connected #bReview:not([hidden]) + #bDraft { display: none }
+@media (max-width: 620px) {
+  .connected .release-panel { padding: 14px }
+  .connected .release-panel .btn { width: 100%; justify-content: center }
+  .connected #bShort { white-space: pre-line }
+}

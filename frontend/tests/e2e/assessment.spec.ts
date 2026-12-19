@@ -91,6 +91,90 @@ test('已交深链只显示回执，不渲染任何历史答题内容', async ({
   await expect(page.locator('main fieldset')).toHaveCount(0)
 })
 
+test('历史消息混有越权审核时，员工仍可处理问卷并查看普通通知', async ({page}) => {
+  const items = [
+    {id:'review',page:'rel-hr',title:'名单审核',actionable:true},
+    {id:'task',page:'survey',title:'继续我的问卷',actionable:true},
+    {id:'notice',page:'tasks',title:'项目通知',actionable:false},
+  ]
+  await mock(page,'employee',{'/messages':{items,unread:3}})
+  await page.goto('/mobile.html?page=inbox')
+  await expect(page.locator('main')).toContainText('继续我的问卷')
+  await expect(page.locator('main')).toContainText('项目通知')
+  await expect(page.locator('main')).not.toContainText('名单审核')
+  await expect(page.locator('[data-act=openMessage]')).toHaveCount(2)
+})
+
+test('旧项目保留全部送审和不足禁豁免，人数刚好达标也不提示直发', async ({page}) => {
+  const calls = await mock(page,'manager',{
+    '/projects/p':{automatic_relationships:false},
+    '/projects/p/relations/s':{
+      assignments:[{rater_id:'s',relation:'self'},{rater_id:'m',relation:'up'}],
+      manager_id:'m',can_assign:true,central_release:true,allow_exemption:false,reasons:{},
+      project_status:'active',review:'draft',max_raters:8,rule:{groups:{peer:{required:1}},min_other:1},
+      candidates:['s','m','other'].map(id=>({id,name:id,department:'部门',active:true,can_peer:true}))
+    }
+  })
+  await page.goto('/?page=todo&project=p&id=s')
+  await expect(page.locator('#relationOutcome')).toContainText('未开放人数豁免')
+  await page.getByText('提交关系').click()
+  await expect(page.locator('#exemptionFields')).toBeHidden()
+  expect(calls).toHaveLength(0)
+  await page.locator('#bCandidate').fill('oth')
+  await page.locator('select[data-rater=other]').selectOption('peer')
+  await expect(page.locator('#relationOutcome')).toContainText('仍须 HR 审核')
+  await expect(page.locator('#relationOutcome')).not.toContainText('自动通过')
+})
+
+test('豁免通过后如收件人数异常，停止通知，不重复审核',async({page})=>{
+  const relation={subject_id:'s',manager_id:'m',manager:'主管',project_status:'active',review:'review',
+    assignments:[{rater_id:'m',relation:'up'},{rater_id:'s',relation:'self'}],max_raters:8,
+    rule:{groups:{peer:{required:1}},min_other:1},weights:{up:50,self:50,peer:0,down:0},
+    exemption:{state:'pending',reason:'缺少平级'},candidates:[{id:'s',name:'同事'},{id:'m',name:'主管'}]}
+  const calls=await mock(page,'hr',{
+    '/projects/p':{},'/projects/p/relations/s':relation,
+    '/projects/p/relations/s/approve':{review:'approved'},
+    '/projects/p/notifications':{snapshot:'bad',count:2,skipped:0,recipients:['主管','其他人']}
+  })
+  const alerts:string[]=[]
+  page.on('dialog',d=>{if(d.type()==='alert')alerts.push(d.message())})
+  await page.goto('/?page=rel-hr&project=p&id=s')
+  await expect(page.getByText('豁免通过',{exact:true})).toBeVisible()
+  relation.review='approved'
+  relation.exemption.state='approved'
+  await page.getByText('豁免通过',{exact:true}).click()
+  await expect(page.locator('main')).toContainText('豁免已通过')
+  await expect(page.locator('[data-act=review]')).toHaveCount(0)
+  expect(alerts).toHaveLength(1)
+  expect(alerts[0]).toContain('名单已核准，申请人的站内提醒未确认')
+  expect(calls.map(c=>c.path)).toEqual(['/projects/p/relations/s/approve','/projects/p/notifications'])
+  expect(calls[1].body).toMatchObject({target:'selected',people:['m']})
+  expect(calls[1].body).not.toHaveProperty('snapshot')
+})
+
+test('未全部核准不能统一发卷，已核准时提交失败不显示成功',async({page})=>{
+  const people=['ready','review'].map((review,i)=>({
+    id:'s'+i,name:'对象'+i,review,groups:{},assigned:0,submitted:0
+  }))
+  await mock(page,'hr',{
+    '/projects/p':{id:'p',status:'active',name:'测试项目',end_at:'2030-12-31T12:00:00Z',rules:{central_release:true}},
+    '/projects/p/relationship-status':[], '/projects/p/reminder-schedule':{days_before:[]},
+    '/projects/p/progress':people
+  })
+  const messages:string[]=[]
+  page.on('dialog',d=>messages.push(d.type()))
+  await page.goto('/?page=projects&project=p')
+  await expect(page.locator('.release-panel')).toContainText('已核准 1 / 2')
+  await expect(page.locator('[data-act=releaseBatch]')).toHaveCount(0)
+  people[1].review='ready'
+  await page.reload()
+  await expect(page.locator('.release-panel.ready')).toContainText('已核准 2 / 2')
+  await page.locator('[data-act=releaseBatch]').click()
+  await expect(page.getByText('未配置',{exact:true})).toBeVisible()
+  expect(messages).toEqual(['confirm'])
+  await expect(page.locator('[data-act=releaseBatch]')).toBeEnabled()
+})
+
 test('HR 看板区分当前待办和已交，退回仍能催答', async ({page}) => {
   await mock(page,'hr',{
     '/projects/p':{status:'active',name:'演练'},

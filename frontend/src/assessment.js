@@ -1,5 +1,7 @@
 import { projects, progress as projectProgress } from './projects.js'
 import { operationKey, request, relationName } from './api.ts'
+import { canRelease } from './projectRelease.js'
+import { submitReview } from './relationReview.js'
 
 const enc = encodeURIComponent
 
@@ -12,7 +14,8 @@ export async function assessment(ctx) {
     if (!project) return projects(ctx)
     return projectProgress(ctx)
   }
-  const [tasks, workspace] = await Promise.all([request('/tasks'), request('/tasks/workspace')])
+  const [tasks, work] = await Promise.all([request('/tasks'), request('/tasks/workspace')])
+  const workspace = ctx.user.role === 'employee' ? {...work, assignments: [], managed: []} : work
   const assignments = workspace.assignments.map(a => `<div class="card">${esc(a.project)} · ${esc(a.name)}
     ${a.reminded_at ? `<p>催办提醒 · ${esc(new Date(a.reminded_at).toLocaleString())} 请完成指定</p>` : ''}
     ${link('指定评价人', 'todo', a.subject_id, a.project_id)}</div>`).join('')
@@ -44,7 +47,7 @@ export async function assessment(ctx) {
     <div class="tools">${openTask(t,state)}${state === 'pending' && t.end_at ? ' 截止 ' + esc(new Date(t.end_at).toLocaleString()) : ''}</div></div>`).join('')
   const managed = (workspace.managed || []).map(a => `<div class="card">${esc(a.project)} · ${esc(a.name)} · ${a.review === "ready" ? "待统一发卷" : status(a.review)}
     ${link(a.review === 'approved' ? '查看关系与换人' : '查看待审名单','todo',a.subject_id,a.project_id)}</div>`).join('')
-  const alerts = (workspace.anomaly_reviews || []).map(a => `<div class="card">${esc(a.project)} · 有 ${a.count} 份异常答卷待审核
+  const alerts = (ctx.staff && workspace.anomaly_reviews || []).map(a => `<div class="card">${esc(a.project)} · 有 ${a.count} 份异常答卷待审核
     ${link('处理异常','scores','',a.project_id)}</div>`).join('')
   if (ctx.renderTasks) return ctx.renderTasks({ordered, count, openTask, alerts, assignments, managed, progress, workspace})
   return alerts + (assignments ? '<h2>待指定评价人</h2>' + assignments : '') + managed + progress +
@@ -89,13 +92,16 @@ async function survey({ id, action, guards, main, mobile, link, live }) {
   const questions = t.items.map((q, i) => {
     const value = t.answers[q.id]
     const options = Object.entries(q.options || {})
+    const columns = options.length
     if (t.allow_na) options.push(['na', '无法评价'])
     const input = q.kind === 'text'
       ? `<textarea name="q${i}" maxlength="${q.max_chars || 2000}">${esc(value)}</textarea>`
-      : options.map(([key, label]) => `<label><input type="radio" name="q${i}" value="${esc(key)}"
-          ${(value === null ? 'na' : String(value)) === key ? 'checked' : ''}> ${key === 'na' ? '' : esc(key) + ' · '}${esc(label)}</label>`).join('')
+      : `<div class="rating-grid" style="--choices:${columns}">${options.map(([key, label]) =>
+        `<label class="rating-choice${key === 'na' ? ' rating-na' : ''}">
+          <input type="radio" name="q${i}" value="${esc(key)}" ${(value === null ? 'na' : String(value)) === key ? 'checked' : ''}>
+          ${key === 'na' ? '' : '<b>' + esc(key) + '</b>'}<span>${esc(label)}</span></label>`).join('')}</div>`
     return `<fieldset class="card ${q.kind === 'scale' ? 'scale-options' : ''}" ${mobile && i !== position ? "hidden" : ""} ${t.writable ? '' : 'disabled'}>
-      <legend>${i + 1}. ${t.return_comment ? esc(q.id) + ' · ' : ''}${esc(q.prompt)}${q.required ? ' *' : ''}</legend>${input}</fieldset>`
+      <legend>${i + 1}. ${t.return_comment ? esc(q.id) + ' · ' : ''}${esc(q.prompt)}${q.required ? '&nbsp;*' : ''}</legend>${input}</fieldset>`
   }).join('')
   if (t.active_clock) {
     const pulse = running => request(path + '/clock?attempt=' + t.attempt + '&running=' + running,'POST')
@@ -254,7 +260,16 @@ async function relationships(ctx) {
   }
   const path = `/projects/${enc(pid)}/relations/${enc(id)}`
   const data = await request(path)
-  const active = data.project_status === 'active'
+  // The relation endpoint omits automatic_relationships. A supervisor may
+  // have assignment access without project-detail access.
+  let config
+  if (data.project_status === 'active' && (data.can_assign || staff)) {
+    config = await request('/projects/' + enc(pid)).catch(error => {
+      if (![403,404].includes(error.status)) throw error
+    })
+  }
+  const active = data.project_status === 'active' && (!config?.end_at || Date.parse(config.end_at) > Date.now())
+  const canReview = active && staff && data.review === 'review' && data.weights != null
   const editable = active && data.can_assign && ['draft','returned'].includes(data.review)
   const replaceable = active && data.can_assign && data.review === 'approved'
   const central = data.central_release
@@ -287,21 +302,53 @@ async function relationships(ctx) {
   }
   const ordered = [...sections.values()].flatMap(([, people]) => people)
   const roster = people => grid(['评价人','部门','关系'],people.map(u => rows.get(u.id)))
-  const groupedRows = editable && live ? [...sections.values()].filter(([,people]) => people.length)
+  const groupedRows = editable ? [...sections.values()].filter(([,people]) => people.length)
     .map(([label,people]) => `<section class="relation-group"><h4>${label}</h4>${roster(people)}</section>`).join('')
     : roster(ordered)
   const read = () => [...main.querySelectorAll('[data-rater]')].filter(el => el.value)
     .map(el => ({ rater_id: el.dataset.rater, relation: el.value }))
+  function gaps(relations) {
+    const missing = Object.entries(data.rule.groups)
+      .filter(([key, group]) => relations.filter(r => r === key).length < group.required)
+      .map(([key]) => key)
+    if (relations.filter(r => r !== 'self').length < data.rule.min_other) missing.push('other')
+    return missing
+  }
+  const allow = !central || data.allow_exemption !== false
+  function outcome(missing) {
+    if (missing.includes('up') || missing.includes('self')) return '请先补齐本人和直属上级，不能申请豁免。'
+    if (missing.length && !allow) return '此项目未开放人数豁免，请补齐评价人。'
+    if (missing.length) return '当前问卷评价人不足，待 HR 豁免后' + (central ? '由 HR 统一发放问卷。' : '发送问卷。')
+    if (config?.automatic_relationships === false) return '人数已达标，此项目仍须 HR 审核。' + (central ? '核准后统一发卷。' : '通过后发卷。')
+    if (config?.automatic_relationships !== true) return '人数已达标，审核与发卷以项目设置及提交结果为准。'
+    return '人数已达标，提交后自动通过' + (central ? '，待全部名单核准后由 HR 统一发卷。' : '并发送问卷。')
+  }
   function summary(relations) {
+    const waived = data.exemption?.state === 'approved'
     const counts = Object.entries(data.rule.groups).map(([k,g]) => {
       const n = relations.filter(r => r === k).length
-      return `${relationName[k]} ${n} 人（至少 ${g.required}）${n < g.required ? '（缺 ' + (g.required-n) + '）' : ''}`
+      const gap = n < g.required ? (waived ? '已豁免 ' : '缺 ') + (g.required-n) + ' 人' : ''
+      return `${relationName[k]} ${n} 人（至少 ${g.required}）${gap}`
     })
-    const short = Math.max(0,data.rule.min_other - relations.length + 1)
-    return counts.join(' · ') + `　已选 ${relations.length}/${data.max_raters} 人${short ? '，他评还差 ' + short + ' 人' : ''}`
+    const short = Math.max(0,data.rule.min_other - relations.filter(r => r !== 'self').length)
+    if (editable) {
+      const missing = gaps(relations)
+      const hint = main.querySelector('#relationOutcome')
+      if (hint) {
+        hint.textContent = outcome(missing)
+        hint.classList.toggle('warn', !!missing.length)
+        const box = main.querySelector('#exemptionFields')
+        box.hidden = !allow || !missing.length
+        box.querySelectorAll('[data-reason]').forEach(field => {
+          field.closest('label').hidden = !missing.includes(field.dataset.reason)
+        })
+      }
+    }
+    const shortfall = short ? (waived ? '，他评总数已豁免 ' : '，他评还差 ') + short + ' 人' : ''
+    return counts.join('　\n') + `　\n已选 ${relations.length}/${data.max_raters} 人${shortfall}`
   }
   let picker
-  if (live && editable) {
+  if (editable) {
     const { candidatePicker } = await import('./candidatePicker.js')
     picker = candidatePicker(main, ordered, data.max_raters, action, summary)
     ctx.mounted = picker.mount
@@ -317,12 +364,13 @@ async function relationships(ctx) {
     })
   }
   const empty = ['peer','down'].filter(k => data.rule.groups[k]?.required > 0 && data.rule.groups[k].selected === 0)
-  const adjust = central && staff && data.review === 'review' && empty.length
+  const adjust = central && canReview && empty.length
   const reasons = {peer:'平级缺额',down:'下属缺额',other:'他评总数不足'}
   const fields = central ? `<div class="b-fields">${Object.entries(reasons).map(([k,label]) =>
-    editable && data.allow_exemption ? `<label>${label}原因<textarea maxlength="300" data-reason="${k}">${esc(data.reasons[k])}</textarea></label>` :
-      data.reasons[k] ? `<p>${label} · ${esc(data.reasons[k])}</p>` : '').join('')}</div>` :
-    `<textarea placeholder="人数不足时，填写豁免原因" maxlength="1000" ${editable ? '' : 'disabled'}>${esc(data.exemption?.reason)}</textarea>`
+    editable && allow ? `<label>${label}原因<textarea maxlength="300" data-reason="${k}">${esc(data.reasons?.[k])}</textarea></label>` :
+      data.reasons?.[k] ? `<p>${label} · ${esc(data.reasons[k])}</p>` : '').join('')}</div>` :
+    (editable ? `<label>人数豁免原因<textarea id="exemptionReason" maxlength="1000" placeholder="请说明各组人数不足的原因">${esc(data.exemption?.reason)}</textarea></label>` :
+      data.exemption ? `<p>${esc(data.exemption.reason)}</p>` : '')
   const weights = adjust ? `<h3>整组豁免 · 核准该被评人的权重</h3>
     <p>豁免组锁定为 0，其余组请手动调整到合计 100%。</p><div class="b-fields">
     ${Object.entries(relationName).map(([k,label]) => `<label>${label} %
@@ -331,10 +379,22 @@ async function relationships(ctx) {
   action('assign', async mode => {
     const assignments = read()
     if (assignments.length > data.max_raters) throw new Error('超过总人数上限')
-    if (mode === 'submit' && !confirm(central ? '提交名单，待全部核准后由 HR 发卷？' : '确认提交评价关系？按项目规则可能直接发放任务。')) return
-    await request(path + '?submit=' + (mode === 'submit'), 'PUT',
-      { assignments, ...(central ? {reasons: Object.fromEntries([...main.querySelectorAll('[data-reason]')].map(el => [el.dataset.reason,el.value]))}
-        : {exemption_reason: main.querySelector('textarea').value}) })
+    const missing = gaps(assignments.map(a => a.relation))
+    const parts = [...main.querySelectorAll('[data-reason]')].filter(el => missing.includes(el.dataset.reason))
+    const reason = missing.length ? main.querySelector('#exemptionReason')?.value.trim() : ''
+    if (mode === 'submit') {
+      if (missing.some(k => k === 'self' || k === 'up') || (missing.length && !allow)) throw Error(outcome(missing))
+      const blank = central ? parts.find(el => !el.value.trim()) : missing.length && !reason && main.querySelector('#exemptionReason')
+      if (blank) {
+        blank.focus()
+        throw Error(central ? '请逐组填写缺额原因' : '请填写人数豁免原因')
+      }
+      if (!confirm(outcome(missing) + (missing.length ? '确认提交豁免申请？' : '确认提交名单？'))) return
+    }
+    await request(path + '?submit=' + (mode === 'submit'), 'PUT', {
+      assignments, ...(central ? {reasons: Object.fromEntries(parts.map(el => [el.dataset.reason,el.value.trim()]))}
+        : {exemption_reason: reason})
+    })
     location.reload()
   })
   action('replaceRater', async (previous, el) => {
@@ -346,33 +406,35 @@ async function relationships(ctx) {
     await request(path + '/replacements','POST',{ previous, replacement, reason, revision: data.revisions[previous] })
     location.reload()
   })
+  const reviewKey = canReview ? operationKey() : null
   action('review', async decision => {
-    const feedback = central && decision !== 'approve' ? window.prompt('请填写退回补正要求') : ''
-    if (central && decision !== 'approve' && !feedback?.trim()) return
+    if (!canReview || !['approve','reject'].includes(decision)) return
+    const feedback = decision === 'reject' ? window.prompt('请填写退回修正原因（主管可见）')?.trim() : ''
+    if (decision === 'reject' && !feedback) return
     const body = {feedback}
     if (adjust && decision === 'approve') {
       body.weights = Object.fromEntries([...main.querySelectorAll('[data-weight]')].map(el => [el.dataset.weight,Number(el.value)]))
       if (Math.abs(Object.values(body.weights).reduce((a,b) => a+b,0)-100)>1e-8) throw new Error('个人权重合计必须为 100%')
     }
-    if (!confirm(decision === 'approve' ? central ? '核准名单，等待统一发卷？' : '确认通过并发放测评任务？' : '确认退回？')) return
-    await request(path + '/' + decision, 'POST', central ? body : undefined)
-    location.reload()
+    const prompt = decision === 'approve' ? central ? '核准名单，等待统一发卷？' : '确认通过并发放测评任务？' : '确认退回？'
+    await submitReview(pid,data,decision,body,reviewKey,prompt)
   })
   const subject = data.candidates.find(u => u.id === id)
   return `<div class="card b-panel">${staff ? link(live ? '返回评价关系审核' : '返回进度',live ? 'relations' : 'projects','',pid) : link('返回任务','tasks')}
-    <h3>${esc(subject?.name || id)} · ${data.review === "ready" ? "待统一发卷" : status(data.review)}</h3>
+    <h3>${esc(subject?.name || id)} · ${data.exemption?.state === 'approved' ? '豁免已通过 · ' : ''}${data.review === "ready" ? "待统一发卷" : data.review === 'approved' ? '已发卷' : status(data.review)}</h3>
+    ${staff && data.weights && data.review === 'ready' && canRelease(config) ? link('前往统一发卷',live ? 'progress' : 'projects','',pid,'btn primary') : ''}
     ${data.feedback ? `<p class="alert warn">补正要求 · ${esc(data.feedback)}</p>` : ''}
     ${data.unavailable_count ? '<p class="alert warn">名单中有人员不在当前可选范围，请核对组织变动。</p>' : ''}
     ${editable && central ? `<p>平级限同部门，下属限直接下属。各组按最低人数检查，可在总人数上限内多选。${data.allow_exemption ? '缺额须逐组书面说明' : '本项目禁止豁免'}。</p>` : editable ? '<p>请手选熟悉被评人工作的同事。平级优先选择同一直属上级的同事，下属优先选择直接下属。以下仅为选人提示。</p>' : ''}
     ${staff && data.weights ? '<p class="relation-weights">'+(['approved','ready'].includes(data.review) ? '核准评价权重' : '当前评价权重')+' · '+
       Object.entries(relationName).map(([k,v])=>esc(v)+' '+esc(data.weights[k])+'%').join(' · ')+'</p>' : ''}
-    <p id="bShort">${summary(candidates.map(u => selected.get(u.id)).filter(Boolean))}</p>
+    <p id="bShort" role="status">${summary(candidates.map(u => selected.get(u.id)).filter(Boolean))}</p>
     <div class="tools"><input id="bCandidate" type="search" aria-label="搜索评价人" placeholder="搜索姓名、工号、部门或编号"></div>
     ${picker?.html || ''}
     <div id="bCandidates">${groupedRows}</div>
-    ${editable || data.exemption || Object.keys(data.reasons || {}).length ? '<h4>缺额与豁免原因</h4>' : ''}
-    ${fields}${weights}
+    ${editable || data.exemption || Object.keys(data.reasons || {}).length ? `<section id="exemptionFields"><h4>缺额与豁免原因</h4>${fields}</section>` : ''}
+    ${weights}
+    ${editable ? '<p class="alert" role="status" id="relationOutcome"></p>' : ''}
     <div class="tools">${editable ? btn('保存草稿','assign','draft') + btn('提交关系','assign','submit','primary') : ''}
-    ${active && staff && data.review === 'review' ? btn('退回','review','reject') + btn(central ? '核准名单' : '通过并发放','review','approve','primary') : ''}
-    ${central && active && staff && data.review === 'ready' ? btn('退回补正','review','reopen/list') : ''}</div></div>`
+    ${canReview ? btn('退回修正','review','reject') + btn(data.exemption?.state === 'pending' ? '豁免通过' : central ? '核准名单' : '通过并发放','review','approve','primary') : ''}</div></div>`
 }

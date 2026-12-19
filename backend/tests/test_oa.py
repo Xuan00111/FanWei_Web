@@ -19,10 +19,10 @@ from app.config import settings
 from app.db import Base
 from app.delivery import cycle_once, enqueue
 from app.models import Delivery, Project, Task, User
-from app.seed import seed
+from workflow_fixture import seed
 
 
-class OAIntegration(unittest.TestCase):
+class OASetup:
     def setUp(self):
         engine = create_engine("sqlite://", poolclass=StaticPool,
                                connect_args={"check_same_thread": False})
@@ -30,7 +30,7 @@ class OAIntegration(unittest.TestCase):
         Base.metadata.create_all(engine)
         self.sessions = sessionmaker(engine, expire_on_commit=False)
         with self.sessions.begin() as db:
-            seed(db)
+            self.populate(db)
         for module in ("db", "delivery", "assessment"):
             self.enterContext(patch(f"app.{module}.SessionLocal", self.sessions))
         local = replace(settings, demo=True, secure_cookie=False, oa_token="",
@@ -56,21 +56,33 @@ class OAIntegration(unittest.TestCase):
     def login(self, user):
         self.client.post("/api/auth/demo/" + user).raise_for_status()
 
+
+class PrototypeRoster(OASetup, unittest.TestCase):
+    def populate(self, db):
+        from app.seed import seed as seed_prototype
+        seed_prototype(db)
+
     def test_roster_preserves_roles_and_rejects_cycles(self):
-        self.login("rater-demo")
+        self.login("u8")
         self.assertEqual(self.client.post("/api/organization/sync").status_code, 403)
-        self.login("admin-demo")
+        self.login("u14")
         for _ in range(2):
             sync = self.client.post("/api/organization/sync")
-            self.assertEqual(sync.json(), {"imported": 4})
+            self.assertEqual(sync.json(), {"imported": 29})
         people = {p["id"]: p for p in self.client.get("/api/people").json()}
-        self.assertEqual(people["manager-demo"]["role"], "manager")
-        self.assertEqual(people["subject-one"]["manager_id"], "manager-demo")
-        self.assertFalse(people["oa-inactive"]["active"])
+        self.assertEqual(people["u1"]["role"], "manager")
+        self.assertEqual(people["u13"]["role"], "hr")
+        self.assertEqual(people["u2"]["employee_no"], "10045")
+        self.assertEqual(people["u2"]["manager_id"], "u1")
+        self.assertFalse(people["u15"]["active"])
         rows = self.oa.get("/people").json()["people"]
-        rows[0]["manager_id"] = "rater-demo"
+        next(r for r in rows if r["id"] == "u1")["manager_id"] = "u8"
         self.assertEqual(self.client.post("/api/organization/import", json=rows).status_code, 400)
-        self.assertEqual(self.client.post("/api/auth/demo/oa-inactive").status_code, 404)
+        self.assertEqual(self.client.post("/api/auth/demo/u15").status_code, 404)
+
+
+class OAIntegration(OASetup, unittest.TestCase):
+    populate = staticmethod(seed)
 
     def test_single_sign_on_restores_only_local_targets(self):
         metadata = {"authorization_endpoint": "https://oa.example/authorize",

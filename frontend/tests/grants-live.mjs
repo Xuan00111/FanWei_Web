@@ -15,19 +15,17 @@ try {
     expect(res.ok(),path+' '+res.status()).toBeTruthy()
     return res.json()
   }
-  await post(hr,'/auth/demo/hr-demo')
-  await post(reader,'/auth/demo/manager-demo')
-  const project='/projects/demo-project'
-  await post(hr,project+'/close')
-  await post(hr,project+'/score')
-  let r=await post(hr,project+'/reports/subject-one')
+  await post(hr,'/auth/demo/u13')
+  await post(reader,'/auth/demo/u1')
+  const reports = await (await hr.request.get('/api/reports?project=P2026')).json()
+  let r=reports.find(row=>row.subject_id==='u2' && row.status==='draft')
   const path='/reports/'+r.id
   for (const action of ['review','approve','confirm'])
     r=await post(hr,path+'/'+action+'?revision='+r.revision)
   const url='/?page=my-report&id='+r.id
   const access=async expected=>expect((await reader.request.get('/api'+path)).status()).toBe(expected)
   await hr.goto(url)
-  const manager=hr.locator('#grantList input[value="manager-demo"]')
+  const manager=hr.locator('#grantList input[value="u1"]')
   const save=async()=>{
     const response = hr.waitForResponse(res=>res.request().method()==='PATCH')
     await hr.getByText('保存授权名单',{exact:true}).click()

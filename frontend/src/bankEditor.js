@@ -1,6 +1,6 @@
 import { parseTemplate, pilotDimensions, checkPilot, dimensionSummary, frequencyLabels } from './bankTemplate.js'
 import { competencies } from './competencies.js'
-import { request } from './api.ts'
+import { catalogVersion, request } from './api.ts'
 
 const anchors = Object.fromEntries(frequencyLabels.map((label,i) => [i+1,label]))
 
@@ -45,8 +45,8 @@ export function bankEditor({ main, action, guards, live }, banks) {
       q.competency_code = bindings[i]?.code || ''
     })
     redraw(-1)
-    find('#boundModel').textContent = '已绑定 ' + model.name + ' V' + model.version + ' · ' + (model.audience || '通用')
-    window.App.toast('已绑定 ' + model.name + ' V' + model.version + '，请保存题本新版本')
+    find('#boundModel').textContent = '已绑定 ' + model.name + ' ' + catalogVersion(model) + ' · ' + (model.audience || '通用')
+    window.App.toast('已绑定 ' + model.name + ' ' + catalogVersion(model) + '，请保存题本新版本')
   }
   function render() {
     const form = find('#bankItems')
@@ -124,7 +124,7 @@ export function bankEditor({ main, action, guards, live }, banks) {
   })
   action('deleteBank', async (id, el) => {
     const bank = banks.find(b => b.id === id)
-    if (!confirm(`确定删除「${bank.name}」V${bank.version}？被引用的版本无法删除。`)) return
+    if (!confirm(`确定删除「${bank.name}」${catalogVersion(bank)}？被引用的版本无法删除。`)) return
     await request('/banks/' + encodeURIComponent(id), 'DELETE')
     banks.splice(banks.indexOf(bank), 1)
     el.closest('.tools').remove()
@@ -155,13 +155,13 @@ export function bankEditor({ main, action, guards, live }, banks) {
   action('toggleBank', async id => {
     const bank = banks.find(b => b.id === id)
     const active = bank.active === false
-    if (!confirm(`确认${active ? '启用' : '停用'}题本「${bank.name}」V${bank.version}？停用后不可再建项或发布。已发布项目不受影响。`)) return
+    if (!confirm(`确认${active ? '启用' : '停用'}题本「${bank.name}」${catalogVersion(bank)}？停用后不可再建项或发布。已发布项目不受影响。`)) return
     await request('/banks/' + encodeURIComponent(id) + '/availability','PUT',{ active, previous:!active })
     location.reload()
   })
   action('publishBank', async id => {
     const bank = banks.find(b => b.id === id)
-    if (!confirm(`已核对题干、能力项和锚点，确认发布「${bank.name}」V${bank.version} 共 ${bank.items.length} 题？`)) return
+    if (!confirm(`已核对题干、能力项和锚点，确认发布「${bank.name}」${catalogVersion(bank)} 共 ${bank.items.length} 题？`)) return
     await request('/banks/' + encodeURIComponent(id) + '/publish','POST')
     location.reload()
   })
@@ -197,17 +197,17 @@ export function bankEditor({ main, action, guards, live }, banks) {
     sync()
     return items.filter(q => q.include)
   }, applyModel)
-  const boundLabel = b => b.model ? `模型 ${b.model.name} V${b.model.version} · ${b.model.audience || '通用'}${b.model.active === false ? '（模型停用）' : ''}` : '未绑定能力模型'
+  const boundLabel = b => b.model ? `模型 ${b.model.name} ${catalogVersion(b.model)} · ${b.model.audience || '通用'}${b.model.active === false ? '（模型停用）' : ''}` : '未绑定能力模型'
   return models + `<details class="card b-panel"><summary>题本管理 · 导入、预览与新版本</summary>
     <a class="btn" href="/templates/questions.xlsx" download="测评题本模板.xlsx">下载题本模板</a>
     <details id="bankVersions"><summary>题本版本与启停</summary>
-      ${banks.map(b => `<div class="tools"><span>${esc(b.name)} V${b.version} · ${b.items.length} 题 ·
+      ${banks.map(b => `<div class="tools"><span>${esc(b.name)} ${esc(catalogVersion(b))} · ${b.items.length} 题 ·
       ${esc(boundLabel(b))} · ${b.published ? '已发布' : '未发布'} · ${b.active === false ? '已停用' : '已启用'}</span>
       ${btn(b.active === false ? '启用题本' : '停用题本','toggleBank',b.id)}
       ${live ? btn('编辑为新版本','copyBank',b.id)+btn('删除题本版本','deleteBank',b.id,'danger') : ''}</div>`).join('') || '暂无题本'}
     </details>
     ${banks.filter(b => b.published === false).map(b => `<details class="b-question" data-pending-bank="${esc(b.id)}">
-      <summary>待发布 · ${esc(b.name)} V${b.version} · ${b.items.length} 题</summary>
+      <summary>待发布 · ${esc(b.name)} ${esc(catalogVersion(b))} · ${b.items.length} 题</summary>
       <p>批次 ${esc(b.batch)} · ${b.pilot ? '一期 85 题' : '通用题本'}</p>
       <p>${esc(dimensionSummary(b.items))}</p>
       <div class="b-roster">${b.items.map(q => `<p>${esc(q.id)} · ${esc(q.dimension)} · ${esc(q.competency_code || '未绑定编码')}<br>
@@ -215,7 +215,7 @@ export function bankEditor({ main, action, guards, live }, banks) {
       <p>${esc(boundLabel(b))}</p>${b.active === false || b.model?.active === false ? '请先启用关联版本' : btn('核对并发布题本','publishBank',b.id,'primary')}</details>`).join('')}
     <details open><summary>从文件导入</summary><p>表头按题号、一级维度、二级维度、子维度、子维度定义、题目陈述、1–5 分锚点排列。请勿上传已填写的答卷。</p>
     <div class="tools"><input id="bankFile" type="file" accept=".xlsx,.xls,.csv">${btn('读取题本','readBank')}</div></details>
-    <details><summary>复制已有版本</summary><div class="tools"><select id="bankSource"><option value="">已有版本</option>${banks.map(b => `<option value="${esc(b.id)}">${esc(b.name)} · V${b.version}</option>`).join('')}</select>
+    <details><summary>复制已有版本</summary><div class="tools"><select id="bankSource"><option value="">已有版本</option>${banks.map(b => `<option value="${esc(b.id)}">${esc(b.name)} · ${esc(catalogVersion(b))}</option>`).join('')}</select>
     ${btn('复制并编辑','copyBank')}</div></details><div id="bankNotes"></div><p id="boundModel"></p>
     ${live?`<div class="tools"><label>版本标签 <input id="bankLabel" maxlength="64"></label>
       <label>适用对象 <input id="bankAudience" list="knownLevels" maxlength="100"></label>${btn('建立空白草稿','emptyBank')}</div>`:''}

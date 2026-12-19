@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 from test_workflow import app
 from app.db import Base
 from app.models import Task
-from app.seed import seed
+from workflow_fixture import seed
 
 PROJECT = "/projects/demo-project"
 

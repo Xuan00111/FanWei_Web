@@ -19,7 +19,7 @@ from app.db import Base
 from app.models import Delivery
 from app.roster_sync import daily_sync
 from app.schemas import RosterItem
-from app.seed import seed
+from workflow_fixture import seed
 
 
 class PlatformTests(TestCase):

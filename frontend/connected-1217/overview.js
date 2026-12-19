@@ -1,9 +1,9 @@
 import {e,b,link,stat,tag,tools,card,empty,table,date} from './ui.js'
-import {relationName} from '../src/api.ts'
+import {catalogVersion,relationName} from '../src/api.ts'
 
 const ratio=(n,total)=>total?Math.round(n/total*100)+'%':'—'
 export function projectRows(ctx,rows,banks){
-  const names=new Map(banks.map(b=>[b.id,b.name+' · V'+b.version]))
+  const names=new Map(banks.map(b=>[b.id,b.name+' · '+catalogVersion(b)]))
   const labels=['项目名称','状态','测评周期','被评价者','计分规则（总分权重）','报告授权','关系完成率','答卷回收率','负责人','操作']
   const create=ctx.user.role==='hr'
   return '<div class="card projList">'+table(labels.map((label,i)=>({label,act:i===9,num:[3,6,7].includes(i)})),rows.map(p=>{
@@ -12,7 +12,7 @@ export function projectRows(ctx,rows,banks){
     const weights=['up','self','peer','down'].map(k=>relationName[k].replace('评价','')+' '+(p.rules.weights?.[k]??0)+'%').join(' ｜ ')
     const draft=p.status==='draft'
     const go=(text,page)=>link(text,page,'',p.id,'btn sm')
-    const status=p.status==='active'&&n&&relations_ready<n?'评价关系指定中':ctx.status(p.status)
+    const status=p.status==='active'&&n&&!assigned&&relations_ready<n?'评价关系指定中':ctx.status(p.status)
     const day=at=>at?e(new Date(at).toLocaleDateString('zh-CN')):'未设置'
     return [
       link(p.name,'projects','',p.id)+'<div class="live-note">'+e(names.get(p.bank_id))+'</div>',

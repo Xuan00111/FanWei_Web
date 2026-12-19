@@ -26,8 +26,8 @@ export function candidatePicker(main, people, limit, action, summarize) {
   function refresh(mode) {
     const org = get('[name=pickOrg]:checked').value
     const level = get('#pickLevel').value
-    const query = get('#bCandidate').value.trim().toLowerCase()
-    const visible = !!(org || level || query || get('#pickAll').checked)
+    const terms = get('#bCandidate').value.toLowerCase().split(/\s+/).filter(Boolean)
+    const visible = !!(org || level || terms.length || get('#pickAll').checked)
     if (mode && !visible) throw new Error('请选择部门、职级、输入关键词或勾选显示全部可选人员')
     const scope = new Set([org])
     if (org && get('#pickChildren').checked) {
@@ -38,7 +38,7 @@ export function candidatePicker(main, people, limit, action, summarize) {
       if (el.tagName !== 'SELECT') return
       const p = byId.get(id)
       const hit = visible && (!org || scope.has(p.department_id)) && (!level || level===p.level) &&
-        [p.name,p.employee_no,p.id,p.department].some(s => s?.toLowerCase().includes(query))
+        terms.every(term => [p.name,p.employee_no,p.id,p.department,p.level].some(s => String(s ?? '').toLowerCase().includes(term)))
       if (hit) matched.push(el)
       el.closest('tr').hidden = !hit
     })
@@ -56,11 +56,12 @@ export function candidatePicker(main, people, limit, action, summarize) {
     }
     get('#pickCount').textContent = !visible ? '请选择部门、职级或搜索人员' : '匹配 '+matched.length+' 人，本组可选 '+targets.length+' 人'
     const selected = fields.filter(el=>el.value)
+    for (const el of fields) el.closest('tr').classList.toggle('is-picked', !!el.value)
     get('#bShort').textContent = summarize(selected.map(el=>el.value))
     get('#pickPreview').innerHTML = selected.map(el=>{
       const p = byId.get(el.dataset.rater)
       const label = [p.name, p.employee_no, relations[el.value]].filter(Boolean).join(' · ')
-      return '<span>'+esc(label)+(el.tagName==='SELECT'?btn('移除','unpick',p.id,'sm'):'（必选）')+'</span>'
+      return '<span class="picked-person">'+esc(label)+(el.tagName==='SELECT'?btn('移除','unpick',p.id,'sm'):'（必选）')+'</span>'
     }).join('')
   }
   main.addEventListener('input',ev=>{

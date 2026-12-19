@@ -1,6 +1,6 @@
 node_modules
 dist
-prototype-1217
+prototype-1217/dist
 mock-1217
 tests/mock-1217
 playwright-report

@@ -96,8 +96,9 @@ def material_view(row):
 
 def plan_view(db, row):
     actions = [a for goal in row.data["goals"] for a in goal["actions"]]
+    completed = round(100*sum(a["done"] for a in actions)/len(actions)) if actions else 0
     return {**row.data, "id":row.id, "revision":row.revision, "project":row.project, "subject":row.subject,
-            "progress":round(100*sum(a["done"] for a in actions)/len(actions)) if actions else 0,
+            "progress":row.data.get("recorded_progress", completed),
             "materials":[material_view(f) for f in db.scalars(select(Material).where(Material.plan == row.id))]}
 
 
@@ -140,7 +141,7 @@ def my_people(db: Session = Depends(database), actor: User = Depends(current_use
         condition = condition | (User.manager_id == actor.id)
     rows = db.execute(select(Participant, User, Project).join(User, Participant.subject_id == User.id)
         .join(Project, Participant.project_id == Project.id).where(condition, User.active.is_(True),
-            Project.status != "draft").order_by(Project.name, User.name))
+            Project.status != "draft").order_by(Project.start_at.desc(), Project.name, User.name))
     return [{"project":p.id,"name":p.name,"subject":u.id,"person":u.name} for _,u,p in rows]
 
 
@@ -168,6 +169,7 @@ def add_goal(plan: str, payload: GoalInput, db: Session = Depends(database), act
     goal = {"title":payload.title,"due":payload.due.isoformat(),"owner":row.subject,
             "actions":[{"id":identifier(),"text":s,"done":False} for s in payload.actions]}
     row.data = {**row.data,"goals":[*row.data["goals"],goal]}
+    row.data.pop("recorded_progress", None)
     audit(db,actor.id,"补充发展目标",plan)
     db.commit()
     return plan_view(db,row)
@@ -183,6 +185,7 @@ def mark_action(plan: str, action: str, payload: Status, db: Session = Depends(d
     if not target:
         raise HTTPException(404,"行动项不存在")
     target["done"] = payload.done
+    data.pop("recorded_progress", None)
     row.data = data
     audit(db,actor.id,"更新行动进度",plan)
     db.commit()

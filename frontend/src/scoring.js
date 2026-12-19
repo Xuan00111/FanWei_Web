@@ -1,10 +1,11 @@
 import { defaultWeights, operationKey, relationName, request } from './api.ts'
 import './scoring.css'
+import { answerExport } from './answerExport.js'
 
 const groups = ['up', 'self', 'peer', 'down']
 const enc = encodeURIComponent
 
-function reviewForm(config, live) {
+export function reviewForm(config, live) {
   const { esc, btn } = window.App
   const { rules, text_items: text, editable } = config
   const percent = ratio => Number((ratio * 100).toFixed(6))
@@ -26,7 +27,7 @@ function reviewForm(config, live) {
     ${editable ? btn('保存复核规则', 'saveReviewRules') : ''}</details>`
 }
 
-function rulePayload(form, version) {
+export function rulePayload(form, version) {
   const data = new FormData(form)
   return {
     ...(form.elements.namedItem('check_speed') ? Object.fromEntries(['check_speed','check_uniform','check_missing','flag_empty_feedback']
@@ -38,7 +39,7 @@ function rulePayload(form, version) {
   }
 }
 
-function weightForm(rules) {
+export function weightForm(rules) {
   const { esc, btn } = window.App
   const weights = rules.weights?.self == null ? defaultWeights : rules.weights
   const summary = '<summary>计分权重 · ' + groups.map(g =>
@@ -53,7 +54,7 @@ function weightForm(rules) {
     <span>保存后会重算已有成绩，已生成的报告保持原样。</span></div></details>`
 }
 
-function readWeights(form) {
+export function readWeights(form) {
   const data = new FormData(form)
   const weights = Object.fromEntries(groups.map(group => [group, Number(data.get(group))]))
   return { weights, total: Object.values(weights).reduce((sum, n) => sum + n, 0) }
@@ -86,7 +87,7 @@ function reviewRow(row, index, active, status, live) {
   ]
 }
 
-function historyTable(runs, grid) {
+export function historyTable(runs, grid) {
   const { esc } = window.App
   if (!runs.length) return '<p>此成绩生成时尚未记录批次。</p>'
   return grid(['计算时间', '批次', '采用 / 未交 / 无效', '受保护题数', '上级 / 自评 / 平级 / 下属（%）'], runs.map(run => [
@@ -217,7 +218,7 @@ export async function scoring({ project, id, action, grid, status, link, main, l
     ? btn('执行计分', 'process', 'score', 'primary') : active ? btn('关闭问卷回收', 'process', 'close', 'danger') : ''
   return `<section class="c-scoring">
     <div class="card c-title"><div><h3>${esc(info.name)}</h3><span>${status(info.status)} · 待复核 ${waiting.length} 份 · 已计分 ${scores.length} 人</span></div>
-      <div class="tools"><a class="btn" href="/api${esc(base)}/answers.csv" download>导出已交答卷</a>${process}</div>
+      <div class="tools">${answerExport(action,project)}<a class="btn" href="/api${esc(base)}/answers.csv" download>已交答卷明细（CSV）</a>${process}</div>
       ${active && !waiting.length ? '<p>关闭后无法继续作答或退回重填，请先核对回收进度。</p>' : ''}</div>
     <div class="card"><h3>答卷复核</h3>
       ${alerts.length ? grid(['被评人', '轮次', '检测结果', '状态', '处理'], alerts.map((row, index) => reviewRow(row, index, canReturn(row), status, live)))

@@ -41,11 +41,7 @@ async def lifespan(application: FastAPI):
     with SessionLocal.begin() as db:
         initialize_boxes(db, settings.demo)
         if settings.demo:
-            first_run = db.scalar(select(User.id).limit(1)) is None
             seed(db)
-            if first_run and getattr(application.state, "local_examples", False):
-                from .local_examples import history
-                history(db)
         elif bootstrap and not db.scalar(select(User.id).where(User.role == "admin")):
             db.add(User(id=bootstrap, name="平台管理员", department="系统管理", role="admin"))
     stop = asyncio.Event()

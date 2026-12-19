@@ -78,7 +78,8 @@ def build(target, *, runtime_only=False):
         if runtime_only:
             zipped.writestr(prefix + "runtime/VERSION.txt", "\r\n".join(versions[1:]) + "\r\n")
             return
-        for item in git("ls-files", "--", "backend/app").splitlines():
+        files = set(git("ls-files", "--", "backend/app").splitlines())
+        for item in sorted(files | {"backend/app/prototype.py", "backend/app/prototype.json"}):
             if item.endswith((".py", ".json")):
                 put(item, ROOT / item)
         for item in ("backend/dev_oa.py", "tools/local_trial.py"):

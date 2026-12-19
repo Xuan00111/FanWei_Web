@@ -5,11 +5,12 @@ import {readerControls,readPreset,readerInput} from '../src/readerRules.js'
 import {scoring} from '../src/scoring.js'
 import {wizard} from './wizard.js'
 import {reminderDays} from './admin.js'
-import {projectRows} from './overview.js'
+import {projectRows} from './core/projects.js'
+import {canRelease} from '../src/projectRelease.js'
 
 export async function overview(ctx){
   if(ctx.project)return progress(ctx)
-  ctx.projectRows=(rows,banks)=>projectRows(ctx,rows,banks)
+  ctx.projectRows=(rows,banks)=>ctx.refreshProjects?ctx.refreshProjects():projectRows(ctx,rows,banks)
   let reopening
   const dialog=()=>ctx.main.querySelector('#reopenProject')
   ctx.action('showReopen',async id=>{
@@ -41,12 +42,10 @@ export async function overview(ctx){
   const init=ctx.user.role==='hr'?wizard(ctx):null
   const [setup,html]=await Promise.all([init,projects(ctx)])
   ctx.wizard=setup
-  return window.App.pageHead('项目总览','每个项目独立配置题本、计分权重、异常判定和报告授权。',setup?b('新建项目','newProject',null,'primary'):'')+
-    (setup?.html||'')+html+`<dialog id="reopenProject" class="c-review-dialog" aria-labelledby="reopenTitle"><h3 id="reopenTitle"></h3>
+  return (setup?.html||'')+html+`<dialog id="reopenProject" class="c-review-dialog" aria-labelledby="reopenTitle"><h3 id="reopenTitle"></h3>
       <p></p><label>新截止时间<input type="datetime-local"></label>
       <p>仅恢复未交卷任务。已计分或已生成报告的项目不可重开。</p><p role="alert" class="c-error"></p>
-      ${tools(b('取消','cancelReopen'),b('确认重新启用','confirmReopen',null,'primary'))}</dialog>`+window.App.alert('info','草稿保存后可核对并发布。主管指定评价人，HR 核准后统一发卷。回收结束后可计分、生成报告、审核和开放。复制配置会保留原项目及其答卷。')+
-    tools(link('能力模型','model'),link('题本管理','qbank'),link('读者与提醒设置','rules'),link('待确认事项','changes'))
+      ${tools(b('取消','cancelReopen'),b('确认重新启用','confirmReopen',null,'primary'))}</dialog>`
 }
 export async function catalog(ctx){
   const [banks,dict]=await Promise.all([request('/banks'),request('/settings/dictionary')])
@@ -72,11 +71,12 @@ export async function catalog(ctx){
 export async function progress(ctx){
   const {project:p,menu}=scoped(ctx,await request('/projects'))
   if(!p)return menu
-  return menu+tools(link('评价关系审核','relations','',p.id,'btn'),link('读者与提醒设置','rules','',p.id,'btn'),link('通知与提醒','notify','',p.id,'btn'),
+  const actions=tools(link('评价关系审核','relations','',p.id,'btn'),link('读者与提醒设置','rules','',p.id,'btn'),link('通知与提醒','notify','',p.id,'btn'),
     '<a class="btn" href="?page=audit&amp;action=催办&amp;reference='+enc(p.id)+'">催办记录</a>',
     '<a class="btn" href="?page=deliveries&amp;event=task_reminder&amp;project='+enc(p.id)+'">催办与延期投递结果</a>',
-    link('组织变动及申请','changes','',p.id,'btn'),link('异常与计分','scores','',p.id,'btn'))+
-    await showProgress({...ctx,project:p.id})
+    link('组织变动及申请','changes','',p.id,'btn'),link('异常与计分','scores','',p.id,'btn'))
+  const content=await showProgress({...ctx,project:p.id})
+  return canRelease(p)?content+menu+actions:menu+actions+content
 }
 export async function reviewRelations(ctx){
   const {project,menu}=scoped(ctx,await request('/projects'))
@@ -86,7 +86,8 @@ export async function reviewRelations(ctx){
   const order={review:0,returned:1,draft:2,ready:3,approved:4}
   rows.sort((a,b)=>(order[a.review]??5)-(order[b.review]??5))
   const count=rows.filter(row=>row.review==='review').length
-  return menu+tools(link('前往进度看板与发卷','progress','',project.id,'btn'))+
+  const ready=canRelease(project)
+  return menu+tools(link(ready?'前往统一发卷':'前往进度看板','progress','',project.id,ready?'btn primary':'btn'))+
     card('评价关系名单'+(count?' · '+count+' 项待审核':''),ctx.grid(
       ['被评人','指定主管','名单状态','豁免申请','操作'],rows.map(row=>[
         e(people.get(row.subject_id) || row.subject_id),e(row.manager || '未指定'),

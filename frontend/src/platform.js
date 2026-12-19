@@ -4,7 +4,7 @@ import { organization } from './organization.js'
 import { assessment } from './assessment.js'
 import { scoring } from './scoring.js'
 import { reports } from './reports.js'
-import { inbox, updateBadge } from './inbox.js'
+import { inbox, updateBadge, unreadCount } from './inbox.js'
 
 const { esc, on, toast, pageHead, table, alert } = window.App
 const root = document.getElementById('app')
@@ -120,7 +120,7 @@ export async function workspace(user, flags, mobile, query) {
       `<a${style ? ' class="' + esc(style) + '"' : ''} href="?${esc(new URLSearchParams({ page, id, project }))}">${esc(title)}</a>`,
   }
   if (hasMessages && page !== 'inbox')
-    request('/messages?summary=true').then(r => updateBadge(r.unread)).catch(() => updateBadge(null))
+    unreadCount(user).then(updateBadge).catch(() => updateBadge(null))
   const views = { inbox, tasks: assessment, survey: assessment, todo: assessment,
     reports, 'my-report': reports }
   if (staff) Object.assign(views, { 'rel-hr': assessment, projects: assessment,
@@ -128,6 +128,7 @@ export async function workspace(user, flags, mobile, query) {
   try {
     if (!Object.hasOwn(views, page)) throw new Error('当前账号无权访问此页面或链接已失效。')
     main.innerHTML = pageHead(label[page]) + await views[page](ctx)
+    ctx.mounted?.()
   } catch (error) {
     if (error.status === 401) return location.replace(location.pathname)
     action('retryPage', () => location.reload())

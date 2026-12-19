@@ -51,7 +51,7 @@ def update_review_rules(project: str, payload: ReviewRuleUpdate, db: Session = D
 
 
 @router.get("/projects/{project}/anomalies")
-def anomalies(project: str, db: Session = Depends(database), _: User = Depends(staff)):
+def anomalies(project: str, db: Session = Depends(database), _: User = Depends(staff), history: bool = False):
     from .models import QuestionBank
     config = get_or_404(db, Project, project)
     prompts = {item["id"]: item for item in get_or_404(db, QuestionBank, config.bank_id).items}
@@ -60,7 +60,8 @@ def anomalies(project: str, db: Session = Depends(database), _: User = Depends(s
         .outerjoin(SubmissionReview, and_(SubmissionReview.task_id == Task.id,
                                          SubmissionReview.attempt == Task.attempt))
         .where(Task.project_id == project, Task.status == "submitted").order_by(Task.submitted_at, Task.id))
-    return [{"id": t.id, "subject": name, "relation": t.relation, "bank_id": config.bank_id,
+    items = [{"id": t.id, "subject": name, "relation": t.relation, "bank_id": config.bank_id,
+             **({"subject_id": t.subject_id, "submitted_at": t.submitted_at} if history else {}),
              "questions": {k: prompts[k].get("role_prompts", {}).get(t.relation) or prompts[k]["prompt"]
                            for k in t.answers if k in prompts},
              "flags": t.flags, "disposition": t.disposition, "answers": t.answers, "attempt": t.attempt,
@@ -69,6 +70,27 @@ def anomalies(project: str, db: Session = Depends(database), _: User = Depends(s
              "decision_reason": review.reason if review else None,
              "resubmitted": bool(review and review.previous_attempt)}
             for t, name, review in rows if t.flags or t.disposition == "pending" or (review and review.previous_attempt)]
+    if history:
+        # Return review outcomes by round, never the evaluator's identity or earlier answers.
+        by_id = {item["id"]: item for item in items}
+        rounds = db.execute(select(SubmissionReview, Task, User.name)
+            .join(Task, Task.id == SubmissionReview.task_id).join(User, User.id == Task.subject_id)
+            .where(Task.project_id == project, SubmissionReview.rater_id == Task.rater_id,
+                   SubmissionReview.disposition.in_(("returned", "excluded", "valid")),
+                   SubmissionReview.decided_at.is_not(None))
+            .order_by(SubmissionReview.attempt.desc()))
+        for review, task, name in rounds:
+            if task.id not in by_id and task.status == "pending" and review.disposition == "returned":
+                item = {"id": task.id, "subject_id": task.subject_id, "subject": name, "relation": task.relation,
+                        "attempt": review.attempt, "submitted_at": review.submitted_at, "flags": review.flags,
+                        "evidence": review.evidence, "disposition": "returned", "answers": {}, "questions": {}}
+                by_id[task.id] = item
+                items.append(item)
+            if task.id in by_id:
+                by_id[task.id].setdefault("history", []).append({
+                    "attempt": review.attempt, "decision": review.disposition,
+                    "reason": review.reason, "time": review.decided_at})
+    return items
 
 
 class AppealNote(Input):

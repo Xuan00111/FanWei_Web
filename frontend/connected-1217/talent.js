@@ -1,5 +1,6 @@
 import {request,enc,e,b,date,field,check,area,select,card,tools,link,reload,dataFor,scoped,empty,lines} from './ui.js'
 import {performance} from '../src/performance.js'
+import {catalogVersion} from '../src/api.ts'
 
 const base='/talent/boxes'
 const defaultBox={name:'能力与绩效',x:{src:'360',follow:true,scope:'all'},y:{src:'ext',key:'perfCur'},
@@ -26,7 +27,7 @@ function axis(key,box,projects,sources,banks,models){
   }
   return '<div data-axis="'+key+'">'+select(key+'type',prefix+'数据源',types,axis.src==='360'?'360':axis.key)+
     '<div data-source>'+select(key+'pid','项目',[['','跟随当前项目'],...projects.map(p=>[p.id,p.name])],axis.follow?'':axis.pid)+
-    select(key+'model','能力模型版本',[['','采用项目题本'],...models.filter(m=>m.active).map(m=>[m.id,m.name+' V'+m.version])],axis.modelId)+
+    select(key+'model','能力模型版本',[['','采用项目题本'],...models.filter(m=>m.active).map(m=>[m.id,m.name+' '+catalogVersion(m)])],axis.modelId)+
     select(key+'scope','分值范围',[...scopes],axis.scope)+'</div>'+
     tools(...box.cuts[key].map((v,i)=>field(key+i,i===0?'低 / 中分界':'中 / 高分界',v,'type="number" step="0.01"')))+'</div>'
 }

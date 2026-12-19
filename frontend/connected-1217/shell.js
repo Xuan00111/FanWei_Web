@@ -1,16 +1,20 @@
 import { createLeaveGuards } from '../src/navigationGuard.ts'
 import { stateName } from '../src/api.ts'
+import { unreadCount } from '../src/inbox.js'
 import { organization } from '../src/organization.js'
 import { assessment } from '../src/assessment.js'
 import { scoring } from '../src/scoring.js'
 import { talent } from './talent.js'
-import { inbox } from '../src/inbox.js'
-import { request, e, b, toast, link, date, options, stat, card, table, tools, pageHead, empty, enc } from './ui.js'
+import { request, e, b, toast, link, options, card, table, tools, pageHead, enc } from './ui.js'
 import { settings, users, notify } from './admin.js'
 import { plans, archives, changes } from './development.js'
 import { compare, templates, detail, jobs, listing } from './results.js'
 import { catalog, overview, progress, reviewRelations, rules, scores, inventory } from './projects.js'
-import {tasks} from './overview.js'
+import {frame} from './core/frame.js'
+import {inCore,isManagement,isCatalog} from './core/routes.js'
+import {messages, tasks} from './core/work.js'
+import {summary, history, team, comparison, teamBox} from './core/analysis.js'
+import {projectDetail} from './core/detail.js'
 
 const roles={employee:'员工', manager:'上级', hr:'测评管理员', admin:'超级管理员'}
 const names={inbox:'消息提醒',tasks:'我的测评任务',reports:'报告汇总',history:'历史对比',idp:'反馈与IDP',compare:'对比分析',
@@ -59,6 +63,7 @@ function login({root,brand,flags,accounts,mobile,query}) {
       <div class="acct-list">${accounts.map(u=>`<button class="acct" data-act="signin" data-arg="${e(u.id)}">
         <b>${e(u.name)}</b><span>${e(u.department)}</span><em>${e(roles[u.role])}</em></button>`).join('')}</div></div>`:''}
     <a href="${mobile?'/':'/mobile.html'}?${e(target)}">切换至${mobile?'电脑':'移动'}端</a>
+    ${flags.demo?' · <a href="?preview=1" target="_blank" rel="noopener">对照原型</a>':''}
   </div></main>`
   if(flags.sso) action('sso',()=>{
     if(mobile)sessionStorage.setItem('oa-mobile','1')
@@ -66,24 +71,6 @@ function login({root,brand,flags,accounts,mobile,query}) {
     location.assign('/api/auth/sso/start?'+target)
   })
   if(flags.demo) action('signin',async id=>{await request('/auth/demo/'+enc(id),'POST');location.reload()})
-}
-async function home(ctx){
-  const [messages,tasks,work]=await Promise.all([request('/messages'),request('/tasks'),request('/tasks/workspace')])
-  const {items,unread}=messages
-  const pending=tasks.filter(x=>x.status==='pending'&&x.project_status!=='closed')
-  const counts=`<div class="grid g4 live-stats">
-    ${stat(pending.length,'待我作答','共 '+tasks.length+' 份问卷')}
-    ${stat(work.assignments.length,'待指定评价人','待处理的名单')}
-    ${stat(items.filter(i=>i.actionable).length,'待我处理','含项目待办')}
-    ${stat(unread,'未读消息','共 '+items.length+' 条')}</div>`
-  action('readAll',async()=>{
-    const ids=items.filter(i=>!i.read_at).map(i=>i.id)
-    for(let i=0;i<ids.length;i+=500)await request('/messages/read-all','PUT',{ids:ids.slice(i,i+500)})
-    location.reload()
-  })
-  return pageHead('消息提醒','你好，'+e(ctx.user.name)+'（'+e(ctx.user.department)+'）',
-    (unread?b('全部标为已读','readAll'):'')+link('我的测评任务','tasks','','','btn primary'))+
-    (ctx.mobile?'':counts)+await inbox({...ctx,messages})
 }
 function mine({user,accounts,flags}) {
   return card(e(user.name),`<p>${e(user.department)} · ${e(roles[user.role])}</p>`+
@@ -106,8 +93,11 @@ export async function start(env){
   if(page==='my-report'&&!id)page='reports'
   if(page==='rel-hr'&&!id)page='relations'
   const labels={...names,...(staff?{reports:'报告管理',team:'部门/团队结果'}:{})}
-  const groups=admin?[['系统管理','users','people','changes','audit','settings']]:[
-    ['我的测评','inbox','tasks'],
+  const designed=inCore(page,user.role,mobile)
+  const management=isManagement(page,user.role,mobile)
+  if(designed)labels.tasks='测评任务'
+  const groups=admin?[['工作台','inbox','tasks','relations'],['系统管理','users','people','changes','audit','settings']]:[
+    [designed?'工作台':'我的测评','inbox','tasks'],
     ...(!staff?[['我的报告','reports','history','idp']]:[]),
     ...(user.role==='manager'?[['团队','team','compare','talent']]:[]),
     ...(staff?[
@@ -116,12 +106,20 @@ export async function start(env){
       ['数据与配置','export','import','talent','model','qbank','people'],
       ['系统','audit','settings']]:[])
   ]
-  const views={inbox:home,tasks:assessment,todo:assessment,survey:assessment,me:mine,reports:listing,
-    'my-report':detail,idp:plans,history:compare,compare,team:compare}
+  const views={inbox:messages,tasks:assessment,todo:assessment,survey:assessment,me:mine,reports:listing,
+    'my-report':detail,idp:plans,history}
+  if(staff||user.role==='manager')Object.assign(views,{compare:comparison,team})
   if(user.role==='manager'){views.talent=talent;labels.talent='团队九宫格'}
   if(staff)Object.assign(views,{projects:overview,relations:reviewRelations,progress,model:catalog,qbank:catalog,
     'rel-hr':assessment,scores,people:organization,deliveries:organization,audit:organization,users,
     notify,settings,rules,changes,talent,templates,archives,jobs,import:inventory,export:compare})
+  if(designed){
+    if(!staff)views.reports=summary
+    if(user.role==='manager')views.talent=teamBox
+    if(staff&&project)views.projects=projectDetail
+  }
+  if(management)views[page]=async ctx=>(await import('./core/manage/index.js')).manage(ctx)
+  if(isCatalog(page,user.role,mobile))views[page]=async ctx=>(await import('./core/catalog/index.js')).catalogPage(ctx)
   const guards=createLeaveGuards()
   function protect(event){if(!guards.allow()){event.preventDefault();event.returnValue=true}}
   window.addEventListener('beforeunload',protect)
@@ -138,13 +136,14 @@ export async function start(env){
     items.map(k=>link(labels[k],k,'','',page===k?'on':'')).join('')).join('')
   const tab=['inbox','me','reports','history','my-report','idp','team'].includes(page)?(page==='inbox'?'inbox':'me'):'tasks'
   const badge=`<a data-inbox href="?page=inbox" class="bell">消息 <span class="badge">…</span></a>`
-  root.innerHTML=mobile?`<div class="phone"><header class="ph-head">
+  if(designed)frame(env,{page,groups,labels,staff,role:roles[user.role],brand:logo(brand),switcher:switcher(flags,accounts,user)})
+  else root.innerHTML=mobile?`<div class="phone"><header class="ph-head">
     ${!['inbox','tasks','me'].includes(page)?link('‹',tab,'','','mback'):logo(brand,true,true)}
     <b>${e(labels[page]||'测评')}</b><small>${e(user.name)} · ${e(roles[user.role])}</small></header>
     <main class="ph-body" id="m-body"></main>
     <nav class="tabbar">${['inbox','tasks','me'].map((k,i)=>link(['消息','任务','我的'][i],k,'','',tab===k?'on':'')).join('')}</nav></div>`:
     `<header class="topbar"><div class="logo">${logo(brand,true)}<span class="sys-name">${e(brand.name)}</span></div>
-    <div class="right">${flags.demo?'<span class="demo-flag">本地联调</span>':''}${badge}
+    <div class="right">${flags.demo?'<a class="demo-flag" href="?preview=1" target="_blank" rel="noopener">对照原型</a>':''}${badge}
       <a href="/mobile.html">移动端</a>${switcher(flags,accounts,user)}
       <div class="me"><span class="avatar">${e(user.name[0])}</span><span>${e(user.name)}<span class="me-role">${e(roles[user.role])}</span></span>
       <button class="logout" data-act="logout">退出</button></div></div></header>
@@ -152,15 +151,15 @@ export async function start(env){
   const main=root.querySelector('main')
   main.dataset.view=page
   main.textContent='正在读取数据…'
-  const ctx={...env,page,project,id,main,action,link,staff,roles,guards,grid,live:true,status:v=>e(stateName[v]||v)}
+  const ctx={...env,page,project,id,main,action,link,staff,roles,guards,grid,designed,live:true,status:v=>e(stateName[v]||v)}
   ctx.renderTasks=payload=>tasks(ctx,payload)
-  if(!mobile&&page!=='inbox')request('/messages?summary=true').then(r=>{
-    root.querySelector('[data-inbox] span').textContent=r.unread
+  if(!designed&&!mobile&&page!=='inbox')unreadCount(user).then(n=>{
+    root.querySelector('[data-inbox] span').textContent=n
   }).catch(()=>{root.querySelector('[data-inbox] span').textContent='—'})
   try{
     if(!Object.hasOwn(views,page))throw new Error('当前账号无权访问此页面或链接已失效。')
     const html=await views[page](ctx)
-    main.innerHTML=(page==='inbox'||mobile||(page==='projects'&&!project)?'':pageHead(labels[page]))+html
+    main.innerHTML=(designed||mobile?'':pageHead(labels[page]))+html
     ctx.mounted?.()
   }catch(err){
     if(err.status===401)return location.replace(location.pathname)

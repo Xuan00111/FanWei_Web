@@ -1,10 +1,9 @@
 """SRS v0.9 8.2 and C.4. Synthetic roster and prompts only, no external services."""
 import unittest
 
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from test_workflow import app
+from test_workflow import workflow_client
 from app.db import SessionLocal
 from app.models import Task, User, Delivery
 
@@ -24,7 +23,7 @@ class PilotTest(unittest.TestCase):
         self.call("POST", "/auth/demo/" + uid)
 
     def setUp(self):
-        self.client = self.enterContext(TestClient(app))
+        self.client = self.enterContext(workflow_client())
         with SessionLocal.begin() as db:
             for i in range(9):
                 uid = f"pilot-{i}"

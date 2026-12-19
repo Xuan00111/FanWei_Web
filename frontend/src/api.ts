@@ -76,7 +76,10 @@ export const defaultWeights:Weights = {up:30,self:25,peer:20,down:25}
 export type Project = {rules:{weights:Weights}; id:string; name:string; bank_id:string; status:string; start_at:string|null; end_at:string|null; open_at:string|null; send_mode:string; participants:Participant[]; notice_templates:Record<string,string>}
 export type Progress = Participant & {assigned:number; submitted:number}
 export type Question = {id:string; dimension:string; prompt:string; kind:'scale'|'text'; required:boolean; options:Record<string,string>; role_prompts:Record<string,string>}
-export type Bank = {id:string; name:string; version:number; items:Question[]}
+export type Bank = {id:string; name:string; version:number; version_label?:string; items:Question[]}
+export function catalogVersion(item: {version:number; version_label?:string}) {
+  return item.version_label?.trim() || 'V' + item.version
+}
 export type Task = {id:string; subject_id:string; started_at:string|null; end_at:string|null; project:string; project_id:string; subject:string; relation:string; status:string; attempt:number}
 export type TaskDetail = Task & {rework_mode?:'FULL_RETAKE'|'SUBJECTIVE_ONLY'|null; writable:boolean; revision:number; allow_na:boolean; items:Question[]; bank_version:number; answers:Record<string,string|number|null>}
 export type Dimension = {weighted?:number|null; other:number|null; self:number|null; groups:Record<string,number|null>}

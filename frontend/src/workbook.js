@@ -13,7 +13,7 @@ function sniff(buf) {
 }
 
 /* ---------------- CSV 解析 ---------------- */
-function parseCSV(text) {
+export function parseCSV(text, strict = false) {
   text = String(text || '').replace(/^\uFEFF/, '');
   var rows = [], row = [], cur = '', q = false, i = 0;
   while (i < text.length) {
@@ -31,6 +31,7 @@ function parseCSV(text) {
     if (c === '\r') { i++; continue; }
     cur += c; i++;
   }
+  if (strict && q) throw new Error('答卷文件不完整，请重新导出')
   if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
   return rows.filter(function (r) { return r.some(function (x) { return String(x).trim() !== ''; }); });
 }

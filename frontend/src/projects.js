@@ -1,8 +1,11 @@
-import { request, relationName, defaultWeights, operationKey } from './api.ts'
+import { catalogVersion, request, relationName, defaultWeights, operationKey } from './api.ts'
 import { bankEditor } from './bankEditor.js'
 import { dimensionSummary } from './bankTemplate.js'
 import { readerControls, readPreset, readerInput, describePreset } from './readerRules.js'
 import './assessment.css'
+import { answerExport } from './answerExport.js'
+import { reviewFields, summarizeChecks } from './projectReview.js'
+import { releasePanel } from './projectRelease.js'
 
 const enc = encodeURIComponent
 const dateText = date => date ? new Date(date).toLocaleString('zh-CN', { hour12: false }) : '未设置'
@@ -27,48 +30,58 @@ export async function projects(ctx) {
   if (![list, banks, roster].every(Array.isArray)) throw new Error('读取失败，项目、题本或人员列表格式异常，请重新读取。')
   const project = id => list.find(p => p.id === id)
   const version = id => banks.find(b => b.id === id)
-  const departments = [...new Set(roster.map(u => u.department))]
+  const deptKey = u => u.department_id || u.department
+  const departments = new Map(roster.map(u => [deptKey(u), u.department]))
   const positions = [...new Set(roster.map(u => u.position).filter(Boolean))]
   const personLabel = u => [u.name, u.department, u.position && '岗位 ' + u.position,
     u.level && '职级 ' + u.level, u.employee_no && '工号 ' + u.employee_no, u.id].filter(Boolean).join(' · ')
   let editing
   function form(p = {}, copy = false) {
     const rules = p.rules || {}
-    const central = !p.id || copy || !!rules.central_release
+    const central = !copy && !!rules.central_release
+    const automatic = copy || p.automatic_relationships !== false
+    const delivery = central ? '待全部名单核准后，由 HR 统一发卷。' : '按被评人自动发卷。'
+    const review = automatic ? '人数达标自动通过。' : '此项目要求所有名单送审。'
+    const gap = central && rules.allow_exemption === false ? '此项目不允许豁免。' : '人数不足时，主管填写原因，交 HR 审核。'
     const number = (name, title, value, min, max, step = 1) => `<label>${title}
       <input type="number" required name="${name}" value="${esc(value)}" min="${min}" max="${max}" step="${step}"></label>`
     const chosen = new Set(copy ? [] : p.participants?.map(u => u.id))
     return `<form id="bProject" data-source="${esc(p.id)}"><h3>1　项目与题本</h3><div class="b-fields">
       <label>项目名称<input required maxlength="150" name="name" value="${esc(p.name || '')}${copy ? ' 副本' : ''}"></label>
       <label>题本版本<select name="bank" required><option value="">请选择已发布题本</option>${banks.filter(b => b.published !== false && b.active !== false && b.model?.active !== false).map(b =>
-        `<option value="${esc(b.id)}" ${p.bank_id === b.id ? 'selected' : ''}>${esc(b.name)} · V${b.version} · ${b.items.length} 题${b.unified ? '' : '（旧规则）'}${b.model ? ' · ' + esc(b.model.name) + ' V' + b.model.version + ' · ' + esc(b.model.audience || '通用') : ''}</option>`).join('')}</select></label>
+        `<option value="${esc(b.id)}" ${p.bank_id === b.id ? 'selected' : ''}>${esc(b.name)} · ${esc(catalogVersion(b))} · ${b.items.length} 题${b.unified ? '' : '（旧规则）'}${b.model ? ' · ' + esc(b.model.name) + ' ' + esc(catalogVersion(b.model)) + ' · ' + esc(b.model.audience || '通用') : ''}</option>`).join('')}</select></label>
       <label>开始时间<input name="start" type="datetime-local" value="${copy ? '' : localTime(p.start_at)}"></label>
       <label>截止时间<input required name="end" type="datetime-local" value="${copy ? '' : localTime(p.end_at)}"></label></div>
       <p id="bBankBreakdown">${esc(dimensionSummary(version(p.bank_id)?.items || []))}</p>
       <label>测评目的<textarea maxlength="1500" name="purpose">${esc(p.purpose)}</textarea></label>
       <h3>2　被评人</h3><div class="tools"><input type="search" aria-label="搜索人员" placeholder="姓名、岗位、职级或编号" id="bSearch">
-      <select id="bDept" aria-label="筛选部门"><option value="">全部部门</option>${departments.map(d => `<option>${esc(d)}</option>`).join('')}</select>
+      <select id="bDept" aria-label="筛选部门"><option value="">全部部门</option>${[...departments].map(([key,d]) => `<option value="${esc(key)}">${esc(d)}</option>`).join('')}</select>
       <select id="bPosition" aria-label="筛选岗位"><option value="">全部岗位</option>${positions.map(d => `<option>${esc(d)}</option>`).join('')}</select>
-      ${btn('选中筛选结果','selectPeople','yes','', ' type="button"')}${btn('移除筛选结果','selectPeople','no','', ' type="button"')}
-      <b id="bCount">已选 ${chosen.size} 人</b></div>
-      <div class="b-roster" id="bOptions">${roster.map(u => `<label><input type="checkbox" name="person" value="${esc(u.id)}" ${chosen.has(u.id) ? 'checked' : ''}>
-        ${esc(personLabel(u))}</label>`).join('')}</div>
+      ${ctx.wizard ? btn('按组织选择','chooseSubjects',null,'primary',' type="button"') : ''}
+      ${btn('选中筛选结果','selectPeople','yes','', ' type="button"')}${btn('移除筛选结果','selectPeople','no','', ' type="button"')}</div>
+      <div class="b-roster" id="bOptions">${roster.map(u => `<label title="${esc(personLabel(u))}"><input type="checkbox" name="person" value="${esc(u.id)}" ${chosen.has(u.id) ? 'checked' : ''}>
+        ${esc(u.name)}</label>`).join('')}</div>
+      <b id="bCount" role="status">已选 ${chosen.size} 人</b>
       <div id="bSelected" class="b-selected" aria-label="已选名单"></div>
-      <h3>3　人数与评分规则</h3><p>自评和直属上级各 1 人。${central ? '统一发卷 · 主管按各组最低人数选人，HR 核准名单后统一下发。' : '历史项目 · 按被评人分批发卷。'}</p>
-      <div class="b-fields">${number('peer','平级最少人数',rules.relation_min?.peer ?? 3,0,20)}
+      <h3>3　人数与评分规则</h3>
+      <p class="b-policy">${review}${gap}${delivery}自评和直属上级各 1 人，不能豁免。</p>
+      <div class="b-fields"><label>上级最少人数<input type="number" name="upMinimum" value="1" readonly title="直属上级固定为 1 人"></label>
+      ${number('peer','平级最少人数',rules.relation_min?.peer ?? 3,0,20)}
       ${number('down','下属最少人数',rules.relation_min?.down ?? 3,0,20)}
-      ${number('minOther','他评最少人数',rules.min_other_raters ?? 1,1,20)}
       ${number('max','总人数上限（含自评）',rules.max_raters ?? 12,2,25)}</div>
+      <input type="hidden" name="minOther" value="${esc(rules.min_other_raters ?? 1)}">
+      <p id="otherFloor" hidden></p>
       <p>各组权重合计须为 100%</p><div class="b-fields">
       ${Object.entries(relationName).map(([k,v]) => number(k+'Weight', v+'权重 %', rules.weights?.[k] ?? defaultWeights[k],0,100,0.01)).join('')}</div>
-      <label><input type="checkbox" name="auto" ${p.automatic_relationships === false ? '' : 'checked'}> 达标名单自动通过，仅缺额送审（取消则全部送审）</label>
-      ${central ? `<label><input type="checkbox" name="allowExemption" ${rules.allow_exemption !== false ? 'checked' : ''}> 允许主管按组申请人数豁免</label>` : ''}
-      <h3>4　异常判定与通知</h3><div class="b-fields">
-      ${(rules.min_seconds_per_item ?? rules.seconds_per_question) == null && p.id ? number('seconds','全卷最少秒数',rules.min_seconds ?? 20,0,600) : number('per','每道量表题最少秒数',rules.min_seconds_per_item ?? rules.seconds_per_question ?? 3,0,600,'any')}
-      ${number('ratio','同分占比达到 %（至少 5 题）',Number(((rules.uniform_ratio ?? 0.95)*100).toFixed(2)),0.01,100,0.01)}</div>
-      <label><input type="checkbox" name="feedback" ${rules.flag_empty_feedback ? 'checked' : ''}> 标记开放题仅填符号、无、没有、暂无或不知道</label>
+      <h3>4　异常判定与通知</h3>${reviewFields(rules, !!p.id)}
       <div class="b-fields">${templates(p.notice_templates)}</div>
-      ${readerControls(copy ? null : p.reader_rule, roster, personLabel)}</form>
+      ${readerControls(copy ? null : p.reader_rule, roster, personLabel)}
+      <div class="b-fields report-mode">
+        <label>报告开放方式<select name="reportMode"><option value="manual">HR 手动开放</option>
+          <option value="auto" ${!copy && p.send_mode==='auto' ? 'selected' : ''}>满足条件后自动开放</option></select></label>
+        <label>计划开放时间（可选）<input name="reportAt" type="datetime-local" value="${copy?'':localTime(p.open_at)}"></label>
+      </div>
+      <p class="b-policy">读者预设决定可选对象。报告经审核、客户确认并核对授权名单后，才按项目设置开放。自动开放时间留空时，满足条件即可开放。</p></form>
       <div class="tools">${btn('保存项目草稿','createProject')}${btn('保存并核对发布','reviewDraft',null,'primary')}</div>`
   }
   function filter() {
@@ -78,19 +91,38 @@ export async function projects(ctx) {
     const chosen = []
     main.querySelectorAll('#bOptions label').forEach((el,i) => {
       const u = roster[i]
-      el.hidden = !el.textContent.toLowerCase().includes(keyword) ||
-        (!!dept && u.department !== dept) || (!!position && u.position !== position)
+      el.hidden = !personLabel(u).toLowerCase().includes(keyword) ||
+        (!!dept && deptKey(u) !== dept) || (!!position && u.position !== position)
       if (el.querySelector('input').checked) {
-        chosen.push(`<div>${esc(personLabel(u))} ${btn('移除','removePerson', i, 'sm', ' type="button"')}</div>`)
+        chosen.push(`<div title="${esc(personLabel(u))}">${esc(u.name)}<button type="button" data-act="removePerson" data-arg="${i}" aria-label="移除${esc(u.name)}">×</button></div>`)
       }
     })
     find('#bCount').textContent = '已选 ' + chosen.length + ' 人'
+    find('[data-act=selectPeople][data-arg=yes]').textContent = dept && !keyword && !position ? '全选本部门' : '选中筛选结果'
     find('#bSelected').innerHTML = chosen.join('')
   }
   function resetPreview() {
     pending = null
     find('#bReview').hidden = true
   }
+  function updateChecks(reset = false) {
+    const el = find('#bProject')
+    summarizeChecks(el, version(el.elements.bank.value)?.items || [], reset)
+  }
+  action('resetChecks', () => {
+    updateChecks(true)
+    resetPreview()
+  })
+  action('chooseSubjects', async () => {
+    const el = find('#bProject')
+    await ctx.wizard.pickSubjects(roster, new FormData(el).getAll('person'), ids => {
+      if (el !== find('#bProject')) return
+      const chosen = new Set(ids)
+      el.querySelectorAll('[name=person]').forEach(input => { input.checked = chosen.has(input.value) })
+      resetPreview()
+      filter()
+    })
+  })
   action('removePerson', index => {
     main.querySelectorAll('#bOptions input')[Number(index)].checked = false
     resetPreview()
@@ -101,6 +133,7 @@ export async function projects(ctx) {
     readerInput(e, main)
     if (e.target.matches('#bProject [name=bank]'))
       find('#bBankBreakdown').textContent = dimensionSummary(version(e.target.value)?.items || [])
+    if (e.target.matches('#bProject [name=bank], .review-settings input')) updateChecks()
     if (e.target.matches('#bProject [name]')) resetPreview()
     if (e.target.matches('#bSearch,#bDept,#bPosition,[name=person]')) filter()
   })
@@ -119,7 +152,14 @@ export async function projects(ctx) {
     el.hidden = false
     resetPreview()
     filter()
-    el.scrollIntoView({ block: 'start' })
+    updateChecks()
+    const floor = Number(find('[name=minOther]').value)
+    if (floor > 1) {
+      find('#otherFloor').hidden = false
+      find('#otherFloor').textContent = '原配置另要求他评合计至少 ' + floor + ' 人，包含上级、平级和下属。'
+    }
+    if (ctx.wizard) window.scrollTo(0,0)
+    else el.scrollIntoView({ block: 'start' })
   })
   let saving = false
   async function saveDraft(check) {
@@ -131,16 +171,22 @@ export async function projects(ctx) {
     const n = name => Number(data.get(name))
     const participants = data.getAll('person')
     if (!participants.length) throw new Error('请至少选择一位被评人')
+    if (participants.length > 500) throw new Error('每个项目最多选择 500 位被评人')
+    if (1 + Math.max(1 + n('peer') + n('down'), n('minOther')) > n('max'))
+      throw new Error('人数上限须容纳自评、直属上级及各组最低人数')
     const weights = Object.fromEntries(Object.keys(relationName).map(k => [k, n(k+'Weight')]))
     if (Math.abs(Object.values(weights).reduce((a,b) => a+b,0) - 100) > 1e-8) throw new Error('四组权重合计须为 100%')
     const source = editing || project(el.dataset.source)
     const body = {
       expected_rules_version: editing?.rules_version,
       name: data.get('name').trim(), bank_id: data.get('bank'), participants, purpose: data.get('purpose'),
-      start_at: toISO(data.get('start')), end_at: toISO(data.get('end')), automatic_relationships: data.has('auto'),
+      start_at: toISO(data.get('start')), end_at: toISO(data.get('end')), automatic_relationships: editing?.automatic_relationships ?? true,
       templates: notices(data, source?.notice_templates), reader_rule: readPreset(data),
-      rules: { ...source?.rules, central_release: !editing || !!editing.rules.central_release, allow_exemption:data.has("allowExemption"), weights, min_other_raters: n('minOther'), max_raters: n('max'),
+      rules: { ...source?.rules, central_release: !!editing?.rules.central_release,
+        allow_exemption: editing?.rules.allow_exemption ?? true, weights, min_other_raters: n('minOther'), max_raters: n('max'),
         relation_min: { up: 1, peer: n('peer'), down: n('down') }, uniform_ratio: n('ratio')/100,
+        check_speed: data.has('check_speed'), check_uniform: data.has('check_uniform'),
+        check_missing: data.has('check_missing'), missing_ratio: n('missingRatio')/100,
         ...(data.has('per') ? { seconds_per_question: n('per') <= 60 && Number.isInteger(n('per')) ? n('per') : null,
           min_seconds_per_item: n('per') || null, ...(n('per') ? {} : { min_seconds: 0 }) } : { min_seconds: n('seconds') }),
         flag_empty_feedback: data.has('feedback') }
@@ -149,13 +195,29 @@ export async function projects(ctx) {
     find('#bDraft').inert = true
     try {
       ctx.wizard?.complete(body, data)
-      const saved = await request(editing ? '/projects/' + enc(editing.id) : '/projects', editing ? 'PATCH' : 'POST', body)
-      await ctx.wizard?.saved(saved)
-      if (!check) return location.reload()
+      let saved = await request(editing ? '/projects/' + enc(editing.id) : '/projects', editing ? 'PATCH' : 'POST', body)
+      // Creation and send-policy are separate endpoints. Keep the new draft ID
+      // even if the second request fails, so a retry cannot create a duplicate.
       if (editing) list.splice(list.indexOf(editing), 1, saved)
       else list.unshift(saved)
       editing = saved
       el.dataset.source = saved.id
+      const mode = data.get('reportMode'), open = data.get('reportAt')
+      if (mode !== (saved.send_mode || 'manual') || open !== localTime(saved.open_at)) {
+        try {
+          if (!saved.policy_version) throw Error('未返回授权版本，请刷新后核对')
+          const configured = await request('/projects/' + enc(saved.id) + '/send-policy','PUT',{
+            mode, open_at: toISO(open), expected_policy_version: saved.policy_version,
+            manual_people: saved.participants.filter(u => u.manual_only).map(u => u.id)
+          })
+          list[list.indexOf(saved)] = editing = saved = configured
+        } catch (err) {
+          find('#bList').innerHTML = projectRows()
+          throw Error('项目草稿已保存，报告开放方式未确认，已停止发布。' + err.message)
+        }
+      }
+      await ctx.wizard?.saved(saved)
+      if (!check) return location.reload()
       find('#bList').innerHTML = projectRows()
       await previewProject(saved.id)
     } finally {
@@ -176,19 +238,19 @@ export async function projects(ctx) {
     const blocked = r.central_release && plan.needs_hr.length > 0
     const weights = Object.entries(r.weights).map(([k,n]) => relationName[k] + ' ' + n + '%').join('、')
     preview.innerHTML = `<h3>发布前核对 · ${esc(p.name)}</h3>
-      <p>${esc(bank.name)} V${bank.version} · ${bank.items.length} 题
-      ${bank.model ? ' · 模型 ' + esc(bank.model.name) + ' V' + bank.model.version + ' · ' + esc(bank.model.audience || '通用') : ' · 未绑定能力模型'}</p>
+      <p>${esc(bank.name)} ${esc(catalogVersion(bank))} · ${bank.items.length} 题
+      ${bank.model ? ' · 模型 ' + esc(bank.model.name) + ' ' + esc(catalogVersion(bank.model)) + ' · ' + esc(bank.model.audience || '通用') : ' · 未绑定能力模型'}</p>
       <p>${esc(dimensionSummary(bank.items))}</p><p>${dateText(p.start_at)} 至 ${dateText(p.end_at)}</p>
       <p>${r.central_release ? 'HR 统一发卷' : '分批发卷'} · ${p.automatic_relationships ? '达标免审' : '全部送审'} · 自评和直属上级各 1 人，平级至少 ${r.relation_min.peer ?? 0} 人，
       下属至少 ${r.relation_min.down ?? 0} 人，他评至少 ${r.min_other_raters} 人，共不超过 ${r.max_raters ?? 25} 人</p>
       <p>${esc(weights)} · 同分阈值 ${Number((r.uniform_ratio*100).toFixed(2))}% ·
       ${(r.min_seconds_per_item ?? r.seconds_per_question) == null ? '全卷 ' + r.min_seconds : '每道量表题 ' + (r.min_seconds_per_item ?? r.seconds_per_question)} 秒</p>
-      <p>报告读者 · ${esc(describePreset(p.reader_rule, roster))}</p>
+      <p>报告读者 · ${esc(describePreset(p.reader_rule, roster))}　${p.send_mode === 'auto' ? '满足条件后自动开放' : 'HR 手动开放'}${p.open_at ? ' · ' + dateText(p.open_at) : ''}</p>
       <p>共 ${p.participants.length} 位被评人，符合条件 ${plan.expected} 人，预计排队 ${blocked ? 0 : plan.expected} 条指定待办</p>
       ${plan.issues?.length ? '<div class="alert warn">请核对组织关系<ul>' +
         plan.issues.map(i => `<li>${esc(i.subject)}（${esc(i.subject_id)}） · ${esc(i.manager || '无上级')} · ${esc(i.reason)}</li>`).join('') +
         '</ul></div>' : plan.needs_hr.length ? '<p class="alert warn">缺少有效主管 · ' + esc(plan.needs_hr.join('、')) + '</p>' : ''}
-      <div class="b-roster">${p.participants.map(u => `<span>${esc(u.name)} · ${esc(u.department)} · ${esc(u.id)}</span>`).join('')}</div>
+      <div class="b-roster">${p.participants.map(u => `<span title="${esc(u.department)} · ${esc(u.id)}">${esc(u.name)}</span>`).join('')}</div>
       <div class="tools">${btn('取消发布','cancelPublish')}${blocked ? '请先更正人员名单或主管权限' : btn('确认发布并锁定题本','confirmPublish',id,'primary')}</div>`
     pending = p
     preview.hidden = false
@@ -230,15 +292,6 @@ export async function progress({ project, main, grid, link, action, status, live
   const total = field => people.reduce((n,u) => n + (u[field] || 0), 0)
   const submitted = people.reduce((n,u) => n + (u.ever_submitted ?? u.submitted), 0)
   const rate = value => assigned ? (100 * value / assigned).toFixed(2) + '%' : '暂无应收任务'
-  const ready = people.filter(u => u.review === 'ready').length
-  let issueKey
-  action('releaseBatch', async () => {
-    if (!confirm(`确认向 ${ready} 位被评人的全部评价人发放问卷？发放后调整须走换人或延期流程。`)) return
-    issueKey ??= operationKey()
-    const result = await request(base + '/issue', 'POST', undefined, { idempotencyKey: issueKey })
-    window.alert('已排队 ' + result.queued + ' 份问卷')
-    location.reload()
-  })
   const approved = people.filter(u => u.review === 'approved').length
   const breakdown = group => `有效 ${group.valid} · 待审 ${group.under_review} · 重填 ${group.refill} · 无效 ${group.excluded} · 待补交 ${group.outstanding}`
   const groups = new Map(relations.map(r => [r.subject_id,r]))
@@ -367,11 +420,10 @@ export async function progress({ project, main, grid, link, action, status, live
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href),1000)
   })
-  return `<section class="card b-panel"><div class="tools">${link('返回项目','projects')}<b>${esc(p.name)}</b>${status(p.status)}
+  return `<section class="card b-panel">${releasePanel(p,people,action,live ? link : null)}
+    <div class="tools">${link('返回项目','projects')}<b>${esc(p.name)}</b>${status(p.status)}
     ${link('异常与计分（待审 ' + (p.pending_anomalies || 0) + '）','scores','',project)}${live ? link('导出项目统计','export','',project,'btn') : btn('导出基础分值','exportBasic')}
-    <a class="btn" href="/api${esc(base)}/answers.csv" download>导出已交答卷（匿名明细）</a></div>
-    ${active && p.rules?.central_release && !approved ? `<div class="tools"><b>名单已核准 ${ready} / ${people.length} 人</b>
-    ${ready === people.length ? btn('统一发卷','releaseBatch',null,'primary') : '请完成全部指定、豁免和调权后统一发卷。'}</div>` : ''}
+    ${answerExport(action,project)}<a class="btn" href="/api${esc(base)}/answers.csv" download>已交答卷明细（CSV）</a></div>
     <p>已发卷 ${approved} / ${people.length} 人 · 待审 ${total('under_review')} · 待重填 ${total('refill')} · 无效 ${total('excluded')} · 待补交 ${total('outstanding')}</p>
     <div class="tools"><span class="b-metric">曾提交 ${submitted} / ${assigned} · ${rate(submitted)}</span>
     <span class="b-metric">当前已交 ${total('submitted')} / ${assigned} · ${rate(total('submitted'))}</span>

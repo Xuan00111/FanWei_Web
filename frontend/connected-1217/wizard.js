@@ -1,8 +1,8 @@
-import {request,e,b,enc,tools,field,area,check,date,card,reload,toast} from './ui.js'
+import {request,e,b,enc,field,area,date,card,toast} from './ui.js'
 import {noticeKey,noticeNames} from './admin.js'
+import {personPicker} from './core/selector.js'
 
-const steps=['项目与题本','被评人','人数与权重','异常规则','通知','报告读者','核对发布']
-const toggles={check_speed:'作答过快',check_uniform:'同分比例过高',check_missing:'无法评价比例过高'}
+const steps=['基本信息','对象与题本','评价规则与通知模板','计分规则','异常问卷判定规则','报告与授权','核对发布']
 const inputs=el=>Array.from(el.querySelectorAll('input[name],select[name],textarea[name]'))
 function snapshot(el){
   const data={}
@@ -31,19 +31,39 @@ export async function wizard(ctx){
     current.querySelectorAll('.step-nav button').forEach((el,i)=>el.classList.toggle('primary',i+1===step))
     current.querySelector('[data-act=prevStep]').hidden=step===1
     current.querySelector('[data-act=nextStep]').hidden=step===7
-    current.querySelector('[data-act=storePartial]').hidden=locked
+    current.querySelector('[data-act=storePartial]').hidden=locked||step===7
+    current.querySelector('[data-step]').textContent='第 '+step+' 步 / 共 7 步'
+    window.scrollTo(0,0)
     if(step===7){
       const node=form(), f=new FormData(node)
       const bank=node.querySelector('[name=bank]').selectedOptions[0]?.textContent
       current.querySelector('#finalReview').innerHTML=window.App.kv([
         ['项目名称',e(f.get('name'))||'未填'],['题本版本',e(bank)],['截止时间',e(f.get('end'))||'未填'],
-        ['被评人数',f.getAll('person').length],['名单审核',f.has('auto')?'达标自动通过':'全部送审'],
+        ['被评人数',f.getAll('person').length],['名单与发卷',e(node.querySelector('.b-policy').textContent)],
+        ['报告开放',f.get('reportMode')==='auto'?'满足条件后自动开放':'HR 手动开放'],['开放时间',e(f.get('reportAt'))||'未指定'],
         ['评分权重', ['up','self','peer','down'].map(k=>e(f.get(k+'Weight'))+'%').join(' / ')]])+
         '<p>权重按上级、自评、平级、下属排列。核对项目后，仍需单独确认发布。</p>'
     }
   }
+  action('cancelWizard',()=>{
+    if(pending||dirty()&&!confirm('放弃未保存的修改并返回项目总览？'))return
+    baseline=version()
+    current.hidden=true
+    main.querySelector('#bReview').hidden=true
+    current.innerHTML=''
+    ctx.root.classList.remove('s-editing')
+    ctx.root.querySelector('[data-crumb]').textContent='项目总览'
+    if(ctx.query.has('mode'))history.replaceState(null,'','?page=projects')
+  })
   action('prevStep',()=>show(step-1))
-  action('nextStep',()=>show(step+1))
+  action('nextStep',()=>{
+    const phase=current.querySelector('section[data-phase="'+step+'"]')
+    const invalid=phase.querySelector(':invalid')
+    if(invalid)return invalid.reportValidity()
+    if(step===2&&!phase.querySelector('[name=person]:checked'))throw Error('请至少选择一位被评价者')
+    if(step===4&&phase.querySelector('.s-down'))throw Error('四组权重合计须为 100%')
+    show(step+1)
+  })
   action('stepTo',n=>show(n))
   action('storePartial',async(_,el)=>{
     if(pending||locked)return
@@ -93,26 +113,62 @@ export async function wizard(ctx){
     const taskLabel=noticesBox.querySelector('[name=task]').closest('label')
     taskLabel.insertAdjacentHTML('beforebegin',field('task_title','发卷标题','','maxlength="80"'))
     noticesBox.insertAdjacentHTML('beforeend',field('report_title','报告开放标题','','maxlength="80"')+area('report','报告开放正文','',500))
-    const group=document.createElement('div')
-    group.className='tools'
-    group.innerHTML=Object.entries(toggles).map(([key,title])=>check(key,title,source?.rules?.[key]!==false)).join('')
-    noticesBox.before(group)
     const tabs=[...headings,noticesBox,reader]
     const children=[...el.children]
-    for(const [index,first] of tabs.entries()){
+    const phases=tabs.map((first,index)=>{
       const section=document.createElement('section')
-      section.dataset.phase=String(index+1)
       const end=index+1<tabs.length?children.indexOf(tabs[index+1]):children.length
       section.append(...children.slice(children.indexOf(first),end))
-      el.append(section)
+      return section
+    })
+    const [basic,people,relation,anomaly,templates,access]=phases
+    const bank=basic.querySelector('[name=bank]').closest('label')
+    const purpose=basic.querySelector('textarea').closest('label')
+    const title=basic.querySelector('[name=name]').closest('label')
+    const dates=basic.querySelector('.b-fields')
+    title.querySelector('input').placeholder='请输入测评项目名称'
+    dates.before(title,purpose)
+    dates.insertAdjacentHTML('beforebegin','<h3>测评周期</h3>')
+    basic.append(Object.assign(document.createElement('h3'),{textContent:'发卷与收卷'}))
+    basic.insertAdjacentHTML('beforeend','<div class="s-pair s-help"><div><b>主管指定评价人</b><p>发布后，直属主管收到指定待办。保存草稿不会发出通知。</p></div><div><b>问卷回收</b><p>开始时间可留空。截止后停止作答，收卷后可计分。</p></div></div>')
+    people.querySelector('h3').after(bank,basic.querySelector('#bBankBreakdown'))
+    const weights=relation.querySelector('[name=selfWeight]').closest('.b-fields')
+    const score=document.createElement('section')
+    score.innerHTML='<h3>计分规则</h3>'
+    score.append(weights.previousElementSibling,weights)
+    const weightStatus=document.createElement('p')
+    const total=()=>{
+      const n=[...weights.querySelectorAll('input')].reduce((v,el)=>v+Number(el.value),0)
+      weightStatus.textContent='合计 '+Number(n.toFixed(2))+'%'
+      weightStatus.className=Math.abs(n-100)<1e-8?'s-up':'s-down'
     }
-    headings.forEach((h,i)=>h.textContent=steps[i])
-    reader.querySelector('summary').textContent='报告读者预设（可选）'
+    weights.oninput=total;total()
+    score.append(weightStatus)
+    relation.insertAdjacentHTML('beforeend','<h3>通知模板</h3>')
+    relation.append(templates)
+    reader.querySelector('summary').textContent='授权对象（可组合）'
     reader.open=true
+    access.insertAdjacentHTML('afterbegin','<h3>报告与授权</h3>')
+    const review=document.createElement('section')
+    review.id='finalReview'
+    ;[basic,people,relation,score,anomaly,access,review].forEach((section,i)=>{
+      section.dataset.phase=String(i+1)
+      const h=section.querySelector('h3')
+      if(h)h.textContent=steps[i]
+      el.append(section)
+    })
+    const nav=steps.map((title,i)=>b('<span>'+(i+1)+'</span> '+title,'stepTo',i+1)).join('')
+    el.insertAdjacentHTML('beforebegin','<div class="step-nav">'+nav+'</div>')
+    const foot=document.createElement('footer')
+    foot.className='s-form-footer'
+    foot.innerHTML=b('取消','cancelWizard')+b('暂存并继续','storePartial')+b('上一步','prevStep')+b('下一步','nextStep',null,'primary')
     controls.dataset.phase='7'
-    el.insertAdjacentHTML('beforeend','<section data-phase="7" id="finalReview"></section>')
-    el.insertAdjacentHTML('beforebegin','<div class="step-nav">'+steps.map((title,i)=>b((i+1)+' '+title,'stepTo',i+1)).join('')+'</div>')
-    el.insertAdjacentHTML('afterend',tools(b('上一步','prevStep'),b('下一步','nextStep',null,'primary'),b('暂存并继续','storePartial')))
+    foot.append(controls)
+    foot.insertAdjacentHTML('beforeend','<small class="s-right" data-step></small>')
+    el.after(foot)
+    ctx.root.querySelector('[data-crumb]').textContent=locked?'编辑项目':mode==='copyProject'?'复制项目':'新建测评项目'
+    ctx.root.classList.add('s-editing')
+    window.scrollTo(0,0)
     if(!source)el.elements.namedItem('max').value=params.data.max_raters
     Object.keys(noticeNames).forEach((k,i)=>{
       for(const [key,value] of [[k+'_title',notices[i].data.title],[noticeKey(k),notices[i].data.message]]){
@@ -140,16 +196,32 @@ export async function wizard(ctx){
     }
     for(const node of noticesBox.querySelectorAll('[required]'))node.dispatchEvent(new Event('input'))
     if(!noticesBox.querySelector('label:not([hidden])'))noticesBox.insertAdjacentHTML('afterbegin','<p>本项目使用预设通知，无需填写。</p>')
+    total()
     baseline=version()
     show(selected?.step||1)
   }
   return {open,html:'<div id="savedDrafts">'+list()+'</div>',
+    async pickSubjects(roster, chosen, commit){
+      const units=await request('/departments?flat=true')
+      const tree=new Map(units.map(u=>[u.id,u]))
+      const rows=roster.map(u=>{
+        const path=[], seen=new Set()
+        let unit=tree.get(u.department_id)
+        while(unit&&!seen.has(unit.id)){
+          seen.add(unit.id)
+          path.unshift(unit)
+          unit=tree.get(unit.parent_id)
+        }
+        return {...u,subject_id:u.id,subject:u.name,org_path:path}
+      })
+      personPicker(ctx,rows,chosen,commit,500)
+    },
     showInvalid(el){show(el.querySelector(':invalid')?.closest('[data-phase]')?.dataset.phase||1)},
     complete(body,values){
-      for(const key of Object.keys(toggles))body.rules[key]=values.has(key)
       for(const key of ['task_title','report_title','report'])body.templates[key]=values.get(key)
     },
-    async saved(){
+    async saved(project){
+      history.replaceState(null,'','?page=projects&focus='+enc(project.id))
       baseline=version()
       locked=true
       current.querySelector('[data-act=storePartial]').hidden=true

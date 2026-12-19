@@ -19,7 +19,8 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False):
             del os.environ[key]
     data.mkdir(exist_ok=True, parents=True)
     url = f"http://127.0.0.1:{port}"
-    os.environ.update(DATABASE_URL="sqlite:///" + (data / "sendex-connected-1217.sqlite3").resolve().as_posix(),
+    # Keep any previous local trial intact. This comparison dataset has its own database.
+    os.environ.update(DATABASE_URL="sqlite:///" + (data / "sendex-prototype-1217.sqlite3").resolve().as_posix(),
                       DEMO_MODE="true", COOKIE_SECURE="false", PUBLIC_URL=url)
     sys.path.insert(0, str(ROOT / "backend"))
     import uvicorn
@@ -27,17 +28,17 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False):
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     from app.main import app
 
-    app.state.local_examples = True
     if check:
         import asyncio
         from app.db import SessionLocal, engine
-        from app.models import Project, Report
+        from app.models import Project, Report, Task
         from sqlalchemy import select
 
         async def verify():
             async with app.router.lifespan_context(app):
                 with SessionLocal() as session:
-                    if not session.get(Project, "demo-project") or not session.scalar(select(Report.id)):
+                    if (not session.get(Project, "P2026") or not session.get(Task, "T1")
+                            or not session.scalar(select(Report.id))):
                         raise RuntimeError("Demo data missing")
         asyncio.run(verify())
         engine.dispose()

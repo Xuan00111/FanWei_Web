@@ -17,8 +17,10 @@ from .schemas import Role, RosterItem
 router = APIRouter(tags=["organization"])
 
 @router.get("/departments")
-def department_list(parent_id: str | None = None, db: Session = Depends(database), _: User = Depends(staff)):
-    return [node for node in departments(db).values() if node["parent_id"] == parent_id]
+def department_list(parent_id: str | None = None, db: Session = Depends(database), _: User = Depends(staff),
+                    flat: bool = False):
+    nodes = departments(db).values()
+    return list(nodes) if flat else [node for node in nodes if node["parent_id"] == parent_id]
 
 
 @router.get("/people")

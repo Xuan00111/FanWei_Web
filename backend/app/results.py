@@ -11,8 +11,9 @@ from .common import audit, get_or_404, is_staff, locked_project
 from .db import database, timestamp, identifier
 from .delivery import release
 from . import grants, reports_plus
+from .directory import DirectoryEntry, Publication, departments, directory_id
 from .integrations import write_report
-from .models import Delivery, Participant, Project, Report, User
+from .models import Delivery, EmployeeProfile, Participant, Project, Report, User
 from .receipts import Operation, RetryKey
 from .schemas import BatchInput, ReportText
 from .score_runs import ReportSource, get_report_snapshot
@@ -41,14 +42,48 @@ def report_view(db, row, actor):
             "recipient_count": sum(g.status != "revoked" for g in audience.values())} if staff_view else {}),
         "manual_only": participant.manual_only if participant and staff_view else False}
 
+def add_report_context(db, rows):
+    """Attach only the org paths of reports already authorized for this reader."""
+    if not rows:
+        return
+    tree = departments(db)
+    pids = {r["project_id"] for r in rows}
+    subjects = {r["subject_id"] for r in rows}
+    snapshots = {p.project_id: p.roster for p in db.scalars(
+        select(Publication).where(Publication.project_id.in_(pids)))}
+    projects_by_id = {p.id: p for p in db.scalars(select(Project).where(Project.id.in_(pids)))}
+    people = {u.id: (u, entry, profile) for u, entry, profile in db.execute(
+        select(User, DirectoryEntry, EmployeeProfile).outerjoin(DirectoryEntry).outerjoin(EmployeeProfile)
+        .where(User.id.in_(subjects)))}
+    for r in rows:
+        p = projects_by_id[r["project_id"]]
+        u, entry, profile = people[r["subject_id"]]
+        frozen = snapshots.get(p.id, {}).get(u.id, {})
+        key = frozen.get("department_id") or directory_id(u, entry)
+        path, seen = [], set()
+        while key in tree and key not in seen:
+            seen.add(key)
+            path.append({"id": key, "name": tree[key]["name"]})
+            key = tree[key].get("parent_id")
+        if path:
+            r["department"] = path[0]["name"]
+        r.update(org_path=path[::-1], position=frozen.get("position", entry.position if entry else None),
+                 level=profile.level if profile else None, bank_id=p.bank_id,
+                 start_at=p.start_at, end_at=p.end_at, year=p.rules.get("year"))
+
+
 @router.get("/reports")
-def reports(project: str | None = None, db: Session = Depends(database), actor: User = Depends(current_user)):
+def reports(project: str | None = None, db: Session = Depends(database), actor: User = Depends(current_user),
+            context: bool = False):
     query = select(Report).order_by(Report.version.desc(), Report.id)
     if project:
         query = query.where(Report.project_id == project)
     if not is_staff(actor):
         query = query.where(Report.status == "published")
-    return [report_view(db, row, actor) for row in db.scalars(query) if grants.can_read(db, row, actor)]
+    rows = [report_view(db, row, actor) for row in db.scalars(query) if grants.can_read(db, row, actor)]
+    if context:
+        add_report_context(db, rows)
+    return rows
 
 @router.get("/reports/{report}")
 def report_detail(report: str, db: Session = Depends(database), actor: User = Depends(current_user)):

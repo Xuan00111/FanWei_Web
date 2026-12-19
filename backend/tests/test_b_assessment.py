@@ -1,15 +1,13 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from fastapi.testclient import TestClient
-
 # Reuse the original isolated database and sample roster.
-from test_workflow import app
+from test_workflow import workflow_client
 from app.assessment import apply_scheduled_reminders
 
 class AssessmentBWorkflow(unittest.TestCase):
     def test_project_publication_assignment_exemption_and_private_progress(self):
-        with TestClient(app) as client:
+        with workflow_client() as client:
             def request(method, path, payload=None, status=200):
                 response = client.request(method, "/api" + path, json=payload)
                 self.assertEqual(response.status_code, status, response.text)
@@ -84,7 +82,7 @@ class AssessmentBWorkflow(unittest.TestCase):
         from app.common import get_or_404
         from app.db import SessionLocal
         from app.models import Project
-        with TestClient(app) as client:
+        with workflow_client() as client:
             client.post("/api/auth/demo/hr-demo").raise_for_status()
             with SessionLocal.begin() as db:
                 project = get_or_404(db, Project, "demo-project")

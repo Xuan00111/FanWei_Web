@@ -8,7 +8,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .common import is_staff
 from .config import settings
 from .db import Base, identifier, timestamp
-from .models import EmployeeProfile, User, Project
+from .models import Audit, EmployeeProfile, User, Project
+from .prototype import DIRECTORY_MARKER
 
 
 class DirectoryEntry(Base):
@@ -78,8 +79,16 @@ def record_import(db, rows, synthetic=False, previous=None):
     db.merge(DirectoryVersion(id=1, revision=identifier(), synced_at=timestamp()))
 
 
+def prototype_directory(db):
+    return settings.demo and db.scalar(select(Audit.id).where(Audit.action == DIRECTORY_MARKER).limit(1)) is not None
+
+
 def departments(db):
     tree = {}
+    if prototype_directory(db):
+        # The two centers and IT have no employees of their own in the prototype.
+        from .prototype import departments as prototype_departments
+        tree = {node["id"]: node for node in prototype_departments()}
     for user, entry in db.execute(select(User, DirectoryEntry).outerjoin(DirectoryEntry).order_by(User.department, User.id)):
         key = directory_id(user, entry)
         node = {"id": key, "name": user.department, "parent_id": entry.parent_id if entry else None}

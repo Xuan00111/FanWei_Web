@@ -35,6 +35,8 @@ test('连接失败时不能进入演示身份', async ({ page }) => {
 test('电脑原型使用自带角色，不调用登录接口', async ({ page }) => {
   const calls = await mock(page, { '/auth/capabilities': {demo:true} })
   await page.goto('/?preview=1')
+  await expect(page.locator('.acct')).toHaveCount(7)
+  await expect(page.locator('.acct').last()).toContainText('沈CHO')
   await page.locator('.acct').first().click()
   await expect(page.locator('.topbar')).toContainText('演示数据')
   expect(calls).toEqual(['/auth/capabilities'])
@@ -69,6 +71,7 @@ test('组织批次展示变更字段，审计支持按操作和批次查找', as
   const batch = {id:'b1', status:'success', source:'daily', imported:2, started_at:'2026-12-14T16:00:00Z',
     counts:{changed:1,unchanged:1}}
   await mock(page, {'/auth/capabilities':{}, '/auth/me':{id:'h',name:'经办人',role:'hr'},
+    '/branding':{name:'Sendex 360',height:32}, '/departments':[], '/messages':[],
     '/people':[], '/integrations/status':{roster_configured:true,roster_daily:true},
     '/organization/batches':[batch], '/organization/batches/b1':{...batch,total:1,next_cursor:null,
       items:[{user_id:'worker-1',kind:'changed',fields:['manager_id']}]},
@@ -76,6 +79,7 @@ test('组织批次展示变更字段，审计支持按操作和批次查找', as
   await page.goto('/?page=people')
   await expect(page.getByText(/自动同步 · 已启用/)).toBeVisible()
   await expect(page.getByText('导入花名册')).toHaveCount(0)
+  await page.getByRole('button',{name:'同步记录',exact:true}).click()
   await page.getByText('查看差异').click()
   await expect(page.locator('tr').filter({hasText:'worker-1'})).toContainText('直属上级')
   await page.goto('/?page=audit')
@@ -108,9 +112,11 @@ test('消息投递按任务与作答轮次核对，投递尝试次数独立显�
 
 test('通过模板链接下载并预检真实 XLSX，未确认前不能写入', async ({page}) => {
   const calls = await mock(page, {'/auth/capabilities':{}, '/auth/me':{id:'admin',name:'测试管理员',role:'admin'},
+    '/branding':{name:'Sendex 360',height:32}, '/departments':[], '/messages':[],
     '/people':[], '/integrations/status':{}, '/organization/batches':[],
     '/organization/import-preview':{revision:'v1',counts:{added:10,changed:0,disabled:0,restored:0,unchanged:0}}})
   await page.goto('/?page=people')
+  await page.getByRole('button',{name:'导入花名册',exact:true}).click()
   const download = page.waitForEvent('download')
   await page.getByText('下载花名册模板').click()
   const data = await (await download).createReadStream()

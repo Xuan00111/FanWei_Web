@@ -5,6 +5,8 @@ from typing import Literal
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app.prototype import people as prototype_people
+
 app = FastAPI(title="测评平台 · 本地 OA 模拟服务")
 
 
@@ -24,15 +26,7 @@ closed: set[tuple[str, str, int]] = set()
 
 @app.get("/people")
 async def people():
-    return {"people": [
-        {"id": key, "name": name, "department": department, "manager_id": manager, "active": active}
-        for key, name, department, manager, active in (
-            ("manager-demo", "李文", "生产管理部", None, True),
-            ("subject-one", "周明", "生产管理部", "manager-demo", True),
-            ("rater-demo", "王佳", "生产一车间", "subject-one", True),
-            ("oa-inactive", "停用样例", "生产一车间", "subject-one", False),
-        )
-    ]}
+    return {"people": list(prototype_people())}
 
 
 @app.post("/events")

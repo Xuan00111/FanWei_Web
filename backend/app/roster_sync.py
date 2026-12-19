@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .common import audit
 from .config import settings
 from .db import Base, SessionLocal, identifier, timestamp
-from .directory import DirectoryEntry, DirectoryVersion, EmployeeContact, directory_id, record_import
+from .directory import DirectoryEntry, DirectoryVersion, EmployeeContact, directory_id, prototype_directory, record_import
 from .integrations import fetch_roster
 from .grants import reconcile
 from .models import EmployeeProfile, Login, ProjectOfficer, User
@@ -110,7 +110,12 @@ def apply_rows(db, rows, operator, previous=None):
         for field in ("employee_no", "level"):
             if field in row.model_fields_set:
                 setattr(profile, field, (getattr(row, field) or "").strip() or None)
-    record_import(db, rows, previous=previous)
+    # Replaying the unmodified local OA fixture must not drop its cross-department eligibility.
+    synthetic = False
+    if prototype_directory(db):
+        from .prototype import people
+        synthetic = [row.model_dump(exclude_unset=True) for row in rows] == list(people())
+    record_import(db, rows, previous=previous, synthetic=synthetic)
     db.flush()
     inactive = [r.id for r in rows if not existing[r.id].active]
     if inactive:

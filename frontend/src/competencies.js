@@ -1,4 +1,4 @@
-import { request } from './api.ts'
+import { catalogVersion, request } from './api.ts'
 
 const fields = {category:'能力维度',code:'能力项编码',name:'能力项名称',description:'能力描述',low:'1 分行为',middle:'3 分行为',high:'5 分行为'}
 
@@ -34,20 +34,20 @@ export function competencies({ main, action, guards, live }, readQuestions, appl
   async function load() {
     models = await request('/competency-models')
     find('#bModels').innerHTML = models.map(m =>
-      `<option value="${esc(m.id)}">${esc(m.name)} · V${m.version} · ${esc(m.audience || '通用')}${m.active === false ? '（停用）' : ''}</option>`).join('') ||
+      `<option value="${esc(m.id)}">${esc(m.name)} · ${esc(catalogVersion(m))} · ${esc(m.audience || '通用')}${m.active === false ? '（停用）' : ''}</option>`).join('') ||
       '<option value="">暂无模型</option>'
   }
   action('loadModels', load)
   action('toggleModel', async () => {
     const model = selected()
     const active = model.active === false
-    if (!confirm(`确认${active ? '启用' : '停用'}模型「${model.name}」V${model.version}？停用后关联题本不可再建项或发布。已发布项目不受影响。`)) return
+    if (!confirm(`确认${active ? '启用' : '停用'}模型「${model.name}」${catalogVersion(model)}？停用后关联题本不可再建项或发布。已发布项目不受影响。`)) return
     await request('/competency-models/' + encodeURIComponent(model.id) + '/availability', 'PUT', { active, previous:!active })
     location.reload()
   })
   action('deleteModel', async () => {
     const m = selected()
-    if (!confirm(`确定删除「${m.name}」V${m.version}？被引用的版本无法删除。`)) return
+    if (!confirm(`确定删除「${m.name}」${catalogVersion(m)}？被引用的版本无法删除。`)) return
     await request('/competency-models/' + encodeURIComponent(m.id), 'DELETE')
     await load()
     if (!dirty && find('#bModelItems').dataset.source === m.id) {

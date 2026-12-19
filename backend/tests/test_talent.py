@@ -13,7 +13,7 @@ from app.box_defaults import initialize_boxes
 from app.db import Base
 from app.schemas import Rules
 from app.scoring import calculated
-from app.seed import seed
+from workflow_fixture import seed
 
 
 PROJECT = "/projects/demo-project"

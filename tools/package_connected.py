@@ -83,7 +83,7 @@ def add(archive, name, data, executable=False):
 
 
 def payload(archive, folder):
-    for name in tracked():
+    for name in sorted(set(tracked()) | {"backend/app/prototype.py", "backend/app/prototype.json"}):
         if name.startswith("backend/app/") and name.endswith((".py", ".json")):
             add(archive, folder + name, ROOT / name)
     add(archive, folder + "tools/run_connected.py", ROOT / "tools/run_connected.py")
@@ -104,6 +104,7 @@ def windows(archive):
                 if name.startswith("Sendex360/runtime/"):
                     add(archive, name.split("/", 1)[1], runtime.read(name))
     add(archive, "start.cmd", WIN_START.replace("\n", "\r\n"))
+    add(archive, "compare.cmd", WIN_START.replace("--open", "--temporary --open").replace("\n", "\r\n"))
     add(archive, "check.cmd", '@echo off\r\n"%~dp0runtime\\python.exe" -X utf8 -B "%~dp0tools\\run_connected.py" --check\r\npause\r\n')
 
 

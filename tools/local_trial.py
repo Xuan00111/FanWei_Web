@@ -59,17 +59,17 @@ def exercise(site, mock):
         assert client.get("/").status_code == client.get("/mobile.html").status_code == 200
         for template in ("roster", "model", "questions"):
             assert client.get(f"/templates/{template}.xlsx").content.startswith(b"PK")
-        client.post("/api/auth/demo/hr-demo").raise_for_status()
-        assert any(p["id"] == "demo-project" for p in client.get("/api/projects").json())
+        client.post("/api/auth/demo/u13").raise_for_status()
+        assert any(p["id"] == "P2026" for p in client.get("/api/projects").json())
         assert isinstance(client.get(mock + "/inbox").json(), list)
-        draft = client.post("/api/projects", json={"name": "便携包自检", "participants": ["subject-one"],
-                                                         "bank_id": "demo-bank"})
+        draft = client.post("/api/projects", json={"name": "便携包自检", "participants": ["u2"],
+                                                   "bank_id": "QB-LEAD-V10"})
         draft.raise_for_status()
         client.post("/api/projects/" + draft.json()["id"] + "/publish").raise_for_status()
         for _ in range(60):
             messages = client.get(mock + "/events").json()
             if any(m["payload"].get("project_id") == draft.json()["id"] and m["event"] == "relation_assignment"
-                   and m["recipient_id"] == "manager-demo" for m in messages):
+                   and m["recipient_id"] == "u1" for m in messages):
                 print("自检通过。网页、三份模板、模拟身份、建项、发布和模拟待办均可用。", flush=True)
                 return
             time.sleep(.25)

@@ -16,6 +16,7 @@ from .common import managed_projects, project_staff, reviewers
 from .models import ProjectOfficer
 from .assessment_workflow import ReminderWindow, notification_policy
 from .config import settings
+from .prototype import PROGRESS_PREFIX, nomination_scope, survey_project
 from .reader_rules import ReaderRule, preset, save_preset, freeze_granted
 from .common import audit, get_or_404, is_staff, locked_project, manages, participants
 from .db import SessionLocal, database, timestamp, identifier
@@ -29,7 +30,7 @@ from .assessment_policy import (ActiveClock, BankRelease, StaffingDecision, Slot
 from .review import assess_submission, correction_for
 from .score_rules import check_review_items, fingerprint
 from .receipts import Operation, RetryKey
-from .directory import DirectoryEntry, Publication, roster, candidates, eligible_ids, page, permitted
+from .directory import DirectoryEntry, Publication, roster, candidates, eligible_ids, page, permitted, prototype_directory
 from .schemas import FREQUENCY_LABELS, Question, Rules, Relation, AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
 
 logger = logging.getLogger(__name__)
@@ -338,6 +339,8 @@ def project_view(db, row, actor):
         alerts["reader_rule"] = preset(db, row.id)
         alerts["policy_version"] = policy_version(db, row)
         alerts["rules_version"] = fingerprint(row.rules)
+        alerts["can_extend"] = bool(row.status == "active" and row.end_at and not db.scalar(
+            select(Score.project_id).where(Score.project_id == row.id).limit(1)))
         issued = [p.subject_id for p in people if p.review == "approved"]
         counts = dict(db.execute(select(Task.status, func.count(Task.id)).where(
             Task.project_id == row.id, Task.subject_id.in_(issued)).group_by(Task.status)).all())
@@ -363,6 +366,9 @@ def visible_project(db, row, actor):
 @router.get("/projects")
 def projects(db: Session = Depends(database), actor: User = Depends(current_user)):
     query = select(Project).order_by(Project.name, Project.id)
+    if prototype_directory(db):
+        query = query.order_by(None).order_by((Project.status == "active").desc(), Project.start_at.desc(),
+                                               Project.name, Project.id)
     if is_staff(actor):
         query = query.where(Project.id.in_(managed_projects(actor)))
     return [project_view(db, row, actor) for row in db.scalars(query)
@@ -635,8 +641,11 @@ def relationship_status(project: str, db: Session = Depends(database), actor: Us
     exceptions = {e.subject_id: e for e in db.scalars(select(RelationshipException).where(
         RelationshipException.project_id == project))}
     result = []
+    scope = nomination_scope().get(project) if prototype_directory(db) else None
     for person in visible:
         key = person.subject_id
+        if scope is not None and key not in scope:
+            continue
         manager = managers.get(subjects[key].manager_id)
         if manager and (manager.role not in {"hr", "admin", "manager"} or manager.id == key):
             manager = None
@@ -726,6 +735,10 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
             raise HTTPException(400, f"{missing}，{hint}")
         reason = " / ".join(reasons.values()).strip()
         db.merge(StaffingDecision(project_id=project, subject_id=subject, reasons=reasons, feedback="", weights={}))
+    elif submit:
+        previous = db.get(StaffingDecision, (project, subject))
+        if previous:
+            previous.feedback = ""
     if submit and incomplete and not reason:
         raise HTTPException(400, "评价人数不满足项目规则，请补齐或填写豁免原因")
     if submit and rule["shortages"].get("up"):
@@ -835,6 +848,9 @@ def review_relationships(project: str, subject: str, decision: str, payload: Rev
         if decision == "reject" and not payload.feedback.strip():
             raise HTTPException(400, "退回须填写补正要求")
         record.feedback = payload.feedback.strip()
+    elif decision == "reject" and payload.feedback.strip():
+        db.merge(StaffingDecision(project_id=project, subject_id=subject, reasons={},
+                                  feedback=payload.feedback.strip(), weights={}))
     row.review = "approved" if decision == "approve" else "returned"
     if decision == "approve":
         tasks = group_tasks(db, project, subject)
@@ -963,10 +979,12 @@ def summarize_tasks(tasks, returned):
 
 @router.get("/tasks/workspace")
 def my_workspace(db: Session = Depends(database), actor: User = Depends(current_user)):
+    scope = nomination_scope() if prototype_directory(db) else {}
     own = db.execute(select(Participant, Project).join(Project, Project.id == Participant.project_id)
         .where(Participant.subject_id == actor.id, Project.status != "draft").order_by(Project.name)).all()
     progress = [{"project_id": p.id, "project": p.name, "end_at": p.end_at, "review": row.review,
-        "other_pending": pending_others(db, p.id, actor.id, row.review)} for row, p in own]
+        "other_pending": pending_others(db, p.id, actor.id, row.review)} for row, p in own
+        if not scope or p.id != survey_project()]
     assignments, managed = [], []
     if actor.role in {"manager", "hr", "admin"}:
         rows = db.execute(select(Participant, Project, User).select_from(Participant).join(Project, Project.id == Participant.project_id)
@@ -975,7 +993,8 @@ def my_workspace(db: Session = Depends(database), actor: User = Depends(current_
                 Project.end_at.is_(None) | (Project.end_at > timestamp()),
                 Participant.review.in_(("draft", "returned", "approved", "review", "ready"))).order_by(Project.name, User.name))
         assignments = [{"project_id": project.id, "project": project.name, "subject_id": user.id, "name": user.name,
-            "department": user.department, "end_at": project.end_at, "review": row.review} for row, project, user in rows]
+            "department": user.department, "end_at": project.end_at, "review": row.review} for row, project, user in rows
+            if project.id not in scope or user.id in scope[project.id]]
         managed = [a for a in assignments if a["review"] in {"approved", "review", "ready"}]
         assignments = [a for a in assignments if a["review"] in {"draft", "returned"}]
     reminders = {}
@@ -1369,6 +1388,11 @@ def tasks(db: Session = Depends(database), actor: User = Depends(current_user)):
                     reminders.setdefault(task_id, {"created_at": created, "message": payload.get("message", "")})
     result = []
     for row in rows:
+        # The reference HR dashboard includes additional progress samples that were
+        # never issued as personal invitations. A resend or a reminder makes one live.
+        if (settings.demo and row.id.startswith(PROGRESS_PREFIX) and row.attempt == 1
+                and row.revision == 1 and row.id not in reminders):
+            continue
         item = task_view(db, row)
         if (item["project_status"] == "active" and (not item["end_at"] or now < item["end_at"])
                 and (not item["start_at"] or item["start_at"] <= now)):

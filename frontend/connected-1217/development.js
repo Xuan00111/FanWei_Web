@@ -1,3 +1,4 @@
+import {plansView} from './core/plans.js'
 import {request,enc,e,b,date,field,check,area,select,card,tools,link,base64,reload,dataFor,scoped,empty,lines} from './ui.js'
 
 async function material(el,pid,sid){
@@ -11,8 +12,17 @@ const attachment=(file,external=false)=>`<a href="/api/${external?'external-repo
 export async function plans(ctx){
   const {user,action,project,id}=ctx
   const people=await request('/idp/people')
-  const active=people.find(p=>(!project||project===p.project)&&(!id||id===p.subject))
-  const menu=tools(...people.map(p=>link(p.name+' · '+p.person,'idp',p.subject,p.project,p===active?'btn primary':'btn')))
+  const matches=people.filter(p=>(!project||project===p.project)&&(!id||id===p.subject))
+  const active=matches.find(p=>p.subject===user.id) || matches[0]
+  const menu=people.length>5 ? `<form class="card live-form">
+    <input type="hidden" name="page" value="idp">
+    ${select('entry','测评项目与人员',people.map((p,i)=>[String(i),p.name+' · '+p.person]),String(people.indexOf(active)))}
+    ${b('切换','switchPlan')}</form>` :
+    tools(...people.map(p=>link(p.name+' · '+p.person,'idp',p.subject,p.project,p===active?'btn primary':'btn')))
+  action('switchPlan',(_,el)=>{
+    const next=people[Number(dataFor(el).get('entry'))]
+    location.assign('?page=idp&id='+enc(next.subject)+'&project='+enc(next.project))
+  })
   if(!active)return menu+empty('没有可管理的个人发展计划。项目发布后，本人和直属上级可以在这里制定计划。')
   const base='/projects/'+enc(active.project)+'/idp/'+enc(active.subject)+'/plans'
   const records=await request(base)
@@ -35,24 +45,7 @@ export async function plans(ctx){
     const f=dataFor(el)
     return save(path(records[i])+'/feedback',{kind:f.get('kind'),note:f.get('feedback'),attachments:f.getAll('attachment'),revision:records[i].revision})
   })
-  return menu+card('新建个人发展计划',field('title','计划名称','','maxlength="100"')+area('reason','发展方向或报告建议','',600)+
-    tools(b('创建计划','createPlan',null,'primary'),link('查看已有报告','reports')))+records.map((r,i)=>{
-    const used=new Set(r.feedback.flatMap(row=>row.attachments))
-    const owned=r.materials.filter(m=>m.owner===user.id)
-    const actions=r.goals.map((g,j)=>`<div><b>${e(g.title)}</b> · 负责人 ${e(active.person)} · 截止 ${e(g.due)}
-      ${g.actions.map((a,k)=>tools(b(a.done?'已完成 · 撤销':'标记完成','markProgress',[i,j,k].join('-'),a.done?'':'primary'),e(a.text))).join('')}</div>`).join('')
-    const feedback=r.feedback.map(f=>`<div><b>${e(f.author)} · ${e(f.kind)}</b> · ${date(f.at)}<p class="narrative">${e(f.note)}</p>
-      ${r.materials.filter(m=>f.attachments.includes(m.id)).map(m=>attachment(m)).join(' · ')}</div>`).join('')
-    return card(e(r.title)+' · '+r.progress+'%',window.App.progress(r.progress)+'<p>'+e(r.reason)+'</p>'+actions+
-      '<div class="live-columns"><div class="live-form"><h4>补充目标</h4>'+field('goal','目标')+field('due','完成日期','','type="date"')+
-      area('actions','行动，每行一项')+tools(b('添加目标','addGoal',i,'primary'))+'</div><div class="live-form"><h4>发展反馈</h4>'+
-      select('kind','反馈类型',[['进展','进展'],['辅导','辅导'],['复盘','复盘']])+area('feedback','反馈内容')+
-      owned.map(m=>check('attachment',m.label,false,m.id)).join('')+tools(b('提交反馈','addFeedback',i,'primary'))+'</div></div>'+
-      '<details><summary>发展材料 · '+r.materials.length+'</summary><div class="live-form">'+
-      r.materials.map(m=>tools(attachment(m),!used.has(m.id)&&m.owner===user.id?b('移除','removeFile',m.id):'')).join('')+
-      field('label','材料说明')+field('file','PDF、DOCX 或 XLSX，最大 2 MB','','type="file" accept=".pdf,.docx,.xlsx"')+
-      tools(b('上传材料','uploadFile',i))+'</div></details>'+feedback)
-  }).join('')
+  return plansView(ctx,people,active,records,attachment)
 }
 
 export async function archives(ctx){

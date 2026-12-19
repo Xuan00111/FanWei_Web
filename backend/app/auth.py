@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import database, timestamp
-from .directory import identity
+from .directory import identity, prototype_directory
 from .models import Login, Report, User
 from .common import get_or_404, require_project_staff
 
@@ -75,7 +75,15 @@ def capabilities():
 def demo_users(db: Session = Depends(database)):
     if not settings.demo:
         raise HTTPException(404)
-    return [public_user(user) for user in db.scalars(select(User).where(User.active.is_(True)).order_by(User.id))]
+    users = list(db.scalars(select(User).where(User.active.is_(True)).order_by(User.id)))
+    if prototype_directory(db):
+        from .prototype import snapshot
+        data = snapshot()
+        order = {uid: i for i, uid in enumerate(data["accounts"])}
+        # Retain accounts added by local testers after the initial import.
+        others = {u["id"] for u in data["people"]} - order.keys()
+        users = sorted((u for u in users if u.id not in others), key=lambda u: order.get(u.id, len(order)))
+    return [public_user(user) for user in users]
 
 @router.post("/demo/{user_id}")
 def demo_login(user_id: str, response: Response, db: Session = Depends(database)):

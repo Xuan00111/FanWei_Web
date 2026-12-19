@@ -1,14 +1,27 @@
 import { request } from './api.ts'
 
+// Only the review pages require project staff. A supervisor's own nominations
+// and an employee's questionnaires are separate tasks.
+export function visibleMessages(user, items) {
+  if (['hr','admin'].includes(user.role)) return items
+  return items.filter(m => !['rel-hr','relations','scores'].includes(m.page) &&
+    (m.page !== 'todo' || user.role === 'manager'))
+}
+
+export async function unreadCount(user) {
+  if (['hr','admin'].includes(user.role)) return (await request('/messages?summary=true')).unread
+  return visibleMessages(user, (await request('/messages')).items).filter(m => !m.read_at).length
+}
+
 export function updateBadge(count) {
   const badge = document.querySelector('[data-inbox] span')
   if (badge) badge.textContent = count == null ? '—' : String(count)
 }
 
-export async function inbox({ action, messages }) {
+export async function inbox({ action, messages, user }) {
   const { esc, btn } = window.App
-  const data = messages || await request('/messages')
-  updateBadge(data.unread)
+  const data = {items: visibleMessages(user, (messages || await request('/messages')).items)}
+  updateBadge(data.items.filter(m => !m.read_at).length)
   async function seen(row) {
     if (row.read_at) return
     const result = await request('/messages/read','PUT',{id:row.id})

@@ -3,6 +3,8 @@ import os
 import tempfile
 import time
 import unittest
+from contextlib import contextmanager
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -17,6 +19,13 @@ for variable in ("DATABASE_HOST", "OA_DELIVERY_URL", "AI_ENABLED"):
 
 from app.db import engine
 from app.main import app
+from workflow_fixture import seed
+
+# The workflow suite uses a tiny four-question case independent of the demo roster.
+@contextmanager
+def workflow_client():
+    with patch("app.main.seed", seed), TestClient(app) as client:
+        yield client
 
 # Individual B/C modules also import this shared fixture without running this
 # module's tearDownClass. Close SQLite handles before tempdir cleanup on Windows.
@@ -24,7 +33,7 @@ atexit.register(engine.dispose)
 
 class ReportReleaseWorkflow(unittest.TestCase):
     def test_customer_confirmation_manual_default_and_auto_exception(self):
-        with TestClient(app) as client:
+        with workflow_client() as client:
             def call(method, path, payload=None, status=200):
                 response = client.request(method, "/api" + path, json=payload)
                 self.assertEqual(response.status_code, status, response.text)
@@ -101,7 +110,7 @@ class ReportReleaseWorkflow(unittest.TestCase):
             call("GET", f"/reports/{ids['subject-one']}", status=404)
 
     def test_project_retains_question_bank_version_and_reviews_before_issuing(self):
-        with TestClient(app) as client:
+        with workflow_client() as client:
             def call(method, path, payload=None, status=200):
                 response = client.request(method, "/api" + path, json=payload)
                 self.assertEqual(response.status_code, status, response.text)
