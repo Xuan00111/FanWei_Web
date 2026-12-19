@@ -2,7 +2,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import Audit, Participant, Project, User
+from .models import Audit, Participant, Project, ProjectOfficer, User
 
 def get_or_404(db: Session, cls, key):
     instance = db.get(cls, key)
@@ -15,6 +15,26 @@ def audit(db: Session, actor: str, action: str, reference: str, detail: str = ""
 
 def is_staff(user: User) -> bool:
     return user.role in {"hr", "admin"}
+
+def managed_projects(user):
+    return select(ProjectOfficer.project_id).where(ProjectOfficer.user_id == user.id)
+
+
+def project_staff(db, user, project):
+    return bool(is_staff(user) and user.active and db.get(ProjectOfficer, (project, user.id)))
+
+
+def require_project_staff(db, user, project):
+    if not project_staff(db, user, project):
+        audit(db, user.id, "拒绝未分配项目操作", project)
+        db.commit()
+        raise HTTPException(404, "项目不存在或未分配给当前账号")
+
+
+def reviewers(db, project):
+    return db.scalars(select(User.id).join(ProjectOfficer, ProjectOfficer.user_id == User.id)
+                      .where(ProjectOfficer.project_id == project, User.role == "hr", User.active.is_(True)))
+
 
 def manages(db: Session, user: User, subject: str) -> bool:
     if is_staff(user):

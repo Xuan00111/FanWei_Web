@@ -124,7 +124,7 @@ class OAIntegration(unittest.TestCase):
         cycle_once()
         self.assertEqual(self.oa.get(inbox).json(), [])
         self.login("hr-demo")
-        self.client.post(f"{path}/anomalies/{task}/resend").raise_for_status()
+        self.client.post(f"{path}/anomalies/{task}/resend", json={"reason": "请重新评价"}).raise_for_status()
         cycle_once()
         events = self.oa.get("/events").json()
         complete, = [row for row in events if row["event"] == "task_complete"]
@@ -161,6 +161,9 @@ class OAIntegration(unittest.TestCase):
         with self.sessions.begin() as db:
             db.add_all([User(id="second-hr", role="hr", name="模拟复核", department="模拟"),
                         User(id="inactive-hr", role="hr", name="停用", department="模拟", active=False)])
+            from app.models import ProjectOfficer
+            db.flush()
+            db.add(ProjectOfficer(project_id="demo-project", user_id="second-hr", granted_by="admin-demo"))
             row = db.scalar(select(Task).where(Task.status == "pending"))
             row.status, row.disposition, row.attempt, row.flags = "submitted", "pending", 2, []
             row.answers = {"q4": "不能进入消息"}
@@ -279,7 +282,7 @@ class OAIntegration(unittest.TestCase):
 
     def test_network_backoff_and_business_rejection(self):
         with self.sessions.begin() as db:
-            enqueue(db, "test", "task_cancel", "subject-one", {"task_id": "t1", "attempt": 1})
+            enqueue(db, "test", "task_cancel", "subject-one", {"project_id": "demo-project", "task_id": "t1", "attempt": 1})
         with patch("app.integrations.httpx.post", side_effect=httpx.ReadTimeout("timeout")) as send:
             cycle_once()
             cycle_once()

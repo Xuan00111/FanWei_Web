@@ -56,9 +56,36 @@ class ReviewFlow(CProjectCase):
 
     def decide(self, action, attempt, status=200, key=None, **extra):
         self.login("hr-demo")
+        if action in {"resend", "excluded"}:
+            extra.setdefault("reason", "按复核记录处理")
         headers = {"Idempotency-Key": key} if key else {}
         return self.api("POST", PROJECT + f"/anomalies/{self.task}/{action}",
                         {"attempt": attempt, **extra}, status, headers=headers)
+
+    def test_appeal_note_stays_internal_and_bound_to_review_round(self):
+        self.configure(min_seconds=600)
+        self.answer(RATINGS)
+        notes = PROJECT + "/appeal-notes"
+        path = notes + "/" + self.task
+        body = {"attempt": 1, "text": "内部核对记录"}
+        self.api("GET", notes, status=403)
+        self.api("POST", path, body, 403)
+        self.login("hr-demo")
+        self.api("POST", path, {**body, "text": "   "}, 422)
+        self.api("POST", path, {**body, "attempt": 2}, 409)
+        for _ in range(2):
+            self.api("POST", path, body, headers={"Idempotency-Key": "same-note"})
+        self.assertEqual(self.api("GET", PROJECT + "/anomalies")[0]["disposition"], "pending")
+        self.decide("resend", 1, reason="请重新填写")
+        self.api("POST", path, body, 409)
+        note, = self.api("GET", notes)
+        self.assertEqual((note["task"], note["attempt"], note["text"]), (self.task, 1, body["text"]))
+        self.assertNotIn(body["text"], str(self.api("GET", "/audit")))
+        self.login("rater-demo")
+        form = self.api("GET", f"/tasks/{self.task}")
+        self.assertEqual(form["return_reason"], "请重新填写")
+        self.assertNotIn(body["text"], str(form))
+        self.assertNotIn(body["text"], str(self.api("GET", "/messages")))
 
     def test_repeated_return_clean_resubmission_and_stale_hr(self):
         self.configure(min_seconds=600, blank_subjective_ids=["q4"])
@@ -77,6 +104,11 @@ class ReviewFlow(CProjectCase):
         self.login("rater-demo")
         form = self.api("GET", f"/tasks/{self.task}")
         self.assertEqual((form["answers"], form["started_at"], form["rework_mode"]), ({}, None, FULL))
+        with self.sessions() as db:
+            self.assertEqual(form["return_reason"], db.get(SubmissionReview, (self.task, 1)).reason)
+        self.login("peer-demo")
+        self.api("GET", f"/tasks/{self.task}", status=404)
+        self.login("rater-demo")
         self.answer(RATINGS, attempt=1, status=409)
         self.answer(RATINGS, revision=None, status=409)
         self.answer({"q1": 4}, submit=False)
@@ -126,6 +158,7 @@ class ReviewFlow(CProjectCase):
         form = self.api("GET", path)
         self.assertEqual([q["id"] for q in form["items"]], ["q4"])
         self.assertEqual(form["rework_mode"], TEXT_ONLY)
+        self.assertEqual(form["return_reason"], "补充建议")
         self.answer({"q1": 5, "q4": "补充"}, status=400)
         self.answer({"q5": "修改"}, submit=False, status=400)
         self.answer({"q4": "草稿"}, submit=False)
@@ -224,7 +257,10 @@ class ReviewFlow(CProjectCase):
         self.answer(RATINGS)
         self.login("hr-demo")
         path = PROJECT + f"/anomalies/{self.task}/"
-        self.api("POST", path + "resend")
+        for decision in ("resend", "excluded"):
+            self.api("POST", path + decision, status=422)
+            self.api("POST", path + decision, {"reason": "  "}, status=422)
+        self.api("POST", path + "resend", {"reason": "请核对"})
         progress = next(p for p in self.api("GET", PROJECT + "/progress") if p["id"] == "subject-one")
         self.assertEqual((progress["submitted"], progress["ever_submitted"], progress["refill"]), (3, 4, 1))
         self.answer(RATINGS)
@@ -236,7 +272,7 @@ class ReviewFlow(CProjectCase):
         self.api("POST", path + "valid?attempt=2", {"attempt": 1}, status=422)
         second, = self.api("GET", PROJECT + "/anomalies")
         self.assertEqual((second["attempt"], second["disposition"]), (2, "pending"))
-        self.api("POST", path + "excluded?attempt=2")
+        self.api("POST", path + "excluded?attempt=2", {"reason": "复核后不计分"})
 
     def test_submission_receipt_and_queued_notice_are_attempt_scoped(self):
         from app.delivery import cycle_once

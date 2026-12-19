@@ -1,6 +1,8 @@
 """Assessment-owned metadata, staffing rules and task issuance."""
 
 from collections import Counter
+from datetime import datetime, timedelta, timezone
+import re
 
 from fastapi import HTTPException
 from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON, UniqueConstraint, func, select
@@ -68,6 +70,22 @@ class ReminderSchedule(Base):
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
     days_before: Mapped[list[int]] = mapped_column(JSON)
 
+
+class ReminderWindow(Base):
+    __tablename__ = "assessment_reminder_windows"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    config: Mapped[dict] = mapped_column(JSON)
+
+def notification_policy(db, project_id):
+    row = db.get(ReminderWindow, project_id)
+    return row.config if row else {}
+
+
+class AssignmentSchedule(Base):
+    __tablename__ = "assignment_reminder_schedule"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    days_before: Mapped[list[int]] = mapped_column(JSON)
+
 class QuestionBankSettings(Base):
     __tablename__ = "assessment_bank_settings"
     bank_id: Mapped[str] = mapped_column(ForeignKey("question_banks.id"), primary_key=True)
@@ -98,16 +116,56 @@ def direct_manager(db, subject_id):
     manager = db.get(User, subject.manager_id) if subject and subject.manager_id else None
     return manager if manager and manager.active else None
 
+# Relation is the rater's role. The message describes the subject from that rater's perspective.
+TASK_MESSAGES = {
+    "task_down": "《{项目名}》请完成对您上级【{被评价人}】的 360 行为评分。截止时间：{截止时间}。",
+    "task_up": "《{项目名}》请完成对您下属【{被评价人}】的 360 行为评分。截止时间：{截止时间}。",
+    "task_peer": "《{项目名}》请完成对您同级同事【{被评价人}】的 360 行为评分。截止时间：{截止时间}。",
+    "task_self": "《{项目名}》【{被评价人}】，请完成您的 360 行为自评。截止时间：{截止时间}。",
+}
+
+def task_message(project, task, subject_name, end, *, reminder=False):
+    templates = project.notice_templates or {}
+    key = "task_" + task.relation
+    body = templates.get(key, "").strip() or TASK_MESSAGES[key]
+    extra = templates.get("reminder" if reminder else "task", "").strip()
+    until = (datetime.fromisoformat(end).astimezone(timezone(timedelta(hours=8)))
+             .strftime("%Y-%m-%d %H:%M（北京时间）") if end else "未设置")
+    values = {"被评价人": subject_name, "项目名": project.name, "截止时间": until}
+    text = f"第 {task.attempt} 轮 · {body}" + (f"\n{extra}" if extra else "")
+    # A shortened custom template must still identify the task in a stand-alone notification.
+    if "{项目名}" not in text:
+        text += " 项目：《{项目名}》。"
+    relation = {"up": "下属", "down": "上级", "peer": "同级", "self": "自评"}[task.relation]
+    if "{被评价人}" not in text or relation not in text:
+        text += f" 评价对象：{relation}【{{被评价人}}】。"
+    if "{截止时间}" not in text:
+        text += " 截止时间：{截止时间}。"
+    # One pass: names and project titles may themselves contain braces.
+    return re.sub(r"\{(被评价人|项目名|截止时间)\}", lambda m: values[m[1]], text)
+
 def issue_tasks(db, project: Project, tasks: list[Task]):
+    from .assessment_policy import expiry_map
+
+    if not tasks:
+        return
+    channel = notification_policy(db, project.id).get("release_channel", "oa")
+    extensions = expiry_map(db, project)
+    names = dict(db.execute(select(User.id, User.name).where(
+        User.id.in_({task.subject_id for task in tasks}))).all())
     for task in tasks:
+        end = max(project.end_at or "", extensions.get(task.id, ""))
         enqueue(db, f"task:{task.id}:{task.attempt}", "task_create", task.rater_id, {
             "task_id": task.id, "project_id": project.id, "attempt": task.attempt,
-            "message": project.notice_templates.get("task", ""), "url": link_to("survey", task.id),
+            **({"title": project.notice_templates["task_title"]} if project.notice_templates.get("task_title") else {}),
+            **({"channel": channel} if channel != "oa" else {}),
+            "message": task_message(project, task, names[task.subject_id], end), "url": link_to("survey", task.id),
         })
 
-def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str):
+def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str, title: str = "", *, channel="oa"):
     enqueue(db, key, "relation_assignment", manager.id, {
-        "project_id": project.id, "subject_id": subject_id, "message": message,
+        **({"channel": "inbox"} if channel == "inbox" else {}),
+        "project_id": project.id, "subject_id": subject_id, "message": message, **({"title": title} if title else {}),
         "url": link_to("todo", subject_id, project=project.id),
     })
 

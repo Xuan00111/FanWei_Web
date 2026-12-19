@@ -1,0 +1,3257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>360人才测评系统 · 移动端原型（独立单文件）</title>
+<style>
+:root{
+  --brand:#1f4e79; --brand-2:#2e6da4; --brand-3:#eef3f9; --brand-4:#dbe6f2;
+  --ok:#2e8b57; --ok-bg:#eaf6ef; --warn:#c77b12; --warn-bg:#fdf4e3;
+  --err:#c0392b; --err-bg:#fdecea; --info:#2e6da4; --info-bg:#eef3f9;
+  --text:#1f2933; --text-2:#52606d; --text-3:#7b8794;
+  --line:#e1e7ee; --line-2:#cfd8e3; --bg:#f4f6f9; --card:#fff;
+  --radius:6px; --shadow:0 1px 3px rgba(16,32,56,.08); --shadow-2:0 8px 28px rgba(16,32,56,.18);
+  --mono:Consolas,"Courier New",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:"Microsoft YaHei","PingFang SC",-apple-system,sans-serif;font-size:14px;line-height:1.6;color:var(--text);background:var(--bg)}
+a{color:var(--brand-2);text-decoration:none;cursor:pointer}
+button{font-family:inherit}
+input,select,textarea{font-family:inherit;font-size:14px}
+
+/* ---------- 布局 ---------- */
+.topbar{height:56px;background:var(--brand);color:#fff;display:flex;align-items:center;padding:0 20px;position:sticky;top:0;z-index:50;white-space:nowrap}
+.topbar .logo{font-size:17px;font-weight:700;letter-spacing:.5px;flex-shrink:0}
+.topbar .logo span{opacity:.7;font-weight:400;font-size:12px;margin-left:8px}
+.topbar .logo span.brand-logo{opacity:1;margin-left:0}
+.topbar .logo span.sys-name{opacity:1;font-weight:700;font-size:17px;letter-spacing:.5px;margin-left:0}
+.topbar .proj{margin-left:20px;font-size:13px;opacity:.85;padding-left:16px;border-left:1px solid rgba(255,255,255,.25);overflow:hidden;text-overflow:ellipsis;min-width:0}
+.topbar .right{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:13px;flex-shrink:0;padding-left:16px}
+.role-switch{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.12);padding:4px 10px;border-radius:14px}
+.role-switch select{background:transparent;border:none;color:#fff;font-size:13px;outline:none;cursor:pointer;max-width:190px}
+.role-switch select option{color:#222}
+.topbar .me{display:flex;align-items:center;gap:8px}
+.topbar .me-role{display:block;font-size:11px;opacity:.75;line-height:1.3}
+.topbar .logout{margin-left:4px;color:#fff;opacity:.75;font-size:12.5px;border-left:1px solid rgba(255,255,255,.25);padding-left:10px;cursor:pointer}
+.topbar .logout:hover{opacity:1}
+.topbar .bell{color:#fff;background:rgba(255,255,255,.12);padding:4px 12px;border-radius:14px;display:flex;align-items:center;gap:6px;cursor:pointer}
+.topbar .bell:hover{background:rgba(255,255,255,.22)}
+.topbar .bell .badge{background:#f0a500;color:#3b2a00;font-size:11px;border-radius:9px;padding:0 6px;line-height:16px;font-weight:700}
+.avatar{width:28px;height:28px;border-radius:50%;background:#fff;color:var(--brand);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.demo-flag{background:#f0a500;color:#3b2a00;font-size:11px;padding:2px 8px;border-radius:10px;font-weight:700}
+@media(max-width:1440px){.topbar .logo>span:not(.brand-logo):not(.sys-name){display:none}}
+@media(max-width:1200px){.topbar .proj{display:none}}
+@media(max-width:1060px){.demo-flag{display:none}}
+
+.layout{display:flex;min-height:calc(100vh - 56px)}
+.sidebar{width:210px;background:#fff;border-right:1px solid var(--line);padding:12px 0;flex-shrink:0}
+/* 一级类目：字号更大、加粗，与二级菜单项形成层级差 */
+.sidebar .grp{font-size:15px;font-weight:700;color:var(--text);padding:14px 20px 6px;letter-spacing:.5px}
+.sidebar a{display:flex;align-items:center;justify-content:space-between;padding:8px 20px 8px 26px;color:var(--text-2);font-size:13px;border-left:3px solid transparent}
+.sidebar a:hover{background:var(--brand-3);color:var(--brand)}
+.sidebar a.on{background:var(--brand-3);color:var(--brand);border-left-color:var(--brand);font-weight:700}
+.sidebar a .badge{background:var(--err);color:#fff;font-size:11px;border-radius:9px;padding:0 6px;line-height:16px}
+.sidebar a .badge.gray{background:var(--line-2);color:var(--text-2)}
+.main{flex:1;padding:20px 24px 60px;min-width:0}
+.page-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}
+.page-head h1{font-size:19px;margin:0;font-weight:700}
+.page-head .sub{font-size:12.5px;color:var(--text-3);margin-top:3px}
+.page-head .actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.crumb{font-size:12.5px;color:var(--text-3);margin-bottom:8px}
+.crumb a{color:var(--text-3)}
+.crumb a:hover{color:var(--brand)}
+
+/* ---------- 通用组件 ---------- */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 18px;margin-bottom:14px}
+.card>h3{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}
+.card>h3 .more{margin-left:auto;font-size:12.5px;font-weight:400}
+.card .hint{font-size:12.5px;color:var(--text-3);margin:-6px 0 12px}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g4{grid-template-columns:repeat(4,1fr)}
+.g5{grid-template-columns:repeat(5,1fr)}
+.g6{grid-template-columns:repeat(6,1fr)}
+@media(max-width:1000px){.g4,.g5,.g6{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:820px){.g2,.g3,.g4,.g5,.g6{grid-template-columns:1fr}}
+
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);background:#fff;color:var(--text);padding:6px 14px;border-radius:var(--radius);cursor:pointer;font-size:13.5px;line-height:1.5;white-space:nowrap}
+.btn:hover{border-color:var(--brand-2);color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.primary:hover{background:var(--brand-2);color:#fff}
+.btn.danger{color:var(--err);border-color:#e8b9b4}
+.btn.danger:hover{background:var(--err-bg)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--brand-2)}
+.btn.sm{padding:3px 10px;font-size:12.5px}
+.btn[disabled],.btn.disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
+.btn-link{background:none;border:none;color:var(--brand-2);cursor:pointer;font-size:13px;padding:0 4px}
+.btn-link:hover{text-decoration:underline}
+
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid transparent;white-space:nowrap}
+.tag.ok{background:var(--ok-bg);color:var(--ok);border-color:#bfe3cd}
+.tag.warn{background:var(--warn-bg);color:var(--warn);border-color:#f0d9a8}
+.tag.err{background:var(--err-bg);color:var(--err);border-color:#f2c3be}
+.tag.info{background:var(--info-bg);color:var(--info);border-color:#c5d8ec}
+.tag.gray{background:#f1f4f7;color:var(--text-2);border-color:var(--line)}
+.tag.solid{background:var(--brand);color:#fff}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.dot.red{background:var(--err)} .dot.yellow{background:#f0a500} .dot.green{background:var(--ok)} .dot.gray{background:var(--line-2)}
+
+table.tbl{width:100%;min-width:640px;border-collapse:collapse;font-size:13.5px}
+table.tbl th,table.tbl td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:middle}
+table.tbl th{background:#f7f9fb;color:var(--text-2);font-weight:700;font-size:12.5px;white-space:nowrap}
+table.tbl tbody tr:hover{background:#fafcfe}
+table.tbl td.num,table.tbl th.num{text-align:right;font-variant-numeric:tabular-nums}
+table.tbl td.act{white-space:nowrap}
+/* 操作列按钮组：固定宽度 + 自动换行，避免整列被按钮撑宽 */
+table.tbl td.act .ops{display:flex;flex-direction:column;gap:5px;width:232px;white-space:normal}
+table.tbl td.act .ops-row{display:flex;flex-wrap:wrap;gap:5px}
+table.tbl td.act .ops-row .btn.sm{padding:3px 9px}
+.tbl-wrap{overflow-x:auto}
+
+.stat{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+.stat .v{font-size:26px;font-weight:700;color:var(--brand);line-height:1.2}
+.stat .l{font-size:12.5px;color:var(--text-3);margin-top:2px}
+.stat .d{font-size:12px;color:var(--text-3);margin-top:4px}
+
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:13px;margin-bottom:12px;border:1px solid;display:block;line-height:1.7}
+.alert.info{background:var(--info-bg);border-color:#c5d8ec;color:#1c4b73}
+.alert.warn{background:var(--warn-bg);border-color:#f0d9a8;color:#8a5a08}
+.alert.err{background:var(--err-bg);border-color:#f2c3be;color:#96291d}
+.alert.ok{background:var(--ok-bg);border-color:#bfe3cd;color:#1f6a41}
+.alert b{font-weight:700}
+
+.progress{height:8px;background:#edf1f6;border-radius:4px;overflow:hidden}
+.progress>i{display:block;height:100%;background:var(--brand-2);border-radius:4px;transition:width .25s}
+.progress.ok>i{background:var(--ok)} .progress.warn>i{background:#f0a500} .progress.err>i{background:var(--err)}
+
+.form-row{display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.form-row>label{width:110px;color:var(--text-2);font-size:13.5px;flex-shrink:0}
+.form-row .ctl{flex:1;min-width:220px}
+input[type=text],input[type=date],input[type=number],input[type=datetime-local],select,textarea{
+  border:1px solid var(--line-2);border-radius:var(--radius);padding:6px 10px;background:#fff;color:var(--text);width:100%}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand-2);box-shadow:0 0 0 2px rgba(46,109,164,.14)}
+textarea{resize:vertical;min-height:76px;line-height:1.6}
+.inline{display:inline-flex;align-items:center;gap:6px}
+input[type=checkbox],input[type=radio]{width:auto;margin:0;accent-color:var(--brand)}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.toolbar .sp{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:var(--radius);overflow:hidden}
+.seg button{border:none;background:#fff;padding:5px 12px;font-size:13px;cursor:pointer;color:var(--text-2);border-right:1px solid var(--line)}
+.seg button:last-child{border-right:none}
+.seg button.on{background:var(--brand);color:#fff}
+.empty{text-align:center;color:var(--text-3);padding:36px 0;font-size:13.5px}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:13.5px}
+.kv dt{color:var(--text-3)} .kv dd{margin:0}
+.mono{font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+pre.code{background:#f6f8fa;border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;font-family:var(--mono);font-size:12.5px;overflow:auto;margin:8px 0;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+hr.sep{border:none;border-top:1px dashed var(--line-2);margin:14px 0}
+
+/* ---------- 弹窗 ---------- */
+.mask{position:fixed;inset:0;background:rgba(16,32,56,.45);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal{background:#fff;border-radius:8px;box-shadow:var(--shadow-2);width:560px;max-width:100%;max-height:88vh;display:flex;flex-direction:column}
+.modal.wide{width:820px} .modal.xwide{width:1040px} .modal.narrow{width:420px}
+.modal .mh{padding:14px 18px;border-bottom:1px solid var(--line);font-weight:700;display:flex;align-items:center}
+.modal .mh .x{margin-left:auto;cursor:pointer;color:var(--text-3);font-size:18px;line-height:1}
+.modal .mh .x:hover{color:var(--text)}
+.modal .mb{padding:16px 18px;overflow:auto}
+.modal .mf{padding:12px 18px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;background:#fafbfc;border-radius:0 0 8px 8px}
+.drawer-mask{position:fixed;inset:0;background:rgba(16,32,56,.35);z-index:100}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:520px;max-width:94vw;background:#fff;z-index:101;box-shadow:var(--shadow-2);display:flex;flex-direction:column}
+.drawer .mh{padding:14px 18px;border-bottom:1px solid var(--line);font-weight:700;display:flex;align-items:center}
+.drawer .mb{padding:16px 18px;overflow:auto;flex:1}
+#toast-root{position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;gap:8px;align-items:center}
+.toast{background:#263445;color:#fff;padding:9px 18px;border-radius:20px;font-size:13.5px;box-shadow:var(--shadow-2);animation:pop .18s ease-out}
+.toast.ok{background:#1f6a41} .toast.err{background:#96291d} .toast.warn{background:#8a5a08}
+@keyframes pop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+
+/* ---------- 登录 ---------- */
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#1f4e79,#2e6da4)}
+.login-card{width:400px;background:#fff;border-radius:10px;padding:34px 32px;box-shadow:var(--shadow-2)}
+.login-card h2{margin:0 0 4px;text-align:center;color:var(--brand);font-size:22px}
+.login-card .sub{text-align:center;color:var(--text-3);font-size:13px;margin-bottom:22px}
+.login-card .btn{width:100%;justify-content:center;padding:10px}
+.login-card .roles{margin-top:18px;border-top:1px dashed var(--line-2);padding-top:14px}
+.login-card .roles p{margin:0 0 8px;font-size:12.5px;color:var(--text-3)}
+.login-card .roles .seg{width:100%}
+.login-card .roles .seg button{flex:1;padding:7px 4px;font-size:12.5px}
+
+/* ---------- 员工端 ---------- */
+.todo-card{border:1px solid var(--line);border-left:4px solid var(--line-2);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px;background:#fff;display:flex;gap:16px;align-items:center}
+.todo-card.red{border-left-color:var(--err)} .todo-card.yellow{border-left-color:#f0a500} .todo-card.green{border-left-color:var(--ok)}
+.todo-card .info{flex:1;min-width:0}
+.todo-card .t1{font-size:15px;font-weight:700;margin-bottom:4px}
+.todo-card .t2{font-size:13px;color:var(--text-2);display:flex;gap:16px;flex-wrap:wrap}
+.todo-card .t2 b{color:var(--text)}
+.anon-bar{background:var(--info-bg);border:1px solid #c5d8ec;color:#1c4b73;border-radius:var(--radius);padding:10px 14px;font-size:13px;margin-bottom:14px;display:flex;gap:8px;align-items:flex-start}
+.q-item{border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px;background:#fff}
+.q-item.unanswered{border-color:#f2c3be;background:#fffafa}
+.q-item .qt{font-size:14.5px;margin-bottom:10px}
+.q-item .qt .no{color:var(--brand);font-weight:700;margin-right:6px}
+.q-item .qt .req{color:var(--err);margin-left:4px}
+.opts{display:flex;gap:8px;flex-wrap:wrap}
+.opt{border:1px solid var(--line-2);border-radius:var(--radius);padding:7px 14px;cursor:pointer;font-size:13.5px;background:#fff;user-select:none}
+.opt:hover{border-color:var(--brand-2);background:var(--brand-3)}
+.opt.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+.opt.na.on{background:var(--text-3);border-color:var(--text-3)}
+.bars-box{background:#f7f9fb;border:1px dashed var(--line-2);border-radius:var(--radius);padding:10px 14px;margin-top:10px;font-size:13px}
+.bars-box div{margin:5px 0}
+.bars-box b{display:inline-block;width:44px;color:var(--brand)}
+.sec-title{display:flex;align-items:center;gap:10px;margin:22px 0 10px;font-size:15px;font-weight:700;color:var(--brand)}
+.sec-title:before{content:"";width:4px;height:16px;background:var(--brand);border-radius:2px}
+.sec-title .cnt{margin-left:auto;font-size:12.5px;font-weight:400;color:var(--text-3)}
+.sticky-bar{position:sticky;bottom:0;background:rgba(255,255,255,.96);border-top:1px solid var(--line);padding:12px 0;margin-top:18px;display:flex;gap:10px;justify-content:center;backdrop-filter:blur(4px);z-index:20}
+.sticky-bar .btn{padding:8px 28px}
+
+/* 手机模拟 */
+.phone-wrap{display:flex;gap:30px;align-items:flex-start;flex-wrap:wrap}
+.phone{width:375px;height:720px;border:10px solid #20262e;border-radius:34px;background:#fff;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow-2);flex-shrink:0}
+.phone .ph-head{background:var(--brand);color:#fff;padding:10px 14px;font-size:13.5px}
+.phone .ph-body{flex:1;overflow:auto;padding:12px}
+.phone .ph-foot{border-top:1px solid var(--line);padding:8px 12px;display:flex;gap:8px;background:#fafbfc}
+.phone .ph-foot .btn{flex:1;justify-content:center}
+.phone .opt-v{display:block;width:100%;text-align:left;border:1px solid var(--line-2);border-radius:var(--radius);padding:11px 14px;margin-bottom:8px;background:#fff;font-size:14px;cursor:pointer}
+.phone .opt-v.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+.phone .tabbar{display:flex;border-top:1px solid var(--line);background:#fff}
+.phone .tabbar div{flex:1;text-align:center;padding:8px 0;font-size:11.5px;color:var(--text-3)}
+.phone .tabbar div.on{color:var(--brand);font-weight:700}
+.phone-note{flex:1;min-width:280px;font-size:13px;color:var(--text-2)}
+
+/* ---------- 指定评价人 ---------- */
+.rule-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--brand-3);border:1px solid #c5d8ec;border-radius:var(--radius);padding:10px 14px;margin-bottom:14px;font-size:13.5px}
+.rule-bar .need{color:var(--text-2)}
+.rule-bar .st{display:inline-flex;align-items:center;gap:4px;font-weight:700}
+.rule-bar .st.ok{color:var(--ok)} .rule-bar .st.no{color:var(--err)}
+.rel-group{border:1px solid var(--line);border-radius:var(--radius);margin-bottom:12px;overflow:hidden}
+.rel-group .gh{background:#f7f9fb;padding:9px 14px;font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
+.rel-group .gh .st{font-size:12.5px;font-weight:700}
+.rel-group .gh .st.ok{color:var(--ok)} .rel-group .gh .st.no{color:var(--err)}
+.rel-group .gb{padding:4px 14px 10px}
+.pick-list{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:var(--radius)}
+.pick-row{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13.5px}
+.pick-row:last-child{border-bottom:none}
+.pick-row.disabled{background:#fafafa;color:var(--text-3)}
+.pick-row .why{color:var(--warn);font-size:12px;margin-left:auto}
+.pick-row .nm{font-weight:700;min-width:62px}
+.pick-row .meta{color:var(--text-3);font-size:12.5px}
+
+/* ---------- 报告 ---------- */
+.report{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:26px 30px;max-width:980px}
+.report h2{font-size:17px;color:var(--brand);border-left:4px solid var(--brand);padding-left:10px;margin:26px 0 12px}
+.report h2:first-of-type{margin-top:6px}
+.report .sec-note{font-size:12.5px;color:var(--text-3);margin:-6px 0 10px}
+.report-toc{display:flex;gap:6px;flex-wrap:wrap;background:#f7f9fb;border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;margin-bottom:16px;font-size:13px}
+.report-toc a{padding:3px 10px;border-radius:12px;background:#fff;border:1px solid var(--line)}
+.report-toc a:hover{border-color:var(--brand-2);color:var(--brand)}
+.ai-block{border:1px solid #c5d8ec;border-radius:var(--radius);background:#f8fbff;padding:12px 14px;margin-bottom:10px}
+.ai-block .lab{font-size:12px;color:var(--info);font-weight:700;margin-bottom:4px}
+.open-q{border-left:3px solid var(--line-2);padding:4px 0 4px 12px;margin:8px 0;font-size:13.5px}
+.open-q .grp{font-size:12.5px;color:var(--text-3);margin-bottom:4px}
+.diff-pos{color:var(--err);font-weight:700} .diff-neg{color:var(--ok);font-weight:700}
+.legend{display:flex;gap:14px;font-size:12.5px;color:var(--text-2);margin-top:6px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+@media(max-width:900px){.two-col{grid-template-columns:1fr}}
+.split{display:grid;grid-template-columns:1fr 420px;gap:16px;align-items:start}
+@media(max-width:1100px){.split{grid-template-columns:1fr}}
+.editor-toolbar{display:flex;gap:6px;border:1px solid var(--line-2);border-bottom:none;border-radius:var(--radius) var(--radius) 0 0;padding:6px 8px;background:#f7f9fb}
+.editor-toolbar button{border:1px solid transparent;background:none;cursor:pointer;padding:3px 8px;border-radius:4px;font-size:13px}
+.editor-toolbar button:hover{background:#e8eef5}
+.editor-area{border:1px solid var(--line-2);border-radius:0 0 var(--radius) var(--radius);padding:10px 12px;min-height:150px;background:#fff;line-height:1.8}
+
+/* 步骤条 */
+/* 步骤条：圆点与文字都不允许被 flex 挤压；一行放不下时整行横向滚动 */
+.steps{display:flex;align-items:center;margin-bottom:18px;overflow-x:auto;overflow-y:hidden;padding-bottom:4px}
+.steps .st{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-3);flex:0 0 auto;white-space:nowrap}
+.steps .st .n{flex:0 0 24px;width:24px;height:24px;min-width:24px;border-radius:50%;border:1px solid var(--line-2);display:flex;align-items:center;justify-content:center;font-size:12px;background:#fff;line-height:1}
+.steps .st.on{color:var(--brand);font-weight:700}
+.steps .st.on .n{background:var(--brand);border-color:var(--brand);color:#fff}
+.steps .st.done .n{background:var(--ok);border-color:var(--ok);color:#fff}
+.steps .ln{flex:1 1 20px;height:1px;background:var(--line-2);margin:0 12px;min-width:20px}
+
+/* 树 */
+.tree{font-size:13.5px}
+.tree .node{padding:5px 8px;border-radius:4px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.tree .node:hover{background:var(--brand-3)}
+.tree .node.on{background:var(--brand-3);color:var(--brand);font-weight:700}
+.tree .children{margin-left:18px;border-left:1px dashed var(--line-2);padding-left:8px}
+.timeline{border-left:2px solid var(--line-2);margin-left:8px;padding-left:16px}
+.timeline .tl{position:relative;margin-bottom:14px}
+.timeline .tl:before{content:"";position:absolute;left:-22px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--brand-2);border:2px solid #fff}
+.timeline .tl .t{font-size:12px;color:var(--text-3)}
+.scroll-y{max-height:420px;overflow:auto}
+
+/* ---------- 页签 ---------- */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+.tab{padding:8px 16px;font-size:13.5px;color:var(--text-2);cursor:pointer;border:1px solid transparent;border-bottom:none;border-radius:var(--radius) var(--radius) 0 0;margin-bottom:-1px;user-select:none;white-space:nowrap}
+.tab:hover{color:var(--brand);background:var(--brand-3)}
+.tab.on{color:var(--brand);font-weight:700;background:#fff;border-color:var(--line);border-bottom-color:#fff}
+
+/* ---------- 企业 Logo（全站展示：顶栏 / 登录页 / 报告 / 导出） ---------- */
+.brand-logo{display:inline-flex;align-items:center;vertical-align:middle;line-height:0;flex-shrink:0}
+.brand-logo img{display:block;width:auto;max-width:220px;object-fit:contain}
+/* 深色底（顶栏、报告窗口工具条）上加白色底板，保证深藏青 logo 可见 */
+.brand-logo.on-dark{background:#fff;border-radius:4px;padding:3px 7px}
+.topbar .logo{display:flex;align-items:center;gap:10px}
+.topbar .logo .sys-name{opacity:1;font-weight:700;font-size:17px;letter-spacing:.5px;margin-left:0}
+.topbar .logo>span:not(.brand-logo):not(.sys-name){opacity:.7;font-weight:400;font-size:12px;margin-left:0}
+.login-card .brand-top{display:flex;justify-content:center;margin-bottom:14px}
+.login-card .brand-top .brand-logo{padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.report-brand{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.report-brand .brand-logo{padding:4px 8px;border:1px solid var(--line);border-radius:4px;background:#fff}
+.brand-preview{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:14px 16px;border:1px dashed var(--line-2);border-radius:6px;background:#fff}
+.brand-preview .pv{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.brand-preview .pv em{font-style:normal;font-size:12px;color:var(--text-3)}
+.brand-preview .pv .dark{background:var(--brand);padding:10px 14px;border-radius:6px;display:flex;align-items:center}
+
+
+.login-card{width:440px}
+.acct-list{display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto;padding-right:2px}
+.acct{display:block;width:100%;text-align:left;border:1px solid var(--line-2);background:#fff;border-radius:var(--radius);padding:9px 12px;cursor:pointer;font-family:inherit;line-height:1.5}
+.acct:hover{border-color:var(--brand-2);background:var(--brand-3)}
+.acct b{display:block;font-size:14px;color:var(--text)}
+.acct span{display:block;font-size:12px;color:var(--text-3);margin-top:1px}
+.acct em{display:block;font-style:normal;font-size:12px;color:var(--text-2);margin-top:4px}
+
+/* ---------- 报告得分编辑 ---------- */
+.sc-in{border:1px solid var(--line-2);border-radius:4px;background:#fff;font-size:13px;font-variant-numeric:tabular-nums}
+.sc-in:focus{border-color:var(--brand-2);outline:none;box-shadow:0 0 0 2px var(--brand-3)}
+
+/* ---------- 报告水印（导出文件同样加水印） ---------- */
+.report{position:relative;overflow:hidden}
+.report>*:not(.wm-layer){position:relative;z-index:1}
+.report>.wm-layer{position:absolute;inset:0;z-index:0;pointer-events:none;user-select:none;display:flex;flex-wrap:wrap;align-content:space-around;justify-content:space-around;gap:64px 56px;padding:30px;transform:rotate(-16deg) scale(1.3);transform-origin:center center;opacity:.06}
+.report>.wm-layer span{font-size:22px;font-weight:700;color:var(--brand);white-space:nowrap;letter-spacing:2px}
+/* 第二行：下载者工号/姓名水印（导出文件自动叠加） */
+.report>.wm-layer span em{display:block;font-style:normal;font-size:15px;font-weight:600;letter-spacing:1px;margin-top:3px;color:var(--brand)}
+
+/* ---------- 宽表格：右侧固定列 ---------- */
+.tbl th.sticky-r,.tbl td.sticky-r{position:sticky;right:0;background:#fff;box-shadow:-3px 0 6px rgba(15,35,60,.07);z-index:2}
+.tbl thead th.sticky-r{background:#f6f8fa;z-index:3}
+.tbl td.nw,.tbl th.nw{white-space:nowrap}
+
+/* ---------- 计分调整：被评价者选择列表 ---------- */
+.adj-item{padding:7px 10px;border-radius:4px;cursor:pointer;border:1px solid transparent;margin-bottom:2px}
+.adj-item:hover{background:var(--brand-3)}
+.adj-item.on{background:var(--brand-3);border-color:#c5d8ec;color:var(--brand)}
+.adj-item.on b{color:var(--brand)}
+
+/* 计分调整表格：紧凑输入框，列不换行 */
+.adj-tbl{min-width:0 !important}
+.adj-tbl th,.adj-tbl td{padding:7px 5px}
+.adj-tbl .adj-in{width:48px;padding:3px 3px;text-align:right}
+.adj-tbl td.nw{white-space:nowrap}
+
+.adj-grid>*{min-width:0}
+.adj-grid .card{overflow:hidden}
+
+/* ---------- 对比对象选择器（组织架构逐级选择 / 模糊搜索） ---------- */
+.picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.pk-col{border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;background:#fbfcfd;min-width:0}
+.pk-t{font-size:13px;font-weight:600;color:var(--text-2);margin-bottom:8px}
+.pk-cascade{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.pk-arrow{color:var(--text-3);font-size:14px}
+.pk-path{font-size:12.5px;color:var(--text-3);background:#eef2f6;border-radius:999px;padding:3px 10px}
+.pk-col input[type=text]{width:100%;margin-bottom:10px}
+.pk-list{max-height:232px;overflow-y:auto;border:1px solid var(--line);border-radius:var(--radius);background:#fff}
+.pk-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;font-size:12.5px;color:var(--text-2);
+  background:#f4f7fa;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:1}
+.pk-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border-bottom:1px solid #f0f3f7}
+.pk-row:last-child{border-bottom:none}
+.pk-row:hover{background:#f7fafd}
+.pk-row.on{background:#f2f8ff}
+.pk-pick{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:52px;padding:3px 10px;font-size:12.5px;
+  line-height:1.5;border:1px solid var(--line-2);border-radius:var(--radius);background:#fff;color:var(--text);cursor:pointer;white-space:nowrap}
+.pk-pick:hover{border-color:var(--brand-2);color:var(--brand)}
+.pk-pick.on{background:var(--ok-bg);border-color:#bfe3cd;color:var(--ok);font-weight:600}
+.pk-pick.on:hover{border-color:var(--err);color:var(--err)}
+.pk-name{font-size:13px;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-name span{margin-left:8px;font-size:12px;color:var(--text-3)}
+.pk-empty{padding:14px 10px;font-size:12.5px;color:var(--text-3);line-height:1.7;text-align:center}
+.pk-more{padding:8px 10px;font-size:12px;color:var(--text-3);text-align:center;background:#fafcfe}
+.pk-sel{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.pk-sel-t{font-size:13px;color:var(--text-2)}
+.pk-sel-op{margin-left:auto}
+.pk-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px 4px 10px;border:1px solid #cfe0f0;background:#f2f8ff;
+  border-radius:999px;font-size:13px;color:var(--brand)}
+.pk-chip i{font-style:normal;font-size:12px;color:var(--text-3)}
+.pk-chip a{cursor:pointer;color:var(--text-3);font-size:12px;line-height:1}
+.pk-chip a:hover{color:var(--err)}
+
+/* ---------- 移动端原型（我的工作） ---------- */
+.phone .mback{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;
+  background:rgba(255,255,255,.18);font-size:17px;line-height:1;cursor:pointer;flex-shrink:0}
+.phone .mback:hover{background:rgba(255,255,255,.3)}
+.phone .mme{display:flex;align-items:center;gap:10px;background:var(--brand-3);border:1px solid #c5d8ec;border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.phone .mme .avatar{width:36px;height:36px;font-size:15px;background:var(--brand);color:#fff}
+.phone .mme .n{font-size:15px;font-weight:700;color:var(--text)}
+.phone .mme .d{font-size:12px;color:var(--text-3)}
+.phone .mstat{display:flex;gap:8px;margin-bottom:4px}
+.phone .mstat>div{flex:1;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;text-align:center}
+.phone .mstat .v{font-size:20px;font-weight:700;color:var(--brand);line-height:1.3}
+.phone .mstat .l{font-size:12px;color:var(--text-2)}
+.phone .msec{display:flex;align-items:center;gap:6px;margin:14px 0 8px;font-size:13.5px;font-weight:700;color:var(--brand)}
+.phone .msec:before{content:"";width:3px;height:13px;background:var(--brand);border-radius:2px}
+.phone .msec .cnt{margin-left:auto;font-size:11.5px;font-weight:400;color:var(--text-3)}
+.phone .mcard{border:1px solid var(--line);border-radius:8px;background:#fff;padding:10px 12px;margin-bottom:8px}
+.phone .mcard .t1{font-size:14px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}
+.phone .mcard .t2{font-size:12.5px;color:var(--text-2);line-height:1.7}
+.phone .mcard .t3{font-size:12px;color:var(--text-3);margin-top:3px}
+.phone .mcard .row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.phone .mrow{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #f0f3f7}
+.phone .mrow:last-child{border-bottom:none}
+.phone .mrow .nm{font-size:13.5px;font-weight:600}
+.phone .mrow .meta{font-size:12px;color:var(--text-3)}
+.phone .mempty{text-align:center;color:var(--text-3);font-size:12.5px;padding:18px 8px}
+.phone .mrule{background:var(--brand-3);border:1px solid #c5d8ec;border-radius:8px;padding:8px 10px;font-size:12px;
+  color:#1c4b73;line-height:1.8;margin-bottom:8px}
+.phone .mrule .st{font-weight:700}
+.phone .mrule .st.ok{color:var(--ok)} .phone .mrule .st.no{color:var(--err)}
+.phone .manon{background:#eef3f9;border:1px solid #c5d8ec;color:#1c4b73;border-radius:6px;padding:8px 10px;font-size:12px;margin-bottom:10px}
+.phone .mtag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:400;background:#eef2f6;color:var(--text-2);white-space:nowrap}
+.phone .mtag.ok{background:var(--ok-bg);color:var(--ok)}
+.phone .mtag.err{background:var(--err-bg);color:var(--err)}
+.phone .mtag.warn{background:var(--warn-bg);color:var(--warn)}
+.phone .mtag.info{background:var(--info-bg);color:var(--info)}
+.phone .mtag.gray{background:#eef2f6;color:var(--text-2)}
+.phone .mbtn{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 14px;border:1px solid var(--line-2);
+  border-radius:var(--radius);background:#fff;color:var(--text);font-size:13.5px;cursor:pointer;white-space:nowrap}
+.phone .mbtn:hover{border-color:var(--brand-2);color:var(--brand)}
+.phone .mbtn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+.phone .mbtn.primary:hover{background:var(--brand-2);color:#fff}
+.phone .mbtn.danger{color:var(--err);border-color:#f0c4bf}
+.phone .mbtn.sm{min-height:30px;padding:0 10px;font-size:12.5px}
+.phone .mbtn.block{display:flex;width:100%}
+.phone .ph-foot .mbtn{flex:1;min-height:44px}
+.phone .minput,.phone .msel,.phone .mta{width:100%;border:1px solid var(--line-2);border-radius:var(--radius);background:#fff;
+  font-size:13.5px;color:var(--text);padding:8px 10px;margin-bottom:8px}
+.phone .mta{min-height:110px;resize:vertical;line-height:1.7}
+.phone .mpickrow{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--line);border-radius:var(--radius);
+  margin-bottom:6px;font-size:13px;background:#fff}
+.phone .mpickrow.on{border-color:var(--brand-2);background:#f2f8ff}
+.phone .mpickrow.dis{background:#fafafa;color:var(--text-3)}
+.phone .mpickrow .ck{width:18px;height:18px;border:1px solid var(--line-2);border-radius:4px;display:flex;align-items:center;
+  justify-content:center;font-size:12px;flex-shrink:0;background:#fff;color:#fff}
+.phone .mpickrow.on .ck{background:var(--brand-2);border-color:var(--brand-2)}
+.phone .mpickrow .nm{font-size:13.5px;font-weight:600}
+.phone .mpickrow .meta{font-size:12px;color:var(--text-3)}
+.phone .mpickrow .why{margin-left:auto;font-size:11.5px;color:var(--warn);text-align:right}
+.phone .mcfm{border:1px solid #f0d9a8;background:#fdf8ec;border-radius:8px;padding:10px 12px;margin-top:10px}
+.phone .mcfm .t{font-size:13.5px;font-weight:700;color:#8a5a08;margin-bottom:4px}
+.phone .mcfm .x{font-size:12.5px;color:var(--text-2);line-height:1.7}
+.phone .tabbar div{position:relative;cursor:pointer;padding:10px 0}
+.phone .tabbar .mbadge{position:absolute;top:4px;right:calc(50% - 24px);background:#f0a500;color:#3b2a00;font-size:10px;
+  border-radius:8px;padding:0 5px;line-height:14px;font-weight:700}
+
+/* ---------- 移动端独立版外壳 ---------- */
+.mshell{max-width:1180px;margin:0 auto;padding:18px 20px 60px}
+.mshell-top{margin-bottom:16px}
+.mshell-title{font-size:19px;font-weight:700;color:#1f4e79;display:flex;align-items:center;gap:10px}
+.mshell-sub{font-size:12.5px;color:#7b8794;margin-top:4px}
+
+/* ---------- 测评对象池（新建项目 · 对象与题本） ---------- */
+.pool-box{border:1px solid var(--line-2);border-radius:var(--radius);background:#fafcfe;
+  padding:18px 14px 12px;min-height:92px;display:flex;flex-wrap:wrap;gap:18px 12px;align-content:flex-start}
+.pool-chip{position:relative;display:inline-flex;align-items:center;padding:6px 14px;border:1px solid #cfe0f0;
+  background:#fff;border-radius:6px;font-size:13.5px;color:var(--text);line-height:1.4;white-space:nowrap}
+.pool-chip a{position:absolute;top:-8px;right:-8px;width:18px;height:18px;line-height:17px;text-align:center;
+  border-radius:50%;background:#fff;border:1px solid var(--line-2);color:var(--text-3);
+  font-size:10px;cursor:pointer;text-decoration:none}
+.pool-chip a:hover{background:var(--err);border-color:var(--err);color:#fff}
+
+/* ---------- 下属测评结果 · 符合条件人员（姓名右上角带 ✕ 可剔除） ---------- */
+.pool-box .pool-chip a{width:16px;height:16px;line-height:15px;top:-7px;right:-7px}
+
+/* ---------- 下拉多选（新建项目 · 对象与题本 / 下属测评结果） ---------- */
+.msel{position:relative;max-width:420px}
+.msel-trig{display:flex;align-items:center;gap:8px;min-height:34px;padding:5px 10px;border:1px solid var(--line-2);
+  border-radius:var(--radius);background:#fff;cursor:pointer;font-size:13.5px}
+.msel-trig:hover{border-color:var(--brand-2)}
+.msel.on .msel-trig{border-color:var(--brand-2);box-shadow:0 0 0 2px var(--brand-3)}
+.msel-val{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.msel-val.ph{color:var(--text-3)}
+.msel-arrow{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;
+  border-top:5px solid var(--text-3);flex-shrink:0;transition:transform .15s}
+.msel.on .msel-arrow{transform:rotate(180deg)}
+.msel-panel{position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:30;background:#fff;
+  border:1px solid var(--line-2);border-radius:var(--radius);box-shadow:var(--shadow-2);padding:8px}
+.msel-kw{width:100%;margin-bottom:6px}
+.msel-list{max-height:208px;overflow:auto;border:1px solid var(--line);border-radius:var(--radius)}
+.msel-opt{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:13.5px;cursor:pointer;
+  border-bottom:1px solid var(--line)}
+.msel-opt:last-child{border-bottom:none}
+.msel-opt:hover{background:var(--brand-3)}
+.msel-empty{padding:14px;text-align:center;color:var(--text-3);font-size:13px}
+.msel-foot{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12.5px}
+.msel-foot .msel-cnt{margin-left:auto;color:var(--text-3)}
+/* 授权状态可点击切换：按钮形态的标签 */
+button.tag.sw{cursor:pointer;font-family:inherit;line-height:1.6;transition:filter .12s,box-shadow .12s}
+button.tag.sw:hover{filter:brightness(.96);box-shadow:0 0 0 2px var(--brand-3)}
+button.tag.sw:active{filter:brightness(.92)}
+/* 导出内容卡片（二、导出数据）：双栏紧凑布局 */
+.ex-kind{border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;background:#fafbfc;transition:border-color .12s,background .12s}
+.ex-kind.on{border-color:var(--brand-2);background:#fff;box-shadow:0 0 0 2px var(--brand-3)}
+.ex-kind select{height:32px}
+
+/* ---------- 九宫格 ---------- */
+.nb-wrap{display:flex;gap:8px;align-items:stretch}
+.nb-ylab{writing-mode:vertical-rl;text-orientation:mixed;display:flex;align-items:center;justify-content:center;
+  font-size:12.5px;color:var(--text-2);background:#f4f6f9;border:1px solid var(--line);border-radius:var(--radius);padding:8px 4px;max-width:34px}
+.nb-main{flex:1;min-width:0}
+.nb-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.nb-cell{border:1px solid var(--line-2);border-radius:var(--radius);padding:8px 10px;min-height:112px;display:flex;flex-direction:column}
+.nb-hd{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:13.5px}
+.nb-hd .nb-cnt{margin-left:auto;font-size:11.5px;color:var(--text-3);white-space:nowrap}
+.nb-list{display:flex;flex-wrap:wrap;gap:5px;align-content:flex-start}
+.nb-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border:1px solid #cfe0f0;background:#fff;
+  border-radius:11px;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.nb-chip:hover{border-color:var(--brand-2);color:var(--brand);background:var(--brand-3)}
+.nb-chip i{font-style:normal;font-size:11px;color:var(--text-3)}
+.nb-none{color:#c3ccd6;font-size:12px}
+.nb-xlab{text-align:center;font-size:12.5px;color:var(--text-2);margin-top:6px}
+.nb-axis{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--text-3);margin-top:8px}
+.nb-card{border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;background:#fff}
+.nb-card.off{background:#fafbfc;opacity:.75}
+.nb-card-hd{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.nb-meta{font-size:12.5px;color:var(--text-2);line-height:1.9}
+.nb-meta .k{display:inline-block;width:62px;color:var(--text-3)}
+/* 能力模型标注：每个 360 轴明确标出所基于的模型，模型不一致时红色警示 */
+.nb-models{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.nb-modelbadge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #c3d9ec;
+  background:#f4f8fb;border-radius:14px;font-size:12.5px;color:#1f4e79}
+.nb-modelbadge .k{color:#52606d}
+.nb-modelbadge b{font-weight:700}
+.nb-modelbadge.bad{border-color:#f1b7b0;background:#fdf0ee;color:#c0392b}
+.nb-modelbadge.bad .k{color:#a93226}
+.nb-modelbadge .warn{font-size:12px}
+.nb-mtag{display:inline-block;padding:1px 8px;border:1px solid #c3d9ec;background:#f4f8fb;
+  border-radius:10px;font-size:11.5px;color:#1f4e79}
+.nb-cells-mini{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-top:8px}
+.nb-cells-mini span{border:1px solid var(--line);border-radius:3px;font-size:11.5px;text-align:center;padding:3px 2px;color:var(--text-2);background:#fafbfc}
+.nb-dim{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;background:#fafbfc}
+.nb-cut{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:var(--radius);padding:8px 12px}
+.nb-cut .k{font-weight:700;font-size:13px;color:var(--brand)}
+.nb-cut label{font-size:12.5px;color:var(--text-2);display:inline-flex;align-items:center;gap:5px}
+.nb-cut .rg{margin-left:auto;font-size:12px;color:var(--text-3)}
+.nb-namegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:620px}
+.nb-namegrid input{width:100%;text-align:center;font-size:13px}
+.nb-namecell{display:flex;flex-direction:column;gap:4px}
+.nb-namecell input{width:100%;text-align:center;font-size:13px}
+.nb-show{font-size:11.5px;color:var(--text-3);display:inline-flex;align-items:center;gap:4px;justify-content:center;cursor:pointer}
+.nb-chip .nb-alt{font-style:normal;font-size:10.5px;color:#b0651d;background:#fdf1e0;border:1px solid #f0d9b8;border-radius:3px;padding:0 4px;margin-left:2px}
+.nb-cells-mini span.on{border-color:var(--brand-2);color:var(--brand);background:var(--brand-3);font-weight:600}
+.nb-group{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+.nb-group:first-of-type{border-top:none;padding-top:0;margin-top:0}
+.nb-group-hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;font-size:13px;color:var(--text-2)}
+.nb-group-hd b{color:var(--brand)}
+.nb-explain{margin-top:12px;border:1px solid var(--line);border-radius:var(--radius);background:#fafbfc;padding:10px 12px;font-size:12.5px;color:var(--text-2);line-height:1.9}
+.nb-explain .k{display:inline-block;min-width:150px;color:var(--text-3)}
+.nb-fb{display:flex;align-items:flex-start;gap:8px;margin:10px 0 4px;padding:9px 12px;border:1px solid #d7e6f5;background:#f2f8fd;border-radius:var(--radius);font-size:13px;color:var(--text-2)}
+.nb-fb input{margin-top:2px}
+.nb-onoff{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;color:var(--text-2);border-radius:999px;padding:2px 12px;font-size:12.5px;line-height:1.7;cursor:pointer;font-family:inherit}
+.nb-onoff.on{border-color:#9cc3e4;color:var(--brand);background:var(--brand-3);font-weight:600}
+.nb-onoff:hover{border-color:var(--brand-2);box-shadow:0 0 0 2px var(--brand-3)}
+.nb-onoff:active{transform:translateY(1px)}
+
+
+/* ---------- 独立版外壳 ---------- */
+.mshell{max-width:1180px;margin:0 auto;padding:18px 20px 60px}
+.mshell-top{margin-bottom:16px}
+.mshell-title{font-size:19px;font-weight:700;color:#1f4e79;display:flex;align-items:center;gap:10px}
+.mshell-sub{font-size:12.5px;color:#7b8794;margin-top:4px}
+
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal-root"></div>
+<div id="toast-root"></div>
+
+<script>
+/* ===== js/logo.js ===== */
+/* ============================================================
+   企业 Logo —— 内联 base64，多文件版与单文件版共用，无任何外部依赖
+   ------------------------------------------------------------
+   · 全站展示：系统顶栏 / 登录页 / 个人报告 / 报告独立窗口 / 导出文件 / 移动端
+   · 超级管理员可在「系统设置 → 企业标识」中更换 Logo、企业名称与显示高度
+   ============================================================ */
+(function (global) {
+  'use strict';
+  var DEFAULT_LOGO = 'data:image/png;base64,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';
+  var DEFAULT_NAME = 'Sendex 360';
+  var DEFAULT_H = 30;
+
+  global.BRAND = {
+    name: DEFAULT_NAME,
+    logo: DEFAULT_LOGO,
+    logoH: DEFAULT_H,
+    w: 846, h: 242,
+    /* 恢复默认用 */
+    defaultLogo: DEFAULT_LOGO,
+    defaultName: DEFAULT_NAME,
+    defaultLogoH: DEFAULT_H
+  };
+
+  /* 渲染企业 logo；onDark=true 时加白色底板（深色顶栏上使用，保证深蓝 logo 可见）
+     h 省略时取企业标识中设置的显示高度 */
+  global.logoHtml = function (h, onDark, cls) {
+    var B = global.BRAND;
+    if (!B || !B.logo) return '';
+    var hh = h || B.logoH || DEFAULT_H;
+    return '<span class="brand-logo' + (onDark ? ' on-dark' : '') + (cls ? ' ' + cls : '') + '">' +
+      '<img src="' + B.logo + '" alt="' + (B.name || '') + '" style="height:' + hh + 'px">' +
+      '</span>';
+  };
+})(window);
+
+</script>
+<script>
+/* ===== js/data.js ===== */
+/* ============================================================
+   360人才测评系统 · 交互原型 —— 演示数据
+   所有数据为模拟数据，仅用于演示界面与交互逻辑
+   ============================================================ */
+(function (global) {
+  'use strict';
+
+  /* ---------- 组织架构 ---------- */
+  var ORG = [
+    { id: 'o1', name: '实达', children: [
+      { id: 'o2', name: '生产中心', children: [
+        { id: 'o7', name: '生产中心本部' },
+        { id: 'o3', name: '一工厂', children: [
+          { id: 'o31', name: '一工厂一班' }, { id: 'o32', name: '一工厂二班' }, { id: 'o33', name: '一工厂三班' }
+        ]},
+        { id: 'o4', name: '二工厂', children: [ { id: 'o41', name: '二工厂一班' } ] },
+        { id: 'o5', name: '三工厂', children: [ { id: 'o51', name: '三工厂一班' } ] }
+      ]},
+      { id: 'o6', name: '职能中心', children: [
+        { id: 'o61', name: '人力资源部' }, { id: 'o62', name: '信息技术部' }
+      ]}
+    ]}
+  ];
+
+  /* ---------- 人员 ---------- */
+  var USERS = [
+    { id: 'u1',  name: '张三',   no: '10012', org: '一工厂',     pos: '厂长',   level: '经理', status: '在职' },
+    { id: 'u2',  name: '王建国', no: '10045', org: '一工厂',     pos: '主管',       level: '主管', status: '在职' },
+    { id: 'u3',  name: '赵强',   no: '10051', org: '一工厂',     pos: '主管',       level: '主管', status: '在职' },
+    { id: 'u4',  name: '李敏',   no: '10088', org: '二工厂',     pos: '主管',       level: '主管', status: '在职' },
+    { id: 'u5',  name: '陈静',   no: '10103', org: '三工厂',     pos: '主管',       level: '主管', status: '在职' },
+    { id: 'u6',  name: '刘洋',   no: '10020', org: '二工厂',     pos: '厂长',   level: '经理', status: '在职' },
+    { id: 'u7',  name: '陈建',   no: '10027', org: '三工厂',     pos: '厂长',   level: '经理', status: '在职' },
+    { id: 'u8',  name: '孙伟',   no: '10210', org: '一工厂一班', pos: '班组长',     level: '组长', status: '在职' },
+    { id: 'u9',  name: '周杰',   no: '10216', org: '一工厂二班', pos: '班组长',     level: '组长', status: '在职' },
+    { id: 'u10', name: '吴磊',   no: '10223', org: '一工厂三班', pos: '班组长',     level: '组长', status: '在职' },
+    { id: 'u11', name: '郑涛',   no: '10231', org: '一工厂三班', pos: '班组长',     level: '组长', status: '在职' },
+    { id: 'u12', name: '何磊',   no: '10240', org: '三工厂一班', pos: '班组长',     level: '组长', status: '在职' },
+    { id: 'u13', name: '郑HR',   no: '20011', org: '人力资源部',   pos: 'HR（测评管理员）',   level: '职能', status: '在职' },
+    { id: 'u14', name: '李超级', no: '30002', org: '人力资源部',   pos: '超级管理员', level: '职能', status: '在职' },
+    { id: 'u15', name: '马超',   no: '10255', org: '二工厂一班', pos: '班组长',     level: '组长', status: '离职' },
+    { id: 'u26', name: '周明',   no: '10003', org: '生产中心本部', pos: '生产总监',   level: '总监', status: '在职' },
+    { id: 'u27', name: '高远',   no: '10002', org: '生产中心本部', pos: '生产副总裁', level: 'VP',   status: '在职' },
+    { id: 'u28', name: '林总',   no: '10001', org: '实达',     pos: '总经理',     level: '高管', status: '在职' },
+    /* 指定授权对象的演示对象：CHO（与总经理林总一起作为「指定人员」的典型人选） */
+    { id: 'u29', name: '沈CHO',  no: '20001', org: '人力资源部',   pos: 'CHO（首席人力资源官）', level: '高管', status: '在职' }
+  ];
+
+  /* ---------- 能力模型（企业已有，HR维护；大维度标签可自定义） ----------
+     生产序列管理者能力模型（多模型并存演示用；本原型默认以「通用领导力模型」展示） */
+  var MODEL_PROD = [
+    { dim: '管理能力', items: [
+      { code: 'C1', name: '团队领导',     desc: '合理分配任务、指导下属、营造团队氛围并关注成员成长' },
+      { code: 'C2', name: '沟通协作',     desc: '清晰表达、倾听反馈、跨部门协同与冲突处理' },
+      { code: 'C3', name: '决策与问题解决', desc: '识别问题、分析根因、果断决策并推动闭环' },
+      { code: 'C4', name: '目标与计划管理', desc: '目标分解、计划制定、进度跟踪与偏差纠正' }
+    ]},
+    { dim: '专业能力', items: [
+      { code: 'C5', name: '生产现场管理', desc: '作业组织、现场秩序、工艺纪律与设备点检' },
+      { code: 'C6', name: '质量与安全',   desc: '质量标准执行、隐患识别、风险预防与合规' },
+      { code: 'C7', name: '成本与效率',   desc: '物料损耗控制、工时效率、瓶颈改善与资源利用' }
+    ]},
+    { dim: '通用能力', items: [
+      { code: 'C8', name: '责任心与执行力', desc: '主动跟进、兑现承诺、不推诿、无人监督时仍按标准执行' },
+      { code: 'C9', name: '学习与适应',   desc: '主动学习新方法、接受反馈、适应变化并沉淀经验' }
+    ]}
+  ];
+
+  /* ---------- 题本（咨询顾问交付，IT仅承载） ----------
+     题干为"行为描述"，不含主语；自评与他评使用完全相同的题本，不做人称区分 */
+  var QBANK_PROD = [
+    { comp: 'C1', stem: '合理分配任务，并明确说明交付标准与时间要求' },
+    { comp: 'C1', stem: '当下属工作遇到困难时，提供具体指导而非直接代替完成' },
+    { comp: 'C1', stem: '公正对待每一位下属，不因个人好恶影响工作安排' },
+    { comp: 'C1', stem: '在团队中营造互相支持、愿意开口求助的氛围' },
+    { comp: 'C1', stem: '关注下属的成长需求，并提供相应的学习与实践机会' },
+    { comp: 'C1', stem: '在任务紧张时合理调配人力，保证关键节点不受影响' },
+
+    { comp: 'C2', stem: '清晰表达工作意图，让下属能够准确理解要求' },
+    { comp: 'C2', stem: '认真倾听不同意见，即使与自己的判断不一致' },
+    { comp: 'C2', stem: '在跨班组协作出现分歧时，主动澄清目标并达成一致' },
+    { comp: 'C2', stem: '及时向上级反馈现场问题，不隐瞒、不拖延' },
+    { comp: 'C2', stem: '对下属的诉求给予明确回应，不了了之' },
+    { comp: 'C2', stem: '在跨部门沟通中维护团队立场，同时不激化矛盾' },
+
+    { comp: 'C3', stem: '面对生产异常时能够快速判断并采取处置措施' },
+    { comp: 'C3', stem: '分析问题时追根溯源，而不是只处理表面现象' },
+    { comp: 'C3', stem: '在信息不充分的情况下也能做出合理决策并说明依据' },
+    { comp: 'C3', stem: '对已发现的问题持续跟踪直到真正闭环' },
+    { comp: 'C3', stem: '鼓励下属提出改进建议，并对可行建议予以采纳' },
+    { comp: 'C3', stem: '在决策失误后能够主动复盘并承担相应责任' },
+
+    { comp: 'C4', stem: '将上级目标分解为班组可执行的具体任务' },
+    { comp: 'C4', stem: '制定计划时考虑人员、设备与物料等资源约束' },
+    { comp: 'C4', stem: '按节点跟踪计划执行情况，并及时提醒滞后项' },
+    { comp: 'C4', stem: '在计划受阻时主动调整方案而不是被动等待' },
+    { comp: 'C4', stem: '对关键指标保持关注，能够说出当前偏差与原因' },
+    { comp: 'C4', stem: '在多任务并行时能够区分优先级并合理排序' },
+
+    { comp: 'C5', stem: '按工艺要求组织生产，不随意简化作业流程' },
+    { comp: 'C5', stem: '保持现场作业秩序，物料与工器具摆放符合要求' },
+    { comp: 'C5', stem: '组织班前会并明确当班重点与注意事项' },
+    { comp: 'C5', stem: '对设备异常能够及时发现并按规定报修' },
+    { comp: 'C5', stem: '在交接班时做到事项清楚、责任明确' },
+    { comp: 'C5', stem: '对现场改善活动积极参与并推动落实' },
+
+    { comp: 'C6', stem: '严格执行安全操作规程，不带头违章' },
+    { comp: 'C6', stem: '发现安全隐患时立即处置或上报，不视而不见' },
+    { comp: 'C6', stem: '对质量标准执行严格，不因进度压力降低要求' },
+    { comp: 'C6', stem: '组织或参与安全教育，并对下属掌握情况予以确认' },
+    { comp: 'C6', stem: '对发生的问题按规定如实记录，不瞒报、不改写' },
+    { comp: 'C6', stem: '在质量与进度冲突时能够坚持质量底线' },
+
+    { comp: 'C7', stem: '关注物料损耗，并采取具体措施减少浪费' },
+    { comp: 'C7', stem: '合理安排工时，避免无效等待与重复作业' },
+    { comp: 'C7', stem: '能够识别影响效率的瓶颈环节并推动改善' },
+    { comp: 'C7', stem: '在安排生产时兼顾成本与交付要求' },
+    { comp: 'C7', stem: '对班组物料与工具的使用情况做到心中有数' },
+    { comp: 'C7', stem: '提出过有实际效果的降本或提效改进措施' },
+
+    { comp: 'C8', stem: '对分配到的任务主动跟进，不等上级催促' },
+    { comp: 'C8', stem: '答应的事项按时兑现，确无法完成时提前说明' },
+    { comp: 'C8', stem: '工作中遇到问题不推诿，主动承担解决责任' },
+    { comp: 'C8', stem: '在无人监督时仍然按标准与流程执行' },
+    { comp: 'C8', stem: '对反复出现的问题主动提出改进并落实到位' },
+    { comp: 'C8', stem: '交接工作时把未完成事项与风险讲清楚' },
+
+    { comp: 'C9', stem: '主动学习新的工艺、标准或工具，并应用到实际工作' },
+    { comp: 'C9', stem: '接受他人的批评建议，并落实到具体行动' },
+    { comp: 'C9', stem: '在环境或要求发生变化时能较快调整工作方式' },
+    { comp: 'C9', stem: '总结经验教训并与团队分享' },
+    { comp: 'C9', stem: '遇到不懂的问题主动请教或查证，不凭猜测处理' },
+    { comp: 'C9', stem: '关注同行或兄弟单位的好做法并尝试引入' }
+  ];
+
+  /* BARS 行为锚定（按能力项配置，作答时作为评分参考展示） */
+  var BARS_PROD = {
+    C1: { 1: '很少明确任务要求与标准，下属常需反复确认；对下属困难较少回应。', 3: '能分配任务并说明基本要求；下属遇到困难时会给予一定指导。', 5: '任务分配与标准清晰且因人而异；主动指导下属并关注其成长，团队氛围积极。' },
+    C2: { 1: '表达含糊或以指令代替沟通；较少倾听不同意见，反馈常无回应。', 3: '能清楚表达要求并听取意见；跨班组分歧多数能协调解决。', 5: '表达清晰、善于倾听；主动化解冲突并达成一致，上下沟通渠道顺畅。' },
+    C3: { 1: '遇问题多依赖上级指示；处理停留在表面，闭环跟踪不足。', 3: '能独立处理常见问题；分析有一定深度，多数问题能跟踪闭环。', 5: '快速判断并追根溯源；决策有依据、敢于担责，推动问题彻底闭环。' },
+    C4: { 1: '目标分解不清，计划性弱；进度滞后时较少主动调整。', 3: '能分解目标并制定计划；按节点跟踪，偏差能及时提醒。', 5: '目标分解可执行、资源匹配合理；持续跟踪并主动纠偏，优先级清晰。' },
+    C5: { 1: '工艺纪律执行不严；现场秩序较乱，交接事项不清。', 3: '基本按工艺组织生产；现场秩序可维持，交接基本清楚。', 5: '严格按工艺组织生产；现场规范有序，主动推动改善并落实。' },
+    C6: { 1: '安全规程执行不严；隐患发现后处置不及时，问题记录不完整。', 3: '能执行安全与质量要求；发现隐患会处置或上报，记录较完整。', 5: '严格执行标准并带动他人；主动识别风险并预防，问题如实记录闭环。' },
+    C7: { 1: '对损耗与效率关注较少；很少提出改进措施。', 3: '有成本意识并采取基本措施；能识别部分效率瓶颈。', 5: '系统控制损耗与工时；主动识别瓶颈并推动有实效的降本提效措施。' },
+    C8: { 1: '任务需反复催促；遇问题易推诿，无人监督时标准明显放松。', 3: '能按要求完成任务并兑现承诺；偶有滞后但会说明。', 5: '主动跟进并提前预警；不推诿、无人监督仍按标准执行，并推动问题根治。' },
+    C9: { 1: '对新技术新方法抵触；对他人的建议很少采纳。', 3: '愿意学习并接受建议；要求变化时能调整做法。', 5: '主动学习并落地应用；开放接受反馈、沉淀经验并分享，带动团队改进。' }
+  };
+
+  /* 开放题（与量表题一致：自评与他评使用同一份题干，不做人称区分） */
+  var OPEN_Q_PROD = [
+    { id: 'O1', text: '您认为被评价者最值得肯定的三点是什么？', max: 500, required: true },
+    { id: 'O2', text: '如果只能改进一件事，您建议被评价者改进什么？', max: 500, required: true },
+    { id: 'O3', text: '您还有其他想反馈的吗？', max: 500, required: false }
+  ];
+
+  /* ============================================================
+     通用领导力模型（本原型的默认模型：题本 / 测评结果 / 个人报告均以此模型演示）
+     ------------------------------------------------------------
+     · 十大核心能力为该模型的能力项，统一归属到大维度「十大核心能力」下；
+       HR 可在「能力模型管理」中自由新增 / 重命名大维度标签。
+     · 能力项编码 L1~L10 在本模型内唯一，与其它模型（生产序列 C*、职能序列 F*）互不通用。
+     ============================================================ */
+  var MODEL_LEAD = [
+    { dim: '十大核心能力', items: [
+      { code: 'L1',  name: '系统化思考',   desc: '从全局与结构视角理解问题，识别关键要素及其相互关系' },
+      { code: 'L2',  name: '决策判断',     desc: '在信息有限时权衡利弊、果断决策并说明依据' },
+      { code: 'L3',  name: '推动执行',     desc: '把目标转化为可执行的任务并持续跟进直至落地' },
+      { code: 'L4',  name: '持续改善',     desc: '主动发现改进机会，推动流程与方法优化并固化成果' },
+      { code: 'L5',  name: '协同增效',     desc: '跨团队协作、澄清目标、整合资源并达成共赢' },
+      { code: 'L6',  name: '承担管理责任', desc: '承担管理职责与结果责任，不推诿、主动补位' },
+      { code: 'L7',  name: '培育他人',     desc: '授权、指导、反馈并帮助下属成长' },
+      { code: 'L8',  name: '激励他人',     desc: '认可贡献、激发动力并营造积极的团队氛围' },
+      { code: 'L9',  name: '灵活适应',     desc: '面对变化与不确定性快速调整工作方式' },
+      { code: 'L10', name: '责任感',       desc: '兑现承诺、主动跟进、对结果负责到底' }
+    ]}
+  ];
+  var BARS_LEAD = {
+    L1:  { 1: '习惯就事论事，看问题停留在单点；很少考虑要素之间的关系与长远影响。', 3: '能梳理关键要素并说明其关系；判断时兼顾短期与长期影响。', 5: '从全局与结构出发分析问题，能把零散信息整合成清晰思路并影响他人。' },
+    L2:  { 1: '决策拖延或依赖上级；缺少依据，结论常需返工。', 3: '能在期限内做出决策并说明依据；能权衡常见方案的利弊。', 5: '信息有限时仍果断决策，依据清晰、取舍合理，并主动承担决策后果。' },
+    L3:  { 1: '目标分解不清、跟进不足；遇阻时被动等待或上推。', 3: '能拆解任务并按节点跟踪；遇阻会主动协调资源。', 5: '目标拆解可执行、优先级清晰；持续跟进到真正落地并提前预警偏差。' },
+    L4:  { 1: '对低效与浪费视而不见；问题反复出现仍只做临时补救。', 3: '能发现改进点并提出措施；部分改进能推动落地。', 5: '系统识别改善机会并推动落地，把成果固化为标准或流程，持续迭代。' },
+    L5:  { 1: '跨部门协作被动；分歧出现时回避或直接升级。', 3: '能主动沟通并澄清需求；多数协作分歧可以化解。', 5: '主动建立协同机制、共享信息与资源，推动跨团队取得超出单方努力的结果。' },
+    L6:  { 1: '遇问题易推诿；边界不清的工作无人承接。', 3: '对本职结果负责；出现失误时能先解决问题再复盘。', 5: '主动承担难度大、边界不清的工作，对结果与下属的工作质量负责。' },
+    L7:  { 1: '较少关注下属成长；授权不足、反馈缺失。', 3: '能授权并给予基本反馈；会为下属提供实践机会。', 5: '识人用人准确，持续辅导与反馈，成长计划落地并能看到下属进步。' },
+    L8:  { 1: '对下属的贡献缺少认可；团队士气低落时不管不问。', 3: '能肯定下属贡献并说明工作意义；压力下能稳定团队情绪。', 5: '善于认可与激发，团队氛围积极、成员主动性强，压力下仍保持士气。' },
+    L9:  { 1: '对变化抵触；计划受阻时拿不出替代方案。', 3: '要求变化时能调整做法；受阻时会寻找替代方案。', 5: '面对不确定性能快速调整并推进，主动学习并把新方法落到实际工作。' },
+    L10: { 1: '承诺常不兑现或事后才说明；遇问题习惯推诿。', 3: '能兑现承诺并主动跟进；无法完成时会提前说明。', 5: '承诺必兑现、主动补位、风险提前暴露，对结果负责到底。' }
+  };
+  /* 通用领导力题本（每项 5 题，共 50 道量表题；题干为行为描述，自评与他评通用） */
+  var QBANK_LEAD = [
+    { comp: 'L1', stem: '面对复杂问题时，先厘清关键要素及其相互关系，再着手处理' },
+    { comp: 'L1', stem: '能从公司整体目标出发，判断本部门工作的优先级' },
+    { comp: 'L1', stem: '识别问题背后的结构性原因，而不是只处理表面现象' },
+    { comp: 'L1', stem: '做判断时会同时考虑短期影响与长期影响' },
+    { comp: 'L1', stem: '能把零散的信息整合成清晰的思路，并向他人说明' },
+
+    { comp: 'L2', stem: '在信息不充分时，也能在约定时间内做出决策' },
+    { comp: 'L2', stem: '决策前会明确关键假设与判断依据' },
+    { comp: 'L2', stem: '面对多个方案时能权衡利弊，并说明取舍理由' },
+    { comp: 'L2', stem: '决策后能清晰传达结论与执行要求' },
+    { comp: 'L2', stem: '决策出现偏差时能及时修正，并承担相应责任' },
+
+    { comp: 'L3', stem: '将目标拆解为可执行的任务，并明确责任人与时间节点' },
+    { comp: 'L3', stem: '按节点跟踪进展，并在偏差出现前预警' },
+    { comp: 'L3', stem: '遇到阻力时主动协调资源，而不是等待或上推' },
+    { comp: 'L3', stem: '对关键任务保持跟进，直到真正落地' },
+    { comp: 'L3', stem: '在多任务并行时能区分优先级并合理排序' },
+
+    { comp: 'L4', stem: '主动发现工作中的浪费与低效环节' },
+    { comp: 'L4', stem: '对反复出现的问题推动根因解决，而不是临时补救' },
+    { comp: 'L4', stem: '提出过可落地的改进措施并推动实施' },
+    { comp: 'L4', stem: '愿意尝试新方法、新工具，并评估实际效果' },
+    { comp: 'L4', stem: '把改进成果固化为标准或流程，避免回退' },
+
+    { comp: 'L5', stem: '在跨部门协作中主动澄清目标与交付标准' },
+    { comp: 'L5', stem: '出现分歧时先对齐目标，再讨论方案' },
+    { comp: 'L5', stem: '主动共享信息与资源，避免重复劳动' },
+    { comp: 'L5', stem: '在他人需要支持时愿意补位，不计较分工边界' },
+    { comp: 'L5', stem: '推动跨团队合作取得超出单方努力的结果' },
+
+    { comp: 'L6', stem: '对所负责领域的整体结果负责，不推诿、不甩锅' },
+    { comp: 'L6', stem: '主动承担难度大、边界不清的工作' },
+    { comp: 'L6', stem: '出现失误时先解决问题，再复盘责任' },
+    { comp: 'L6', stem: '在无人监督时仍然按标准与流程执行' },
+    { comp: 'L6', stem: '对下属的工作质量承担管理责任' },
+
+    { comp: 'L7', stem: '根据下属特点分配任务，并给予匹配的授权' },
+    { comp: 'L7', stem: '定期给予具体、可改进的反馈' },
+    { comp: 'L7', stem: '为下属制定成长计划并提供实践机会' },
+    { comp: 'L7', stem: '在下属遇到困难时提供指导，而不是直接代替完成' },
+    { comp: 'L7', stem: '关注下属的成长需求并提供学习资源' },
+
+    { comp: 'L8', stem: '认可并及时肯定下属的贡献与进步' },
+    { comp: 'L8', stem: '让下属清楚工作的意义与价值' },
+    { comp: 'L8', stem: '在团队中营造互相支持、愿意开口求助的氛围' },
+    { comp: 'L8', stem: '面对压力时能稳定团队情绪并保持士气' },
+    { comp: 'L8', stem: '通过目标与挑战激发下属的主动性' },
+
+    { comp: 'L9', stem: '在环境或要求发生变化时能较快调整工作方式' },
+    { comp: 'L9', stem: '面对不确定性时保持冷静并推进工作' },
+    { comp: 'L9', stem: '接受他人的不同意见，并调整自己的做法' },
+    { comp: 'L9', stem: '在计划受阻时能迅速提出替代方案' },
+    { comp: 'L9', stem: '愿意学习新知识并应用到实际工作' },
+
+    { comp: 'L10', stem: '答应的事项按时兑现，确无法完成时提前说明' },
+    { comp: 'L10', stem: '对分配到的任务主动跟进，不等上级催促' },
+    { comp: 'L10', stem: '工作中遇到问题不推诿，主动承担解决责任' },
+    { comp: 'L10', stem: '交接工作时把未完成事项与风险讲清楚' },
+    { comp: 'L10', stem: '对自己承诺的结果负责到底' }
+  ];
+  var OPEN_Q_LEAD = [
+    { id: 'O1', text: '您认为被评价者最值得肯定的三点是什么？', max: 500, required: true },
+    { id: 'O2', text: '如果只能改进一件事，您建议被评价者改进什么？', max: 500, required: true },
+    { id: 'O3', text: '您还有其他想反馈的吗？', max: 500, required: false }
+  ];
+
+  /* ---------- 默认模型 / 默认题本 ----------
+     原型优先以「通用领导力模型」展示：计分引擎、历史数据、报告与作答页都建立在默认模型之上 */
+  var MODEL = MODEL_LEAD, QBANK = QBANK_LEAD, BARS = BARS_LEAD, OPEN_Q = OPEN_Q_LEAD;
+
+  /* ============================================================
+     多套能力模型 + 多版本题本（注册表）
+     ------------------------------------------------------------
+     · DB.MODEL / DB.QBANK / DB.OPEN_Q 仍是「默认模型 / 默认题本」的引用，
+       供计分引擎与历史数据层沿用（当期测评数据建立在默认模型之上）。
+     · DB.MODELS 是模型注册表：企业可并存多套能力模型（如生产序列 / 职能序列），
+       每套模型可独立启用 / 停用；每套模型有自己的维度与能力项，编码在模型内唯一。
+     · DB.QBANKS 是题本注册表：每个题本绑定且仅绑定一套能力模型（modelId），
+       同一模型下可有多个版本；题本可独立启用 / 停用。
+     · 新建测评项目时「选择题本」即等于绑定该题本背后的能力模型，
+       因此该项目的 360 结果必然只属于这一套模型，不会与其他模型的结果杂糅。
+     ============================================================ */
+
+  /* 第二套模型：职能序列（演示多模型并存；与生产序列模型互不共用能力项编码） */
+  var MODEL_FUNC = [
+    { dim: '通用管理', items: [
+      { code: 'F1', name: '计划与组织',   desc: '目标分解、任务排布、资源协调与进度把控' },
+      { code: 'F2', name: '跨部门协同',   desc: '横向沟通、需求澄清、冲突化解与共识达成' },
+      { code: 'F3', name: '团队培养',     desc: '识人用人、授权辅导、绩效反馈与梯队建设' }
+    ]},
+    { dim: '专业职能', items: [
+      { code: 'F4', name: '专业判断',     desc: '专业方案评估、风险识别与专业意见输出' },
+      { code: 'F5', name: '流程与合规',   desc: '制度执行、流程优化、合规审查与内控落地' },
+      { code: 'F6', name: '数据分析',     desc: '数据口径梳理、指标监控与业务洞察转化' }
+    ]}
+  ];
+  var BARS_FUNC = {
+    F1: { 1: '计划性弱，任务常靠临时安排；资源冲突时缺少协调。', 3: '能制定计划并分解任务；进度基本可控。', 5: '计划周密且可执行；主动协调资源并预判风险。' },
+    F2: { 1: '跨部门沟通被动；分歧出现时回避或升级。', 3: '能主动沟通并澄清需求；多数分歧可化解。', 5: '主动建立协同机制；善于化解冲突并达成共识。' },
+    F3: { 1: '较少关注下属成长；授权不足或辅导缺失。', 3: '能授权并给予基本辅导；绩效反馈较及时。', 5: '识人用人准确；持续辅导并建设梯队，团队成长明显。' },
+    F4: { 1: '专业判断依赖他人；方案评估缺少依据。', 3: '能独立评估常见方案；专业意见基本可靠。', 5: '专业判断准确且有前瞻性；成为团队专业权威。' },
+    F5: { 1: '制度执行不严；对合规风险识别不足。', 3: '能按制度执行并识别常见风险。', 5: '严格执行并推动流程优化；主动识别并闭环合规风险。' },
+    F6: { 1: '数据使用零散；缺少指标监控与洞察输出。', 3: '能梳理口径并做基本分析；指标监控较稳定。', 5: '数据口径清晰、指标体系完善；洞察能转化为业务决策。' }
+  };
+  /* 职能序列题本（每项 3 题，演示用） */
+  var QBANK_FUNC = [
+    { comp: 'F1', stem: '将部门目标拆解为可执行的任务，并明确责任人与时间节点' },
+    { comp: 'F1', stem: '在任务量超出负荷时，主动协调资源而非简单延后' },
+    { comp: 'F1', stem: '对关键节点持续跟踪，并在偏差出现前预警' },
+    { comp: 'F2', stem: '在跨部门协作中主动澄清需求与交付标准' },
+    { comp: 'F2', stem: '出现分歧时先对齐目标，再讨论方案' },
+    { comp: 'F2', stem: '及时同步协作进展，避免信息不对称造成返工' },
+    { comp: 'F3', stem: '根据下属特点分配任务，并给予匹配的授权' },
+    { comp: 'F3', stem: '定期给予具体、可改进的绩效反馈' },
+    { comp: 'F3', stem: '为下属制定成长计划并提供实践机会' },
+    { comp: 'F4', stem: '对提交的专业方案能指出关键风险与前提条件' },
+    { comp: 'F4', stem: '在信息不完整时仍能给出有依据的专业判断' },
+    { comp: 'F4', stem: '主动沉淀专业方法，供团队复用' },
+    { comp: 'F5', stem: '严格按制度与流程执行，不因进度压力打折扣' },
+    { comp: 'F5', stem: '能识别流程中的合规风险并推动闭环' },
+    { comp: 'F5', stem: '对流程堵点提出可落地的优化建议' },
+    { comp: 'F6', stem: '统一数据口径，避免同一指标出现多种算法' },
+    { comp: 'F6', stem: '建立指标监控并及时发现异常波动' },
+    { comp: 'F6', stem: '将数据分析结论转化为可执行的业务建议' }
+  ];
+  var OPEN_Q_FUNC = [
+    { id: 'O1', text: '您认为被评价者最值得肯定的三点是什么？', max: 500, required: true },
+    { id: 'O2', text: '如果只能改进一件事，您建议被评价者改进什么？', max: 500, required: true }
+  ];
+
+  /* 模型注册表。dims / items 各自独立；on=false 表示停用（不可用于新项目）
+     顺序即展示顺序：通用领导力模型排在最前，原型默认以它演示 */
+  var MODELS = [
+    { id: 'M-LEAD', name: '通用领导力模型', ver: 'V1.0', on: true,
+      seq: '全序列管理者', owner: '郑HR', updated: '2026-12-10',
+      desc: '适用于各序列管理者的通用领导力要求（十大核心能力）',
+      dims: MODEL_LEAD, bars: BARS_LEAD },
+    { id: 'M-PROD', name: '生产序列管理者能力模型', ver: 'V1.2', on: true,
+      seq: '生产序列', owner: '郑HR', updated: '2026-11-20',
+      desc: '适用于生产序列管理者（一线组长 / 主管 / 经理 / 总监）',
+      dims: MODEL_PROD, bars: BARS_PROD },
+    { id: 'M-FUNC', name: '职能序列能力模型', ver: 'V1.0', on: true,
+      seq: '职能序列', owner: '郑HR', updated: '2026-12-05',
+      desc: '适用于职能序列管理者（财务 / 人力 / 行政 / IT 等）',
+      dims: MODEL_FUNC, bars: BARS_FUNC }
+  ];
+
+  /* 题本注册表。modelId 指向所属能力模型；同一模型下可并存多个版本 */
+  var QBANKS = [
+    { id: 'QB-LEAD-V10', name: '通用领导力360题本', ver: 'V1.0', modelId: 'M-LEAD', on: true,
+      scope: '全序列管理者', from: '顾问交付（Excel导入）', updated: '2026-12-10',
+      qbank: QBANK_LEAD, openQ: OPEN_Q_LEAD, current: true },
+    { id: 'QB-LEAD-V09', name: '通用领导力360题本', ver: 'V0.9', modelId: 'M-LEAD', on: false,
+      scope: '全序列管理者', from: '顾问交付（Excel导入）', updated: '2026-11-25',
+      qbank: QBANK_LEAD.slice(0, 40), openQ: OPEN_Q_LEAD, note: '试测版，已停用' },
+    { id: 'QB-PROD-V10', name: '生产序列管理者360题本', ver: 'V1.0', modelId: 'M-PROD', on: true,
+      scope: '生产序列管理者', from: '顾问交付（Excel导入）', updated: '2026-11-28',
+      qbank: QBANK_PROD, openQ: OPEN_Q_PROD },
+    { id: 'QB-PROD-V09', name: '生产序列管理者360题本', ver: 'V0.9', modelId: 'M-PROD', on: false,
+      scope: '生产序列管理者', from: '顾问交付（Excel导入）', updated: '2026-11-05',
+      qbank: QBANK_PROD.slice(0, 38), openQ: OPEN_Q_PROD, note: '试测版，已停用' },
+    { id: 'QB-FUNC-V10', name: '职能序列360题本', ver: 'V1.0', modelId: 'M-FUNC', on: true,
+      scope: '职能序列管理者', from: '顾问交付（Excel导入）', updated: '2026-12-05',
+      qbank: QBANK_FUNC, openQ: OPEN_Q_FUNC }
+  ];
+
+  /* ---------- 测评项目 ---------- */
+  var PROJECT = {
+    id: 'P2026',
+    name: '2026年管理者领导力360测评',
+    purpose: '本次测评用于管理者发展诊断，不与绩效考核、薪酬晋升直接挂钩',
+    scope: '全序列管理者（一线组长 / 主管 / 经理 / 总监）',
+    qbank: '通用领导力360题本 V1.0',
+    /* 选题本即绑定能力模型：qbankId → modelId，项目 360 结果只属于该模型 */
+    qbankId: 'QB-LEAD-V10', modelId: 'M-LEAD',
+    start: '2026-12-01', end: '2026-12-20',
+    reportOpen: '2026-12-25',
+    status: '作答中',
+    /* 系统默认360评价规则（新建项目时无需重新设定） */
+    rule: { up: 1, peer: 3, down: 3, self: 1, max: 12, minSample: 1 },
+    /* 计分规则（项目级，可在发起测评项目时自定义；测评管理员可调整权重分配）
+       总分 = 上级均分×up% + 自评×self% + 平级评价×peer% + 下属均分×down%，四项权重合计 100% */
+    scoreRule: { up: 30, self: 25, peer: 20, down: 25 },
+    /* 异常问卷判定规则（项目级，新建项目时可配置；测评管理员可勾选启停并调整阈值）
+       straight 直线作答：同一分值占比 ≥ pct%；fast 作答过快：作答时长 < 题目量 × secPerQ 秒；open 开放题无效 */
+    anomalyRule: { straight: { on: true, pct: 95 }, fast: { on: true, secPerQ: 3 }, open: { on: true } },
+    anon: true,
+    openToSelf: true, openToUp: true, upSeeFull: true,
+    /* 报告生成后默认需 HR 审核并点击授权，受测者与上级才能看到测评信息 / 报告；默认不自动授权 */
+    reportAudit: true,
+    autoSendSelf: false, autoSendUp: false,
+    /* 灵活授权（项目级默认策略，报告级可单独覆盖）：
+       mode  manual 手动授权 / auto 按时间节点自动授权；autoAt 自动授权时间节点
+       self  是否授权本人；upLevels 向上几层直接上级（'all' = 全部上级链）
+       extra 指定人员（如 CHO、CEO） */
+    auth: { mode: 'manual', autoAt: '', self: true, upLevels: 'all', extra: [] },
+    subjects: 86
+  };
+
+  /* ---------- 评价关系（核心数据） ----------
+     status: draft 待上级指定 / exempt 规则豁免待HR审核 / approved 已生效 / rejected HR退回
+     达标（上级1 + 自评1 + 平级≥3 + 下属≥3）由上级提交后立即生效，无需HR审核；
+     人数确实不足时，上级提交规则豁免申请 → 推送HR审核 → 通过后仍可正常开展360测评。 */
+  var RELATIONS = [
+    /* 周明（生产总监）作为上级：为三位厂长指定评价人 */
+    { subject: 'u1', up: ['u26'], peer: ['u6', 'u7'], down: ['u2', 'u3', 'u8', 'u9'], status: 'draft', by: 'u26', submittedAt: '', audit: [] },
+    { subject: 'u6', up: ['u26'], peer: ['u1', 'u7'], down: ['u4', 'u11', 'u21'], status: 'exempt', by: 'u26', submittedAt: '2026-12-08 16:20',
+      exemptReason: '生产中心仅设3个工厂，二工厂厂长的平级（其他厂长）仅2人，无法满足"平级评价人≥3"，申请豁免该条规则。',
+      audit: [{ t: '2026-12-08 16:20', who: '周明', act: '提交规则豁免申请' }] },
+    { subject: 'u7', up: ['u26'], peer: ['u1', 'u6'], down: ['u5', 'u12', 'u24'], status: 'approved', by: 'u26', submittedAt: '2026-12-05 10:12',
+      exemptReason: '生产中心仅设3个工厂，三工厂厂长的平级（其他厂长）仅2人，已由HR核准豁免"平级评价人≥3"。',
+      audit: [{ t: '2026-12-05 10:12', who: '周明', act: '提交规则豁免申请' }, { t: '2026-12-06 09:30', who: '郑HR', act: '豁免审核通过' }] },
+    /* 张三（厂长）作为上级 */
+    { subject: 'u2', up: ['u1'], peer: [], down: [], status: 'draft', by: 'u1', submittedAt: '', audit: [] },
+    { subject: 'u3', up: ['u1'], peer: ['u2', 'u4'], down: ['u8', 'u9', 'u10'], status: 'draft', by: 'u1', submittedAt: '', audit: [] },
+    /* 王建国（主管）作为上级：班组长无下属，规则无法满足 → 申请豁免 */
+    { subject: 'u8', up: ['u2'], peer: ['u9', 'u10', 'u11'], down: [], status: 'exempt', by: 'u2', submittedAt: '2026-12-10 11:20',
+      exemptReason: '被评价者为班组长，层级上无直接下属，无法满足"下属评价人≥3"，申请豁免该条规则。',
+      audit: [{ t: '2026-12-10 11:20', who: '王建国', act: '提交规则豁免申请' }] },
+    { subject: 'u4', up: ['u6'], peer: ['u2', 'u3', 'u5'], down: ['u11', 'u21', 'u22'], status: 'approved', by: 'u6', submittedAt: '2026-12-09 09:40',
+      audit: [{ t: '2026-12-09 09:40', who: '刘洋', act: '提交评价关系（规则校验通过，自动生效）' }] },
+    { subject: 'u5', up: ['u7'], peer: ['u2', 'u3', 'u4'], down: ['u12', 'u24', 'u25'], status: 'approved', by: 'u7', submittedAt: '2026-12-05 10:12',
+      audit: [{ t: '2026-12-05 10:12', who: '陈建', act: '提交评价关系（规则校验通过，自动生效）' }] },
+    /* 周明（生产总监）本人受测：由生产VP高远指定 */
+    { subject: 'u26', up: ['u27'], peer: ['u1', 'u6', 'u7'], down: ['u3', 'u4', 'u5'], status: 'approved', by: 'u27', submittedAt: '2026-12-04 15:30',
+      audit: [{ t: '2026-12-04 15:30', who: '高远', act: '提交评价关系（规则校验通过，自动生效）' }] },
+    /* 生产VP高远受测：由总经理指定，周明作为其下属参与评价 */
+    { subject: 'u27', up: ['u28'], peer: [], down: ['u26', 'u6', 'u7'], status: 'approved', by: 'u28', submittedAt: '2026-12-03 10:00',
+      exemptReason: '公司高管层平级人数不足3人，已由HR核准豁免"平级评价人≥3"。',
+      audit: [{ t: '2026-12-03 10:00', who: '林总', act: '提交规则豁免申请' }, { t: '2026-12-04 09:20', who: '郑HR', act: '豁免审核通过' }] }
+  ];
+
+  /* ---------- 评价人作答任务 ----------
+     rater = 评价人（作答人）；subject = 被评价者；自评任务由系统自动生成 */
+  var ROLE_NAME = { up: '上级评价', peer: '平级评价', down: '下属评价', self: '自评' };
+  var TASKS = [
+    { id: 'T1', rater: 'u8',  subject: 'u2',  roleKey: 'down', status: '进行中', answered: 12, lastSave: '2026-12-11 10:42' },
+    { id: 'T2', rater: 'u8',  subject: 'u1',  roleKey: 'down', status: '未开始', answered: 0,  lastSave: '' },
+    { id: 'T3', rater: 'u2',  subject: 'u4',  roleKey: 'peer', status: '未开始', answered: 0,  lastSave: '' },
+    { id: 'T4', rater: 'u1',  subject: 'u2',  roleKey: 'up',   status: '已提交', answered: 0,  lastSave: '2026-12-06 15:08' },
+    { id: 'T5', rater: 'u1',  subject: 'u3',  roleKey: 'up',   status: '未开始', answered: 0,  lastSave: '' },
+    { id: 'T6', rater: 'u26', subject: 'u1',  roleKey: 'up',   status: '未开始', answered: 0,  lastSave: '' },
+    { id: 'T7', rater: 'u26', subject: 'u27', roleKey: 'down', status: '进行中', answered: 6,  lastSave: '2026-12-11 09:15' },
+    { id: 'T8', rater: 'u26', subject: 'u6',  roleKey: 'up',   status: '未开始', answered: 0,  lastSave: '' },
+    /* 周明（生产总监）本人的上级评价：由生产VP高远作答并已提交，保证周明报告的上级评价完整 */
+    { id: 'T9', rater: 'u27', subject: 'u26', roleKey: 'up',   status: '已提交', answered: 0,  lastSave: '2026-12-06 13:20' }
+  ];
+  /* 自评任务自动生成：每个被评价者 1 条 */
+  var SELF_SEQ = 0;
+  RELATIONS.forEach(function (r) {
+    if (r.subject === 'u27') return;      // 高管层本演示不展示自评
+    SELF_SEQ++;
+    TASKS.push({ id: 'S' + SELF_SEQ, rater: r.subject, subject: r.subject, roleKey: 'self',
+      status: SELF_SEQ % 3 === 0 ? '待提交' : (SELF_SEQ % 3 === 1 ? '未开始' : '进行中'),
+      answered: SELF_SEQ % 3 === 0 ? 999 : (SELF_SEQ % 3 === 2 ? 18 : 0),
+      lastSave: SELF_SEQ % 3 === 0 ? '2026-12-10 19:20' : (SELF_SEQ % 3 === 2 ? '2026-12-11 08:30' : '') });
+  });
+  TASKS.forEach(function (t) { t.role = ROLE_NAME[t.roleKey]; t.deadline = PROJECT.end; });
+
+  /* 已作答内容（T1 预填12题，便于演示"继续作答"） */
+  var ANSWERS = {
+    T1: { Q1: 4, Q2: 5, Q3: 4, Q4: 3, Q5: 4, Q6: 4,
+          Q7: 4, Q8: 3, Q9: 4, Q10: 5, Q11: 3, Q12: 4,
+          O1: '', O2: '', O3: '' },
+    T7: { Q1: 4, Q2: 4, Q3: 3, Q4: 4, Q5: 3, Q6: 4, O1: '', O2: '', O3: '' }
+  };
+  /* 一份"待提交"的自评答卷（S3）预填完整内容 */
+  (function fillSelf() {
+    var t = TASKS.filter(function (x) { return x.roleKey === 'self' && x.status === '待提交'; })[0];
+    if (!t) return;
+    var a = ANSWERS[t.id] = {}, seq = [4, 4, 3, 5, 4, 3];
+    QBANK.forEach(function (q, idx) { a['Q' + (idx + 1)] = seq[idx % seq.length]; });
+    a.O1 = '1. 现场组织有条理，任务安排清楚；2. 愿意听取班组意见；3. 跨班组配合主动。';
+    a.O2 = '希望在对下属的技术指导上更系统一些，目前多是临时解答。';
+    a.O3 = '';
+  })();
+
+  /* ---------- 计分结果（报告数据源） ----------
+     王建国（u2）为需求说明书中的演示对象，保留完整数据；其余人员由 data-compare.js 生成。
+     每项原始量：[自评, 上级均分, 平级均分, 下属均分]；他评均分 = 有效组的算术平均（与系统口径一致） */
+  var U2_RAW = [
+    ['L1',  3.4, 3.2, 3.1, 3.0],   /* 系统化思考   —— 待发展项 */
+    ['L2',  3.8, 3.7, 3.8, 3.7],   /* 决策判断 */
+    ['L3',  4.3, 4.2, 4.1, 4.0],   /* 推动执行 */
+    ['L4',  3.6, 3.5, 3.4, 3.3],   /* 持续改善 */
+    ['L5',  3.6, 4.3, 4.4, 4.2],   /* 协同增效     —— 他评高于自评（被低估） */
+    ['L6',  4.1, 4.0, 3.9, 3.8],   /* 承担管理责任 */
+    ['L7',  4.2, 3.3, 3.2, 3.1],   /* 培育他人     —— 自评显著高于他评（盲区） */
+    ['L8',  3.7, 3.6, 3.7, 3.5],   /* 激励他人 */
+    ['L9',  3.9, 3.8, 3.9, 3.7],   /* 灵活适应 */
+    ['L10', 4.4, 4.4, 4.3, 4.2]    /* 责任感       —— 优势项 */
+  ];
+  var SCORES = {
+    u2: {
+      groups: { up: 1, peer: 3, down: 3, self: 1, valid: 8, total: 8 },
+      items: U2_RAW.map(function (r) {
+        var self = r[1], up = r[2], peer = r[3], down = r[4];
+        var other = Math.round((up + peer + down) / 3 * 100) / 100;
+        var diff = Math.round((self - other) * 100) / 100;
+        return { code: r[0], self: self, up: up, peer: peer, down: down, other: other, diff: diff,
+          flag: diff >= 0.5 ? '盲区' : (diff <= -0.5 ? '被低估' : '') };
+      }),
+      open: [
+        { grp: '下属组（3条）', items: [
+          '在生产任务紧张时能够合理调配人员，保证节点。',
+          '希望能在下属带教上更系统一些，目前多是临时解答。（2条相似意见已合并）',
+          '班前会讲得清楚，但有时任务标准说明不够具体。' ] },
+        { grp: '平级组（3条）', items: [
+          '跨班组配合时态度积极，愿意协调资源。',
+          '会议发言偏少，建议在跨部门场合更主动表达。' ] },
+        { grp: '上级组（1条）', items: [
+          '执行力和责任感强；系统思考与带教下属的方法需加强。' ] }
+      ],
+      ai: {
+        strength: '王建国在"协同增效"（他评均分 4.30）与"责任感"（4.30）两项上获得各评价人组的一致认可。下属与平级评价人普遍反映其在跨班组协调、任务调配和承诺兑现方面表现稳定，是其当前最可靠的能力优势。',
+        improve: '"培育他人"（3.20）与"系统化思考"（3.10）是他评得分相对较低的两项。其中"培育他人"自评 4.2 与他评 3.20 存在 +1.00 的显著差异，提示本人对自身指导与带教行为的评价高于他人的实际感受；"系统化思考"则是自评与他评一致偏低，属于真实待发展项。',
+        actions: [
+          { t: '每月与 3 名下属进行 1 次 20 分钟的发展对话，记录其困难与需求，并明确可提供的支持（关联能力项：培育他人）', owner: '本人', due: '2027-03-31' },
+          { t: '针对跨班组协作建立问题台账，按周复盘并沉淀 1 份可复用的协同做法（关联能力项：协同增效）', owner: '本人', due: '2027-02-28' },
+          { t: '参加公司《结构化问题分析与决策》专题培训，并输出 1 份班组问题分析报告（关联能力项：系统化思考）', owner: '本人', due: '2027-04-30' },
+          { t: '在跨部门会议中主动承担 1 次议题汇报，锻炼表达与影响力（关联能力项：协同增效）', owner: '本人', due: '2027-01-31' }
+        ]
+      }
+    }
+  };
+
+  /* ---------- 报告管理 ----------
+     报告生成后默认需 HR 审核并点击授权，受测者本人与其上级才能在自己的界面查看、下载报告；
+     是否自动授权由项目配置决定（默认不自动授权），HR 可在授权前手动编辑得分与内容 */
+  var REPORTS = [
+    /* pid：报告所属测评项目；autoOff：HR 对该人取消自动授权（取消后系统不自动授权给本人及其上级）
+       status 只有「已生成 / 待生成」两种；send 只有「已授权 / 待授权」两种，二者互不混用 */
+    { pid: 'P2026', subject: 'u2',  status: '已生成', send: '待授权', autoOff: false, updated: '2026-12-11 10:15' },
+    { pid: 'P2026', subject: 'u4',  status: '待生成', send: '待授权', autoOff: false, updated: '-' },
+    { pid: 'P2026', subject: 'u5',  status: '已生成', send: '已授权', autoOff: false, updated: '2026-12-10 17:40' },
+    { pid: 'P2026', subject: 'u3',  status: '待生成', send: '待授权', autoOff: false, updated: '-' },
+    { pid: 'P2026', subject: 'u1',  status: '待生成', send: '待授权', autoOff: false, updated: '-' },
+    { pid: 'P2026', subject: 'u26', status: '待生成', send: '待授权', autoOff: false, updated: '-' },
+    { pid: 'P2026', subject: 'u8',  status: '待生成', send: '待授权', autoOff: false, updated: '2026-12-11 09:05', err: '大模型接口超时（30s），已自动重试 2 次仍失败' },
+    { pid: 'P2026', subject: 'u9',  status: '已生成', send: '待授权', autoOff: true,  updated: '2026-12-11 10:32' },
+    { pid: 'P2026', subject: 'u10', status: '已生成', send: '待授权', autoOff: false, updated: '2026-12-11 10:35' },
+    { pid: 'P2026', subject: 'u12', status: '已生成', send: '待授权', autoOff: false, updated: '2026-12-11 10:38' },
+    { pid: 'P2026', subject: 'u6',  status: '已生成', send: '已授权', autoOff: false, updated: '2026-12-10 18:02' },
+    { pid: 'P2026', subject: 'u7',  status: '已生成', send: '待授权', autoOff: false, updated: '2026-12-11 10:41' },
+    /* 2025 年项目（已归档）：报告均已授权 */
+    { pid: 'P2025', subject: 'u1',  status: '已生成', send: '已授权', autoOff: false, updated: '2025-12-18 16:20' },
+    { pid: 'P2025', subject: 'u2',  status: '已生成', send: '已授权', autoOff: false, updated: '2025-12-18 16:20' },
+    { pid: 'P2025', subject: 'u3',  status: '已生成', send: '已授权', autoOff: false, updated: '2025-12-18 16:22' },
+    { pid: 'P2025', subject: 'u4',  status: '已生成', send: '已授权', autoOff: false, updated: '2025-12-18 16:25' },
+    { pid: 'P2025', subject: 'u5',  status: '已生成', send: '已授权', autoOff: false, updated: '2025-12-18 16:25' },
+    { pid: 'P2025', subject: 'u6',  status: '已生成', send: '已授权', autoOff: false, updated: '2025-12-18 16:31' },
+    { pid: 'P2025', subject: 'u7',  status: '已生成', send: '已授权', autoOff: false, updated: '2025-12-18 16:31' },
+    { pid: 'P2025', subject: 'u8',  status: '已生成', send: '已授权', autoOff: false, updated: '2025-12-18 16:40' },
+    { pid: 'P2025', subject: 'u26', status: '已生成', send: '已授权', autoOff: false, updated: '2025-12-18 16:44' }
+  ];
+
+  /* 往期报告授权记录：往期报告默认关闭，需 HR 授权后本人 / 上级才可见。
+     演示数据中 2025 及更早项目的报告当年已授权，初始化为已授权记录。 */
+  var GRANTS = [];
+
+  /* AI 调用日志 */
+  var AI_LOGS = [
+    { t: '12-11 10:15', model: 'qwen-plus', cost: '8.2s', tin: 1842, tout: 1205, ok: true,
+      input: '{"被评价者":"（已脱敏）","层级":"主管","部门类型":"生产工厂","能力项得分":[{"能力项":"培育他人","自评":4.2,"他评均分":3.20,"差异":1.00},{"能力项":"协同增效","自评":3.6,"他评均分":4.30,"差异":-0.70}],"开放题":"（已脱敏，共6条）"}',
+      output: '{"优势解读":"……","待改进项":"……","建议行动项":[{"行动":"……","关联能力项":"培育他人"}]}' },
+    { t: '12-11 09:05', model: 'qwen-plus', cost: '30.0s', tin: 1790, tout: 0, ok: false,
+      input: '{"被评价者":"（已脱敏）", …}', output: 'ERROR: upstream timeout after 30000ms' }
+  ];
+
+  /* 报告访问记录 */
+  var ACCESS_LOGS = [
+    { t: '12-10 09:03', subject: 'u5', who: '陈静', role: '本人', act: '查看', ip: '10.8.2.31' },
+    { t: '12-10 09:20', subject: 'u5', who: '陈建', role: '上级', act: '查看', ip: '10.8.1.23' },
+    { t: '12-10 10:05', subject: 'u5', who: '陈静', role: '本人', act: '导出PDF', ip: '10.8.2.31' },
+    { t: '12-11 14:30', subject: 'u5', who: '郑HR', role: 'HR（测评管理员）', act: '查看', ip: '10.8.5.12' }
+  ];
+
+  /* ---------- 异常答卷（系统自动识别并推送HR审核） ----------
+     HR 需了解"谁作出的、针对谁的评价"，审核后判定有效 / 退回重答 / 删除
+     status 只有「待处理 / 已处理」两态；处置结论记在 result（判定有效 / 退回重答 / 已删除） */
+  var ANOMALIES = [
+    { id: 'AS-2026-1001', rater: 'u10', subject: 'u2', roleKey: 'down', type: '直线作答',
+      desc: '50 道量表题中 48 题选择同一分值（占比 96.0%，阈值 ≥95%），作答耗时 2 分 10 秒', suggest: '建议删除',
+      status: '待处理', result: '', pushedAt: '2026-12-10 21:14', submittedAt: '2026-12-10 21:14', cost: '2 分 10 秒',
+      dist: [48, 1, 1, 0, 0] },
+    { id: 'AS-2026-1002', rater: 'u11', subject: 'u4', roleKey: 'peer', type: '作答过快',
+      desc: '作答时长 1 分 52 秒（50 题 × 3 秒 = 2 分 30 秒，低于该阈值）', suggest: '建议删除',
+      status: '待处理', result: '', pushedAt: '2026-12-09 20:02', submittedAt: '2026-12-09 20:02', cost: '1 分 52 秒',
+      dist: [12, 20, 15, 5, 2] },
+    { id: 'AS-2026-1003', rater: 'u9', subject: 'u3', roleKey: 'down', type: '开放题无效',
+      desc: '3 道开放题均为空白或无意义字符', suggest: '建议保留（开放题不计入均分）',
+      status: '已处理', result: '判定有效', decidedBy: '郑HR', decidedAt: '2026-12-09 10:20', note: '', pushedAt: '2026-12-08 18:30', submittedAt: '2026-12-08 18:30', cost: '9 分 40 秒',
+      dist: [8, 18, 20, 6, 2] },
+    { id: 'AS-2026-1004', rater: 'u12', subject: 'u5', roleKey: 'down', type: '重复提交',
+      desc: '同一评价人对同一被评价者提交了 2 份答卷', suggest: '建议保留最新一份、删除旧份',
+      status: '待处理', result: '', pushedAt: '2026-12-11 08:12', submittedAt: '2026-12-11 08:12', cost: '11 分 05 秒',
+      dist: [15, 20, 12, 5, 2] }
+  ];
+
+  /* ---------- 通知 ---------- */
+  var NOTIFY_LOGS = [
+    { t: '12-11 09:00', type: '系统自动', tpl: '作答提醒（截止前9天）', target: '未作答评价人 46 人', channel: 'OA待办 + 邮件', ok: 45, fail: 1 },
+    { t: '12-10 21:15', type: '系统自动', tpl: '异常答卷待处理提醒', target: '郑HR', channel: 'OA待办 + 邮件', ok: 1, fail: 0 },
+    { t: '12-10 11:21', type: '系统自动', tpl: '规则豁免申请待审核提醒', target: '郑HR', channel: 'OA待办', ok: 1, fail: 0 },
+    { t: '12-09 09:00', type: '系统自动', tpl: '作答提醒（截止前11天）', target: '未作答评价人 62 人', channel: 'OA待办 + 邮件', ok: 62, fail: 0 },
+    { t: '12-01 09:00', type: '系统自动', tpl: '测评启动邀请通知', target: '全部评价人 602 人', channel: 'OA待办 + 邮件', ok: 600, fail: 2 }
+  ];
+
+  /* 系统默认通知模板（新建项目时自动带出，HR可编辑调整） */
+  var NOTIFY_TPL = [
+    { code: 'T_START', name: '测评启动邀请', title: '【360测评】诚邀您参与对{{被评价者}}的评价',
+      body: '{{评价人}}您好：\n公司正在开展{{项目名称}}，诚邀您参与对 {{被评价者}}（{{部门}}·{{岗位}}）的360度评价。\n请您在 {{截止日期}} 前完成作答，您的评价将以匿名方式呈现。\n点击进入作答：{{作答链接}}\n\n感谢您的参与和支持！' },
+    { code: 'T_REMIND', name: '作答提醒', title: '【360测评】您有 {{未答题目数}} 道题待完成',
+      body: '{{评价人}}您好：\n您对 {{被评价者}} 的评价尚有 {{未答题目数}} 道题未完成，截止时间 {{截止日期}}。\n点击继续作答：{{作答链接}}\n\n感谢您的参与和支持！' },
+    { code: 'T_ASSIGN', name: '指定评价人提醒', title: '【360测评】请为下属指定评价人',
+      body: '{{上级姓名}}您好：\n请在 {{截止日期}} 前为 {{下属姓名}} 指定360评价人（系统默认规则：上级1、平级≥3、下属≥3，另含本人自评）。\n如因人员结构无法满足默认规则，可在系统内提交豁免申请，由HR审核。\n点击进入：{{指定链接}}\n\n感谢您的支持！' },
+    { code: 'T_REPORT', name: '报告授权通知', title: '【360测评】您的360评估报告已开放',
+      body: '{{被评价者}}您好：\n您的360评估报告已生成，请登录系统查看。\n点击查看：{{报告链接}}\n\n感谢您的参与和支持！' }
+  ];
+
+  /* ---------- 进度看板（部门维度） ---------- */
+  var PROGRESS = [
+    { org: '一工厂', subjects: 32, relDone: 30, relTotal: 32, ans: 168, ansTotal: 224, rate: 75 },
+    { org: '二工厂', subjects: 28, relDone: 22, relTotal: 28, ans: 121, ansTotal: 196, rate: 62 },
+    { org: '三工厂', subjects: 26, relDone: 19, relTotal: 26, ans: 96,  ansTotal: 182, rate: 53 }
+  ];
+
+  /* ---------- 受测者维度的评价人作答进度（演示，按关系确定性生成） ---------- */
+  var RATER_PROGRESS = {};
+  (function buildRaterProgress() {
+    function h(s) { var x = 0; for (var i = 0; i < s.length; i++) x = (x * 131 + s.charCodeAt(i)) % 1000003; return x; }
+    RELATIONS.forEach(function (r) {
+      var list = [];
+      ['up', 'peer', 'down'].forEach(function (g) {
+        r[g].forEach(function (uid) {
+          var k = h(uid + r.subject + g) % 10;
+          var st = k < 5 ? '已完成' : (k < 7 ? '进行中' : '未开始');
+          var ans = st === '已完成' ? 999 : (st === '进行中' ? 6 + (k * 5) % 30 : 0);
+          list.push({ uid: uid, roleKey: g, status: st, answered: ans, lastSave: st === '已完成' ? '2026-12-0' + (3 + k % 6) + ' 1' + (k % 9) + ':20' : (st === '进行中' ? '2026-12-11 0' + (8 + k % 2) + ':30' : '') });
+        });
+      });
+      if (r.subject !== 'u27') {
+        var k2 = h(r.subject + 'self') % 10;
+        list.push({ uid: r.subject, roleKey: 'self', status: k2 < 4 ? '已完成' : (k2 < 7 ? '进行中' : '未开始'),
+          answered: k2 < 4 ? 999 : (k2 < 7 ? 20 : 0), lastSave: k2 < 4 ? '2026-12-08 19:20' : (k2 < 7 ? '2026-12-11 08:30' : '') });
+      }
+      RATER_PROGRESS[r.subject] = list;
+    });
+  })();
+
+  /* 未完成名单（演示样本） */
+  var UNFINISHED = [
+    { who: 'u10', subject: 'u2', role: '下属评价', answered: 0,  days: 9 },
+    { who: 'u9',  subject: 'u3', role: '下属评价', answered: 12, days: 9 },
+    { who: 'u11', subject: 'u4', role: '平级评价', answered: 0,  days: 9 },
+    { who: 'u12', subject: 'u5', role: '下属评价', answered: 30, days: 9 },
+    { who: 'u8',  subject: 'u1', role: '下属评价', answered: 0,  days: 9 }
+  ];
+
+  /* ---------- 审计日志 ---------- */
+  var AUDIT = [
+    { t: '2026-12-11 10:42:18', who: '孙伟',   role: '评价人',   act: '保存答卷草稿', obj: '王建国·下属评价', ip: '10.8.3.41', sensitive: false },
+    { t: '2026-12-11 09:00:02', who: '系统',   role: '系统',     act: '自动发送提醒', obj: '未作答评价人46人', ip: '-', sensitive: false },
+    { t: '2026-12-10 21:15:00', who: '系统',   role: '系统',     act: '推送异常答卷待审核', obj: 'AS-2026-1001（吴磊 → 王建国）', ip: '-', sensitive: false },
+    { t: '2026-12-10 15:02:10', who: '郑HR',   role: 'HR（测评管理员）', act: '查看异常答卷', obj: 'AS-2026-1003（周杰 → 赵强）', ip: '10.8.5.12', sensitive: true },
+    { t: '2026-12-10 11:20:35', who: '王建国', role: '上级',     act: '提交规则豁免申请', obj: '孙伟', ip: '10.8.2.31', sensitive: false, note: '班组长无直接下属' },
+    { t: '2026-12-09 09:40:12', who: '刘洋',   role: '上级',     act: '提交评价关系（自动生效）', obj: '李敏', ip: '10.8.1.31', sensitive: false },
+    { t: '2026-12-08 16:20:05', who: '周明',   role: '上级',     act: '提交规则豁免申请', obj: '刘洋', ip: '10.8.1.12', sensitive: false, note: '平级仅2人' },
+    { t: '2026-12-06 09:30:12', who: '郑HR',   role: 'HR（测评管理员）', act: '通过规则豁免申请', obj: '陈建', ip: '10.8.5.12', sensitive: true },
+    { t: '2026-12-01 08:55:00', who: '李超级', role: '超级管理员', act: '同步组织人员', obj: '点想数据中台→系统', ip: '10.8.9.2', sensitive: false }
+  ];
+
+  /* ---------- 系统设置 ---------- */
+  var SETTINGS = {
+    dict: [
+      { type: '岗位层级', items: '高管 / VP / 总监 / 经理 / 主管 / 组长' },
+      { type: '评价人角色', items: '上级 / 平级 / 下属 / 自评' },
+      { type: '作答量表', items: '5分行为符合度量表（全部必答，不设"无法评价"）' },
+      { type: '报告状态', items: '待生成 / 已生成' },
+      { type: '授权状态', items: '待授权 / 已授权' },
+      { type: '能力大维度标签', items: '十大核心能力 / 管理能力 / 专业能力 / 通用能力（HR可自定义）' }
+    ],
+    params: [
+      { k: '默认评价规则', v: '上级 1 + 自评 1 + 平级 ≥3 + 下属 ≥3', note: '上级默认为 1 人，HR 可在新建项目时调整' },
+      { k: '最小有效样本量', v: '3', note: '某评价人组有效答卷少于该值时不展示分数' },
+      { k: '评价人总数上限', v: '12', note: '单个被评价者的评价人上限' },
+      { k: '答卷自动保存间隔', v: '30 秒', note: '作答页自动保存周期' },
+      { k: 'AI 调用超时', v: '30 秒', note: '超时自动重试 2 次' },
+      { k: '导出水印', v: '实达内部机密', note: '导出文件默认水印，HR可修改' }
+    ],
+    channels: [
+      { name: '泛微OA待办', on: true, note: '推送至OA待办中心，点击跳转本系统' },
+      { name: '企业邮件', on: true, note: '报告授权通知、测评启动邀请' }
+    ],
+    /* 企业标识（超级管理员可在「系统设置 → 企业标识」中更换） */
+    brand: { name: '实达', logo: '', logoH: 26 }
+  };
+
+  /* ---------- 历史对比（旧版数据，views-history.js 使用 Hist） ---------- */
+  var HISTORY = { u2: [] };
+
+  /* ---------- 反馈与 IDP ---------- */
+  /* plans：历次 IDP 计划（原则上每次 360 之后制订一次，也可以不制订）
+     · made=false 表示该期未制订 IDP（需记录原因）
+     · files：IDP 个人发展计划附件（Word / Excel / PDF）
+     feedback：历次反馈记录（报告反馈 / IDP 执行反馈等），每条均可挂附件（反馈凭证、沟通纪要等） */
+  var IDP = {
+    u2: {
+      plans: [
+        { cid: 'P2023', made: false, reason: '本期为首次参评，本人岗位尚在适应期，与上级确认后本期不制订 IDP。' },
+        { cid: 'P2024', made: true, madeAt: '2024-06-12', owner: '张三（上级）', status: '已完成', progress: 100,
+          summary: '聚焦「培育他人」与「协同增效」两项，全部行动项已落实并通过上级验收。',
+          goals: [
+            { g: '建立班组周例会与问题跟踪机制', comp: '培育他人', due: '2024-12-31', status: '已完成', progress: 100,
+              actions: [ { t: '每周固定召开班组周例会并留存纪要', done: true }, { t: '建立问题跟踪台账并月度复盘', done: true } ] }
+          ],
+          files: [
+            { name: '王建国-2024年度IDP个人发展计划.docx', size: '186 KB', t: '2024-06-12 16:20', who: '张三（上级）' }
+          ] },
+        { cid: 'P2025', made: true, madeAt: '2025-06-18', owner: '张三（上级）', status: '已完成', progress: 80,
+          summary: '聚焦「持续改善」，2 项行动项完成 1 项，剩余 1 项因产线改造顺延至本期继续跟踪。',
+          goals: [
+            { g: '建立班组改善提案与跟踪机制', comp: '持续改善', due: '2026-03-31', status: '进行中', progress: 80,
+              actions: [ { t: '建立高损耗物料周度台账', done: true }, { t: '输出1份班组降本方案', done: false } ] }
+          ],
+          files: [
+            { name: '王建国-2025年度IDP个人发展计划.xlsx', size: '92 KB', t: '2025-06-18 10:05', who: '张三（上级）' },
+            { name: '2025年度IDP中期回顾纪要.pdf', size: '240 KB', t: '2025-11-20 14:30', who: '张三（上级）' }
+          ] },
+        { cid: 'P2026', made: true, madeAt: '2026-12-27', owner: '张三（上级）', status: '进行中', progress: 25,
+          summary: '本期 360 之后新制订的 IDP，正在执行中。',
+          goals: [
+            { g: '提升团队指导能力：建立下属发展对话机制', comp: '培育他人', due: '2027-03-31', status: '进行中', progress: 25,
+              actions: [ { t: '每月与3名下属进行20分钟发展对话并记录', done: false }, { t: '完成《教练式辅导》线上课程', done: false } ] },
+            { g: '建立班组改善提案与跟踪机制', comp: '持续改善', due: '2027-02-28', status: '未开始', progress: 0,
+              actions: [ { t: '建立高损耗物料周度台账', done: false }, { t: '输出1份班组降本方案', done: false } ] }
+          ],
+          files: [
+            { name: '王建国-2026年度IDP个人发展计划.docx', size: '204 KB', t: '2026-12-27 11:10', who: '张三（上级）' }
+          ] }
+      ],
+      feedback: [
+        { t: '2026-12-27 10:20', who: '郑HR', type: '报告反馈', cid: 'P2026',
+          note: '已就 2026 年报告结果进行 1 小时解读，认可「培育他人」为优先发展项。',
+          files: [ { name: '2026报告解读面谈纪要.pdf', size: '158 KB', t: '2026-12-27 11:02', who: '郑HR' } ] },
+        { t: '2026-12-26 15:00', who: '张三（上级）', type: 'IDP执行反馈', cid: 'P2026',
+          note: '本期 IDP 已制订并上传附件；首次发展对话已完成，学员接受度高。',
+          files: [ { name: '首次发展对话记录.docx', size: '64 KB', t: '2026-12-26 15:40', who: '张三（上级）' } ] },
+        { t: '2025-11-20 14:30', who: '张三（上级）', type: 'IDP执行反馈', cid: 'P2025',
+          note: '2025 年度 IDP 中期回顾：台账机制已落地并见效，降本方案因产线改造顺延。',
+          files: [ { name: '2025年度IDP中期回顾纪要.pdf', size: '240 KB', t: '2025-11-20 14:52', who: '张三（上级）' } ] },
+        { t: '2025-06-20 09:30', who: '郑HR', type: '报告反馈', cid: 'P2025',
+          note: '2025 年报告解读：本人对「持续改善」短板认知清晰，同意纳入当年 IDP。',
+          files: [] },
+        { t: '2024-06-15 10:00', who: '张三（上级）', type: '报告反馈', cid: 'P2024',
+          note: '2024 年报告解读面谈，确认优先发展「培育他人」，并于当周完成 IDP 制订。',
+          files: [ { name: '2024报告解读沟通纪要.docx', size: '71 KB', t: '2024-06-15 11:20', who: '张三（上级）' } ] }
+      ]
+    }
+  };
+
+  /* ---------- 角色与权限 ---------- */
+  var ROLES = [
+    { id: 'hr', name: 'HR（测评管理员）', users: 2, scope: '全部项目、全部人员、全部报告',
+      perms: { '项目管理': 1, '评价关系审核': 1, '查看进度与催办': 1, '异常答卷审核': 1, '计分与结果': 1, '报告编辑（得分/内容）': 1, '报告授权设置': 1, '数据导出': 1, '查看原始答卷': 1, '组织人员同步': 1, '系统设置': 0, '审计日志': 1 } },
+    { id: 'hrsp', name: 'HR专员', users: 3, scope: '指定项目',
+      perms: { '项目管理': 0, '评价关系审核': 1, '查看进度与催办': 1, '异常答卷审核': 1, '计分与结果': 0, '报告编辑（得分/内容）': 1, '报告授权设置': 0, '数据导出': 0, '查看原始答卷': 0, '组织人员同步': 0, '系统设置': 0, '审计日志': 0 } },
+    { id: 'up', name: '上级', users: 12, scope: '直接下属',
+      perms: { '指定评价人': 1, '提交规则豁免申请': 1, '查看下属测评结果': 1, '在线查看下属报告': 1, '下载下属报告PDF': 1, '查看下属原始答卷': 0, '查看进度': 0 } },
+    { id: 'subject', name: '被评价者', users: 86, scope: '本人',
+      perms: { '自评作答': 1, '查看本人报告': 1, '查看评价人名单': 0 } },
+    { id: 'rater', name: '评价人', users: 602, scope: '分配给本人的任务',
+      perms: { '作答': 1, '查看他人任务': 0 } },
+    { id: 'admin', name: '超级管理员', users: 2, scope: '系统参数、账号、审计日志（默认不查看业务数据）',
+      perms: { '用户与角色管理': 1, '系统设置': 1, '审计日志': 1, '计分调整': 1, '查看测评业务数据': 0, '查看报告': 0 } }
+  ];
+
+  /* ---------- 演示登录账号 ----------
+     登录页不选择身份：账号来自 OA 单点登录，进入系统后由"消息提醒"告知需要做什么。
+     一个人的角色由其在项目中的实际身份决定，可以同时是上级 + 被评价者 + 评价人。 */
+  var ACCOUNTS = [
+    { key: 'u26', user: 'u26', note: '生产总监：为3位厂长指定评价人；本人受测需自评；同时作为下属评价生产VP' },
+    { key: 'u1',  user: 'u1',  note: '厂长：为2位主管指定评价人；本人受测；评价2位下属' },
+    { key: 'u2',  user: 'u2',  note: '主管：本人受测并自评；为班组长指定评价人（含豁免申请）；评价平级' },
+    { key: 'u8',  user: 'u8',  note: '班组长：本人受测并自评；作为下属评价2位上级' },
+    { key: 'u13', user: 'u13', note: 'HR（测评管理员）：项目、评价关系审核、催办、异常答卷、报告与导出' },
+    { key: 'u14', user: 'u14', note: '超级管理员：账号权限、参数、审计日志' },
+    { key: 'u29', user: 'u29', note: 'CHO：演示「授权给指定人员」——被指定后可查看相应报告' }
+  ];
+
+  /* ---------- 直接上级映射（组织架构推导；发布项目时用于推送「指定评价人」待办与上级评价任务） ----------
+     值为 null 表示该员工无直接上级（如总经理），需 HR 人工指定 */
+  var MGR = {
+    u1: 'u26', u6: 'u26', u7: 'u26',            /* 厂长 → 生产总监 */
+    u2: 'u1', u3: 'u1',                          /* 一工厂主管 → 厂长 */
+    u4: 'u6', u5: 'u7',                          /* 涂装 / 机电主管 → 本厂长 */
+    u8: 'u2', u9: 'u2', u10: 'u2', u11: 'u2',    /* 船体各班组长 → 船体主管 */
+    u12: 'u5',                                   /* 机电一班班组长 → 机电主管 */
+    u26: 'u27', u27: 'u28',                      /* 生产总监 → 生产VP → 总经理 */
+    u13: 'u28', u14: 'u28', u29: 'u28',           /* 职能人员 → 总经理 */
+    u28: null
+  };
+
+  /* ---------- 导出记录 ---------- */
+  var EXPORT_LOGS = [
+    { t: '2026-12-10 16:20', who: '郑HR', kind: '评价原始数据', fmt: 'Excel', scope: '全项目 602 份答卷', wm: '实达内部机密' },
+    { t: '2026-12-10 16:32', who: '郑HR', kind: '个人报告', fmt: 'PDF', scope: '陈静 等 3 人', wm: '实达内部机密' }
+  ];
+
+  global.DB = {
+    ORG: ORG, USERS: USERS, MODEL: MODEL, QBANK: QBANK, BARS: BARS, OPEN_Q: OPEN_Q,
+    MODELS: MODELS, QBANKS: QBANKS,
+    PROJECT: PROJECT, RELATIONS: RELATIONS, TASKS: TASKS, ANSWERS: ANSWERS, ROLE_NAME: ROLE_NAME,
+    SCORES: SCORES, REPORTS: REPORTS, AI_LOGS: AI_LOGS, ACCESS_LOGS: ACCESS_LOGS,
+    ANOMALIES: ANOMALIES, RATER_PROGRESS: RATER_PROGRESS,
+    NOTIFY_LOGS: NOTIFY_LOGS, NOTIFY_TPL: NOTIFY_TPL, PROGRESS: PROGRESS, UNFINISHED: UNFINISHED,
+    AUDIT: AUDIT, SETTINGS: SETTINGS, HISTORY: HISTORY, IDP: IDP,
+    ROLES: ROLES, ACCOUNTS: ACCOUNTS, EXPORT_LOGS: EXPORT_LOGS, MGR: MGR
+  };
+})(window);
+
+</script>
+<script>
+/* ===== js/core.js ===== */
+/* ============================================================
+   核心框架：状态、路由、组件助手、SVG 图表、账号与角色
+   ============================================================ */
+(function (global) {
+  'use strict';
+  var DB = global.DB;
+
+  /* ---------- 全局状态 ---------- */
+  var S = {
+    ident: 'u13',          // 当前登录账号（人员ID）
+    route: 'login',
+    params: {},
+    answers: JSON.parse(JSON.stringify(DB.ANSWERS)),
+    relations: JSON.parse(JSON.stringify(DB.RELATIONS)),
+    reports: JSON.parse(JSON.stringify(DB.REPORTS)),
+    anomalies: JSON.parse(JSON.stringify(DB.ANOMALIES)).map(function (a) {
+      /* 兼容旧数据：状态只有「待处理 / 已处理」两态，处置结论记在 result */
+      if (!a.status || a.status === '待审核') { a.status = '待处理'; }
+      else if (a.status !== '待处理') {
+        if (!a.result) a.result = a.status === '已保留' ? '判定有效' : (a.status === '已删除' ? '已删除' : (a.status === '已退回' ? '退回重答' : a.status));
+        a.status = '已处理';
+      }
+      if (a.result === undefined) a.result = '';
+      return a;
+    }),
+    audit: DB.AUDIT.slice(),
+    notifyLogs: DB.NOTIFY_LOGS.slice(),
+    exportLogs: DB.EXPORT_LOGS.slice(),
+    read: {},
+    barsOpen: {},
+    qFilter: 'all',
+    qTab: 'pc'
+  };
+
+  /* ---------- 工具 ---------- */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function user(id) {
+    for (var i = 0; i < DB.USERS.length; i++) if (DB.USERS[i].id === id) return DB.USERS[i];
+    return { id: id, name: '未知', org: '-', pos: '-', level: '-' };
+  }
+  function uname(id) { return user(id).name; }
+  function comp(code) {
+    for (var i = 0; i < DB.MODEL.length; i++) {
+      var items = DB.MODEL[i].items;
+      for (var j = 0; j < items.length; j++) if (items[j].code === code) return items[j];
+    }
+    return { code: code, name: code, desc: '' };
+  }
+  function allComps() {
+    return DB.MODEL.reduce(function (a, d) { return a.concat(d.items); }, []);
+  }
+  function dimOf(code) {
+    for (var i = 0; i < DB.MODEL.length; i++) {
+      for (var j = 0; j < DB.MODEL[i].items.length; j++) if (DB.MODEL[i].items[j].code === code) return DB.MODEL[i].dim;
+    }
+    return '';
+  }
+
+  /* ---------- 多套能力模型 / 多版本题本 ----------
+     DB.MODEL / DB.QBANK 是默认模型与默认题本（计分引擎与历史数据建立在其上）；
+     下面这些接口用于按模型 / 按题本取数，支撑多模型并存。 */
+  function models() { return DB.MODELS || []; }
+  function model(id) {
+    var ms = models();
+    for (var i = 0; i < ms.length; i++) if (ms[i].id === id) return ms[i];
+    return null;
+  }
+  /* 模型全称：名称 + 版本，用于界面明确标注"基于哪套模型" */
+  function modelLabel(id) {
+    var m = model(id);
+    if (!m) return id || '未知模型';
+    return m.name + ' ' + m.ver + (m.on ? '' : '（已停用）');
+  }
+  function modelCodes(id) {
+    var m = model(id) || model((DB.PROJECT && DB.PROJECT.modelId) || 'M-LEAD');
+    return m ? m.dims.reduce(function (a, d) { return a.concat(d.items.map(function (i) { return i.code; })); }, []) : [];
+  }
+  /* 在指定模型内查能力项；不传 modelId 时退回默认模型（兼容既有调用） */
+  function compIn(modelId, code) {
+    var m = modelId ? model(modelId) : null;
+    var dims = m ? m.dims : DB.MODEL;
+    for (var i = 0; i < dims.length; i++) {
+      var items = dims[i].items;
+      for (var j = 0; j < items.length; j++) if (items[j].code === code) return items[j];
+    }
+    return { code: code, name: code, desc: '' };
+  }
+  function dimIn(modelId, code) {
+    var m = modelId ? model(modelId) : null;
+    var dims = m ? m.dims : DB.MODEL;
+    for (var i = 0; i < dims.length; i++) {
+      for (var j = 0; j < dims[i].items.length; j++) if (dims[i].items[j].code === code) return dims[i].dim;
+    }
+    return '';
+  }
+  function qbanks() { return DB.QBANKS || []; }
+  function qbank(id) {
+    var qs = qbanks();
+    for (var i = 0; i < qs.length; i++) if (qs[i].id === id) return qs[i];
+    return null;
+  }
+  /* 题本全称：名称 + 版本 */
+  function qbankLabel(id) {
+    var q = qbank(id);
+    if (!q) return id || '未知题本';
+    return q.name + ' ' + q.ver + (q.on ? '' : '（已停用）');
+  }
+  /* 题本 → 其背后的能力模型：新建项目时"选择题本即绑定模型"的唯一依据 */
+  function modelOfQbank(qbankId) {
+    var q = qbank(qbankId);
+    return q ? model(q.modelId) : null;
+  }
+  function qbankCount(id) {
+    var q = qbank(id);
+    return q ? q.qbank.length + q.openQ.length : 0;
+  }
+
+  /* ---------- 账号与角色 ----------
+     登录不选择身份；角色由该员工在项目中的实际身份决定，可多重叠加 */
+  var ROLE_LABEL = { hr: 'HR（测评管理员）', admin: '超级管理员', up: '上级', subject: '被评价者', rater: '评价人' };
+  function rolesOf(uid) {
+    var r = [];
+    if (uid === 'u13') r.push('hr');
+    if (uid === 'u14') r.push('admin');
+    if (S.relations.some(function (x) { return x.by === uid; })) r.push('up');
+    if (S.relations.some(function (x) { return x.subject === uid; })) r.push('subject');
+    if (DB.TASKS.some(function (t) { return t.rater === uid && t.roleKey !== 'self'; })) r.push('rater');
+    return r;
+  }
+  function hasRole(r) { return rolesOf(S.ident).indexOf(r) >= 0; }
+  function ident() {
+    var acc = DB.ACCOUNTS.filter(function (a) { return a.key === S.ident; })[0] || DB.ACCOUNTS[0];
+    var u = user(acc.user);
+    var rs = rolesOf(acc.user);
+    return {
+      key: acc.key, user: acc.user, name: u.name,
+      desc: u.org + '·' + u.pos,
+      roles: rs,
+      role: rs.map(function (x) { return ROLE_LABEL[x]; }).join(' / ') || '员工'
+    };
+  }
+
+  function rel(subjectId) {
+    for (var i = 0; i < S.relations.length; i++) if (S.relations[i].subject === subjectId) return S.relations[i];
+    return null;
+  }
+
+  /* ---------- 报告（按测评项目归属） ----------
+     报告管理按项目切换；其余页面（消息、我的报告、团队分析）默认只看当前项目 */
+  function reportsOf(pid) {
+    var p = pid || DB.PROJECT.id;
+    return S.reports.filter(function (r) { return !r.pid || r.pid === p; });
+  }
+  function repOf(pid, uid) {
+    var rs = reportsOf(pid);
+    for (var i = 0; i < rs.length; i++) if (rs[i].subject === uid) return rs[i];
+    return null;
+  }
+
+  /* ---------- 报告可见性门禁 ----------
+     规则：HR 未授权前，受测者本人与其上级看不到该人的测评信息与报告，也无法查看 / 下载报告。
+     · HR 始终可见
+     · 当期项目：报告必须「已生成」，且 S.reports[].send === '已授权'
+     · 往期项目：读 S.grants 授权记录（默认关闭，需 HR 按项目批量授权）
+     门禁必须落在「打开报告 / 下载 / 列表渲染」三处，不能只藏在列表层。 */
+  if (!S.grants) S.grants = [];
+  /* 报告更新记录：HR 点「更新报告」后写入，供受测者与上级在「消息提醒」中看到「报告已更新」 */
+  if (!S.repUpdates) S.repUpdates = [];
+  /* 某人的直接上级（组织架构推导；无上级返回 null） */
+  function mgrOf(uid) { return (DB.MGR && DB.MGR[uid]) || null; }
+  /* 记录一次报告更新：只有报告已授权时才需要通知受测者与上级 */
+  function pushRepUpdate(pid, uid, rev, late) {
+    var r = repOf(pid, uid);
+    if (!r || r.status !== '已生成' || r.send !== '已授权') return null;
+    var up = mgrOf(uid);
+    var rec = {
+      id: 'upd-' + (pid || DB.PROJECT.id) + '-' + uid + '-' + rev,
+      pid: pid || DB.PROJECT.id, uid: uid, up: up, rev: rev,
+      late: late || 0, t: '2026-12-12 ' + nowTime().slice(0, 5), who: ident().name
+    };
+    /* 同一版本只记一次 */
+    for (var i = 0; i < S.repUpdates.length; i++) if (S.repUpdates[i].id === rec.id) return null;
+    S.repUpdates.unshift(rec);
+    return rec;
+  }
+  /* 往期项目（已归档）在当年已完成授权：初始化为已授权，保证历史对比可演示。
+     当期项目不在此列 —— 必须由 HR 在「报告管理」逐人 / 批量授权后才可见。 */
+  (function () {
+    var H = global.Hist;
+    if (!H || !H.CYCLES) return;
+    H.CYCLES.forEach(function (cy) {
+      if (cy.id === DB.PROJECT.id) return;
+      H.participants(cy.id).forEach(function (u) {
+        S.grants.push({ pid: cy.id, uid: u.id, who: '系统（历史项目归档时已授权）', t: cy.period.split(' ~ ')[1] || '' });
+      });
+    });
+  })();
+  function isCurPid(pid) { return !pid || pid === DB.PROJECT.id; }
+  /* 某人在某项目下的报告是否已由 HR 授权（对本人 / 上级可见） */
+  function repSent(pid, uid) {
+    if (isCurPid(pid)) {
+      var r = repOf(pid, uid);
+      return !!(r && r.status === '已生成' && r.send === '已授权');
+    }
+    for (var i = 0; i < S.grants.length; i++) {
+      var g = S.grants[i];
+      if (g.pid === pid && g.uid === uid) return true;
+    }
+    return false;
+  }
+  /* 授权记录（往期报告） */
+  function grantOf(pid, uid) {
+    for (var i = 0; i < S.grants.length; i++) {
+      var g = S.grants[i];
+      if (g.pid === pid && g.uid === uid) return g;
+    }
+    return null;
+  }
+  function grant(pid, uid, who) {
+    if (grantOf(pid, uid)) return false;
+    S.grants.push({ pid: pid, uid: uid, who: who || ident().name, t: '2026-12-12 ' + nowTime().slice(0, 5) });
+    return true;
+  }
+  function revoke(pid, uid) {
+    for (var i = S.grants.length - 1; i >= 0; i--) {
+      if (S.grants[i].pid === pid && S.grants[i].uid === uid) { S.grants.splice(i, 1); return true; }
+    }
+    return false;
+  }
+  /* ---------- 灵活授权：授权对象 + 授权方式 ----------
+     授权对象（三类，可任意组合）：
+       · self    被评价者本人
+       · upLv    勾选的上级层级集合（可任意勾选：第 1 层 / 第 2 层 / … / 'all' 全部上级链）；
+                 upLevels 为兼容字段（'all' / 最大层数 / 0 = 不授权上级）
+       · extra   指定人员（如 CHO、CEO、HRBP 等），与本人 / 上级互不排斥；由组织架构或模糊搜索检索后勾选
+     授权方式：
+       · mode = 'manual' 手动授权：HR 在「报告管理」逐人 / 批量点击授权
+       · mode = 'auto'   按时间节点自动授权：到达 autoAt（日期时间）后系统自动授权
+     生效优先级：报告级覆盖（r.auth） > 项目级策略（project.auth） > 系统默认 */
+  function normAuth(a) {
+    a = a || {};
+    var lv = a.upLevels;
+    /* upLv：勾选的上级层级集合，如 [1,2]（第 1、2 层）或 ['all']（全部上级链）。
+       未显式给出时由旧的 upLevels 推导（1..N 连续层 / 'all' / 0=不授权上级）。 */
+    var upLv = a.upLv;
+    if (!Array.isArray(upLv)) {
+      upLv = [];
+      if (lv === 'all' || lv == null || lv === '') upLv = ['all'];
+      else {
+        var n0 = Math.max(0, Math.min(9, parseInt(lv, 10) || 0));
+        for (var i = 1; i <= n0; i++) upLv.push(i);
+      }
+    }
+    var hasAll = false, nums = [];
+    upLv.forEach(function (x) {
+      if (x === 'all' || x === 'ALL') { hasAll = true; return; }
+      var n = parseInt(x, 10);
+      if (n >= 1 && n <= 9 && nums.indexOf(n) < 0) nums.push(n);
+    });
+    nums.sort(function (p, q) { return p - q; });
+    var norm = hasAll ? ['all'] : nums;
+    return {
+      mode: a.mode === 'auto' ? 'auto' : 'manual',
+      autoAt: a.autoAt || '',
+      self: a.self !== false,
+      /* 兼容字段：'all' / 最大层数 / 0（不授权上级） */
+      upLevels: hasAll ? 'all' : (nums.length ? nums[nums.length - 1] : 0),
+      upLv: norm,
+      extra: (a.extra || []).slice()
+    };
+  }
+  /* 某层级是否在授权范围内 */
+  function upLvOn(pol, level) {
+    if (!pol.upLv.length) return false;
+    return pol.upLv.indexOf('all') >= 0 || pol.upLv.indexOf(level) >= 0;
+  }
+  /* 上级链中第 level 层的人是否被授权 */
+  function upAllowed(pol, uid, me) {
+    var chain = upChain(uid, 'all'), idx = chain.indexOf(me);
+    if (idx < 0) return false;
+    return upLvOn(pol, idx + 1);
+  }
+  function authPolicyOf(pid) {
+    var p = (S.projects || []).filter(function (x) { return x.id === (pid || DB.PROJECT.id); })[0];
+    return normAuth((p && p.auth) || DB.PROJECT.auth);
+  }
+  /* 某人某报告实际生效的授权配置 */
+  function authOf(pid, uid) {
+    var r = repOf(pid, uid);
+    if (r && r.auth) return normAuth(r.auth);
+    return authPolicyOf(pid);
+  }
+  /* 沿组织架构向上取上级链；levels='all' 取到顶，否则只取前 levels 层（levels<=0 表示不授权上级） */
+  function upChain(uid, levels) {
+    var out = [], cur = mgrOf(uid), guard = 0;
+    if (levels !== 'all' && !(levels > 0)) return out;
+    while (cur && guard < 20) {
+      out.push(cur);
+      if (levels !== 'all' && out.length >= levels) break;
+      cur = mgrOf(cur);
+      guard++;
+    }
+    return out;
+  }
+  /* 评价关系里记录的上级（指定评价人的上级 + 上级评价人），作为组织架构之外的补充 */
+  function relUps(uid) {
+    var out = [];
+    (S.relations || []).forEach(function (r) {
+      if (r.subject !== uid) return;
+      (r.up || []).forEach(function (u) { if (out.indexOf(u) < 0) out.push(u); });
+      if (r.by && out.indexOf(r.by) < 0) out.push(r.by);
+    });
+    return out;
+  }
+  /* 某份报告的授权对象清单（用于界面展示与校验） */
+  function authTargets(pid, uid) {
+    var pol = authOf(pid, uid), out = [];
+    if (pol.self) out.push({ uid: uid, role: 'self', level: 0 });
+    upChain(uid, 'all').forEach(function (u, i) {
+      if (upLvOn(pol, i + 1)) out.push({ uid: u, role: 'up', level: i + 1 });
+    });
+    if (pol.upLv.length) {
+      relUps(uid).forEach(function (u) {
+        if (!out.some(function (x) { return x.uid === u; })) out.push({ uid: u, role: 'up', level: 1 });
+      });
+    }
+    pol.extra.forEach(function (u) {
+      if (u !== uid && !out.some(function (x) { return x.uid === u; })) out.push({ uid: u, role: 'extra', level: 0 });
+    });
+    return out;
+  }
+  /* 授权对象的中文描述 */
+  function authText(pol) {
+    pol = normAuth(pol);
+    var parts = [];
+    parts.push(pol.self ? '本人' : '不含本人');
+    parts.push(!pol.upLv.length ? '不含上级'
+      : (pol.upLv.indexOf('all') >= 0 ? '全部上级' : '上级（第 ' + pol.upLv.join('、') + ' 层）'));
+    if (pol.extra.length) parts.push('指定人员 ' + pol.extra.length + ' 人');
+    return parts.join(' + ');
+  }
+  /* 报告何时对授权对象开放（由授权方式推导，取代原「报告开放时间」字段）：
+     手动授权 → HR 点击授权后立即开放；自动授权 → 到时间节点自动开放（留空＝报告生成后立即）。 */
+  function authOpenText(pol) {
+    pol = normAuth(pol);
+    if (pol.mode !== 'auto') return 'HR 点击授权后立即开放';
+    return pol.autoAt ? pol.autoAt.replace('T', ' ') + ' 自动开放' : '报告生成后立即自动开放';
+  }
+  /* 授权对象获得的权限口径：获得授权即同时可查看 + 可下载完整报告（无需另行开通下载权限） */
+  var AUTH_RIGHT_TEXT = '获得授权即同时可查看、可下载完整报告';
+  /* 是否已到自动授权的时间节点 */
+  function authDue(pid, uid) {
+    var pol = authOf(pid, uid);
+    if (pol.mode !== 'auto' || !pol.autoAt) return false;
+    return today() >= String(pol.autoAt).slice(0, 10);
+  }
+  /* 执行「按时间节点自动授权」：把已生成且未授权的报告授权出去（尊重个别人的「取消自动授权」） */
+  function runAutoAuth(pid) {
+    var p = pid || DB.PROJECT.id, n = 0;
+    reportsOf(p).forEach(function (r) {
+      if (r.status !== '已生成' || r.send === '已授权' || r.autoOff) return;
+      if (!authDue(p, r.subject)) return;
+      r.send = '已授权';
+      r.authBy = '系统（按时间节点自动授权）';
+      r.updated = today() + ' ' + nowTime().slice(0, 5);
+      n++;
+    });
+    return n;
+  }
+
+  /* 当前身份能否查看某人在某项目下的报告与测评信息
+     viewer: 'self' 本人 / 'up' 上级 / 'hr'；viewerUid 可显式指定查看人（默认取当前登录账号）
+     返回 { ok, why } */
+  function canView(pid, uid, viewer, viewerUid) {
+    var me = viewerUid || S.ident;
+    if (viewer === 'hr' || rolesOf(S.ident).indexOf('hr') >= 0) return { ok: true };
+    /* 一、报告必须已生成且已授权 */
+    if (isCurPid(pid)) {
+      var r = repOf(pid, uid);
+      if (!r || r.status !== '已生成') return { ok: false, why: '报告尚未生成' };
+      if (r.send !== '已授权') return { ok: false, why: 'HR 尚未授权该报告' };
+    } else if (!grantOf(pid, uid)) {
+      return { ok: false, why: '该期报告尚未由 HR 授权查阅' };
+    }
+    /* 二、查看人必须在授权对象范围内 */
+    var pol = authOf(pid, uid);
+    if (me === uid) {
+      return pol.self ? { ok: true } : { ok: false, why: '本次授权范围未包含被评价者本人' };
+    }
+    if (pol.extra.indexOf(me) >= 0) return { ok: true };
+    if (upAllowed(pol, uid, me)) return { ok: true };
+    var ru = relUps(uid);
+    if (pol.upLv.length) {
+      if (ru.indexOf(me) >= 0) return { ok: true };
+    }
+    /* 全部上级时：管辖范围内的人员同样可见（与「下属测评结果」的可见范围保持一致） */
+    if (pol.upLv.indexOf('all') >= 0) {
+      var V = global.Compare;
+      if (V && V.subsOf) {
+        try {
+          if (V.subsOf(me).some(function (u) { return u.id === uid; })) return { ok: true };
+        } catch (e) { /* 管辖范围推导失败时按未授权处理 */ }
+      }
+    }
+    return { ok: false, why: '你不在该报告的授权范围内（' + authText(pol) + '）' };
+  }
+
+  /* ---------- 题本 ----------
+     自评与他评使用完全相同的题本，不做人称称谓区分 */
+  function questions() {
+    return DB.QBANK.map(function (q, i) {
+      return { id: 'Q' + (i + 1), no: i + 1, comp: q.comp, stem: q.stem };
+    });
+  }
+  function questionText(q) { return q.stem + '。'; }
+  function qTotal() { return DB.QBANK.length + DB.OPEN_Q.length; }
+  function taskTotal(t) { return qTotal(); }
+  function countAnswered(taskId) {
+    var a = S.answers[taskId] || {}, n = 0;
+    questions().forEach(function (q) { if (a[q.id] != null && a[q.id] !== '') n++; });
+    DB.OPEN_Q.forEach(function (o) { if (a[o.id] != null && a[o.id] !== '') n++; });
+    return n;
+  }
+  function myTasks(uid) {
+    return DB.TASKS.filter(function (t) { return t.rater === (uid || S.ident); });
+  }
+
+  /* ---------- 测评周期（HR 在「项目总览 → 调整测评周期」修改后立即生效） ----------
+     周期内：问卷可正常打开 / 填写 / 提交；
+     已过周期：问卷不能被打开、填写、提交，点击作答链接的人会看到「已过测评周期」提示 */
+  function today() { return S.today || '2026-12-11'; }
+  function cycleOf(pid) {
+    var ps = S.projects || [];
+    var p = ps.filter(function (x) { return x.id === (pid || DB.PROJECT.id); })[0];
+    if (!p) p = DB.PROJECT;
+    return { pid: p.id || DB.PROJECT.id, name: p.name || DB.PROJECT.name,
+      start: p.start || DB.PROJECT.start, end: p.end || DB.PROJECT.end };
+  }
+  function cycleState(pid) {
+    var cy = cycleOf(pid), t = today();
+    if (t < cy.start) return 'before';
+    if (t > cy.end) return 'over';
+    return 'open';
+  }
+  function cycleOver(pid) { return cycleState(pid) === 'over'; }
+  function cycleTag(pid) {
+    var st = cycleState(pid);
+    return st === 'over' ? tag('已过测评周期', 'err') : (st === 'before' ? tag('未到测评周期', 'gray') : tag('测评进行中', 'ok'));
+  }
+  /* 已过测评周期时的统一提示：点击作答链接 / 消息入口的人都会看到 */
+  function cycleClosedHtml(pid) {
+    var cy = cycleOf(pid);
+    return '<div class="alert err"><b>已过测评周期</b><br>' +
+      '本次测评的作答周期为 <b>' + esc(cy.start) + ' ~ ' + esc(cy.end) + '</b>，当前已超过截止日期，' +
+      '问卷<b>不能被打开、填写或提交</b>。<br>如需补答，请联系测评管理员在「项目总览 → 调整测评周期」中延长周期。</div>';
+  }
+  function cycleClosedModal(pid) {
+    modal('已过测评周期', cycleClosedHtml(pid), btn('我知道了', 'closeModal', null, 'primary'), 'narrow');
+  }
+
+  function logAudit(act, obj, sensitive, note) {
+    var me = ident();
+    S.audit.unshift({
+      t: '2026-12-11 ' + nowTime(), who: me.name, role: me.role, act: act, obj: obj,
+      ip: '10.8.5.12', sensitive: !!sensitive, note: note || ''
+    });
+  }
+  function nowTime() {
+    var d = new Date();
+    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+  /* 项目名 / 项目级评价规则的读取（新建项目后，评价关系与任务会带 pid / rule） */
+  function projNameOf(pid) {
+    var ps = (S.projects || []).filter(function (x) { return x.id === pid; })[0];
+    return ps ? ps.name : pid;
+  }
+  function ruleTextOf(r) {
+    var x = (r && r.rule) || DB.PROJECT.rule;
+    return '上级 ' + x.up + ' + 自评1 + 平级≥' + x.peer + ' + 下属≥' + x.down + '（总数≤' + x.max + '）';
+  }
+
+  /* ---------- 消息提醒（进入系统后由消息得知要做什么） ---------- */
+  function inbox(uid) {
+    uid = uid || S.ident;
+    var msgs = [];
+    var rs = rolesOf(uid);
+    var total = qTotal();
+
+    /* 项目启动邀请 */
+    msgs.push({
+      id: 'start', t: '12-01 09:00', kind: '邀请', level: 'info',
+      title: '诚邀参与「' + DB.PROJECT.name + '」',
+      body: '本次测评用于管理者发展诊断，不与绩效考核、薪酬晋升直接挂钩。感谢您的参与和支持！',
+      btn: null
+    });
+
+    /* 我需要作答的任务 */
+    DB.TASKS.filter(function (t) { return t.rater === uid && t.status !== '已提交'; }).forEach(function (t) {
+      var s = user(t.subject);
+      var done = countAnswered(t.id);
+      msgs.push({
+        id: 'task-' + t.id, t: t.lastSave || '12-11 09:00', kind: '作答', level: done ? 'warn' : 'err',
+        title: t.roleKey === 'self' ? '请完成本人的360自评' : '请完成对 ' + s.name + ' 的' + t.role,
+        body: '评价对象：' + s.name + '（' + s.org + '·' + s.pos + '）｜ 你的角色：' + t.role +
+          ' ｜ 进度 ' + done + '/' + total + ' 题 ｜ 截止 ' + t.deadline +
+          (t.pid && t.pid !== DB.PROJECT.id ? ' ｜ 项目：' + projNameOf(t.pid) : ''),
+        act: 'openSurvey', arg: t.id, btn: done ? '继续作答' : '开始作答'
+      });
+    });
+
+    /* 我需要为下属指定评价人 */
+    S.relations.filter(function (r) { return r.by === uid && (r.status === 'draft' || r.status === 'rejected'); }).forEach(function (r) {
+      var s = user(r.subject);
+      msgs.push({
+        id: 'assign-' + r.subject, t: '12-09 09:00', kind: '指定', level: 'err',
+        title: '请为下属 ' + s.name + ' 指定360评价人',
+        body: '本项目评价规则：' + ruleTextOf(r) + '。若人员结构确实无法满足，请提交规则豁免申请，由HR审核。' +
+          (r.pid && r.pid !== DB.PROJECT.id ? '　｜　项目：' + projNameOf(r.pid) : '') +
+          (r.status === 'rejected' ? '（HR退回：' + (r.rejectReason || '') + '）' : ''),
+        act: 'openAssign', arg: r.subject, btn: r.status === 'rejected' ? '重新指定' : '去指定'
+      });
+    });
+
+    /* 我提交的豁免申请进展 */
+    S.relations.filter(function (r) { return r.by === uid && r.status === 'exempt'; }).forEach(function (r) {
+      msgs.push({
+        id: 'exempt-' + r.subject, t: r.submittedAt || '12-10 11:20', kind: '进度', level: 'info',
+        title: '规则豁免申请已提交，等待HR审核：' + uname(r.subject),
+        body: '审核通过后，该被评价者仍可正常开展360测评。',
+        btn: null
+      });
+    });
+
+    /* 被评价者：报告通知 */
+    if (rs.indexOf('subject') >= 0) {
+      var rep = repOf(null, uid);
+      if (rep && rep.send === '已授权') {
+        msgs.push({
+          id: 'report-' + uid, t: rep.updated, kind: '报告', level: 'ok',
+          title: '你的360评估报告已开放', body: '请登录系统查看，查看与导出行为均记入审计日志。',
+          act: 'go', arg: 'my-report', btn: '查看报告'
+        });
+      }
+    }
+
+    /* 报告已更新：HR 点「更新报告」后推送（仅当该报告已授权时才有此消息） */
+    (S.repUpdates || []).forEach(function (u) {
+      /* 授权状态被切回「待授权」后，不再展示该报告的更新提醒 */
+      if (!repSent(u.pid, u.uid)) return;
+      if (u.uid === uid) {
+        msgs.push({
+          id: u.id, t: u.t, kind: '报告', level: 'ok',
+          title: '你的360评估报告已更新至第 ' + u.rev + ' 版',
+          body: 'HR 已把最新补充的评价数据并入你的报告，现在可以查看、下载最新版本。',
+          act: 'go', arg: 'my-report', btn: '查看最新报告'
+        });
+      } else if (u.up === uid) {
+        msgs.push({
+          id: u.id + '-up', t: u.t, kind: '报告', level: 'ok',
+          title: '下属 ' + uname(u.uid) + ' 的360评估报告已更新至第 ' + u.rev + ' 版',
+          body: 'HR 已把最新补充的评价数据并入报告，你可以在「下属测评结果」中查看、下载最新版本。',
+          act: 'go', arg: 'team-result', btn: '查看最新报告'
+        });
+      }
+    });
+
+    /* HR：待处理事项 */
+    if (rs.indexOf('hr') >= 0) {
+      var an = S.anomalies.filter(function (a) { return a.status === '待处理'; });
+      if (an.length) msgs.push({
+        id: 'hr-anomaly', t: '12-11 08:12', kind: '异常答卷', level: 'err',
+        title: '有 ' + an.length + ' 份异常答卷待处理',
+        body: '系统已自动识别并推送。可判定有效、退回重答或删除，处理结果影响计分与报告。',
+        act: 'go', arg: 'anomaly', btn: '去审核'
+      });
+      var ex = S.relations.filter(function (r) { return r.status === 'exempt'; });
+      if (ex.length) msgs.push({
+        id: 'hr-exempt', t: '12-10 11:21', kind: '豁免审核', level: 'warn',
+        title: '有 ' + ex.length + ' 条评价规则豁免申请待审核',
+        body: '上级因人员结构无法满足默认规则而提交申请，审核通过后该被评价者可正常开展360测评。',
+        act: 'go', arg: 'rel-hr', btn: '去审核'
+      });
+      var pend = reportsOf().filter(function (r) { return r.send !== '已授权'; });
+      if (pend.length) msgs.push({
+        id: 'hr-report', t: '12-11 10:15', kind: '报告', level: 'info',
+        title: '有 ' + pend.length + ' 份报告待授权',
+        body: '报告默认需 HR 审核并点击授权后，受测者本人与其上级才能在自己的界面查看、下载报告。HR 可在授权前手动编辑得分与内容；已取消自动授权的人员需手动授权。',
+        act: 'go', arg: 'report-list', btn: '去处理'
+      });
+    }
+    return msgs;
+  }
+  function unreadCount(uid) {
+    return inbox(uid).filter(function (m) { return !S.read[m.id]; }).length;
+  }
+
+  /* ---------- 组件助手 ---------- */
+  function tag(text, type) { return '<span class="tag ' + (type || 'gray') + '">' + esc(text) + '</span>'; }
+  function btn(text, act, arg, cls, extra) {
+    return '<button class="btn ' + (cls || '') + '" data-act="' + act + '"' +
+      (arg != null ? ' data-arg="' + esc(arg) + '"' : '') + (extra || '') + '>' + text + '</button>';
+  }
+  function link(text, act, arg) {
+    return '<a data-act="' + act + '"' + (arg != null ? ' data-arg="' + esc(arg) + '"' : '') + '>' + text + '</a>';
+  }
+  function alertBox(type, html) { return '<div class="alert ' + type + '">' + html + '</div>'; }
+  function stat(v, l, d) {
+    return '<div class="stat"><div class="v">' + v + '</div><div class="l">' + l + '</div>' +
+      (d ? '<div class="d">' + d + '</div>' : '') + '</div>';
+  }
+  function progress(pct, cls) {
+    return '<div class="progress ' + (cls || '') + '"><i style="width:' + Math.max(0, Math.min(100, pct)) + '%"></i></div>';
+  }
+  function kv(pairs) {
+    return '<dl class="kv">' + pairs.map(function (p) {
+      return '<dt>' + p[0] + '</dt><dd>' + p[1] + '</dd>';
+    }).join('') + '</dl>';
+  }
+  function table(headers, rows, opts) {
+    opts = opts || {};
+    var clsOf = function (x) {
+      if (!x) return '';
+      var c = [];
+      if (x.num) c.push('num');
+      if (x.act) c.push('act');
+      if (x.sticky) c.push('sticky-r');
+      if (x.nowrap) c.push('nw');
+      return c.length ? ' class="' + c.join(' ') + '"' : '';
+    };
+    var h = '<div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+      headers.map(function (x) { return '<th' + clsOf(x) + '>' + x.label + '</th>'; }).join('') +
+      '</tr></thead><tbody>';
+    if (!rows.length) {
+      h += '<tr><td colspan="' + headers.length + '"><div class="empty">暂无数据</div></td></tr>';
+    } else {
+      rows.forEach(function (r) {
+        h += '<tr>' + r.map(function (c, i) { return '<td' + clsOf(headers[i]) + '>' + c + '</td>'; }).join('') + '</tr>';
+      });
+    }
+    return h + '</tbody></table></div>';
+  }
+  function steps(list, cur) {
+    return '<div class="steps">' + list.map(function (s, i) {
+      var cls = i === cur ? 'on' : (i < cur ? 'done' : '');
+      return '<div class="st ' + cls + '"><span class="n">' + (i < cur ? '✓' : (i + 1)) + '</span>' + esc(s) + '</div>' +
+        (i < list.length - 1 ? '<div class="ln"></div>' : '');
+    }).join('') + '</div>';
+  }
+  function pageHead(title, sub, actions) {
+    return '<div class="page-head"><div><h1>' + title + '</h1>' +
+      (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>' +
+      (actions ? '<div class="actions">' + actions + '</div>' : '') + '</div>';
+  }
+  /* 「报告管理」子页签：报告列表 / 计分核对（HR 端共用） */
+  function repTabs(cur) {
+    var items = [['list', '报告列表'], ['scoring', '计分核对']];
+    return '<div class="toolbar" style="margin-bottom:12px"><div class="seg">' +
+      items.map(function (it) {
+        return '<button class="' + (it[0] === cur ? 'on' : '') + '" data-act="repTab" data-arg="' + it[0] + '">' + it[1] + '</button>';
+      }).join('') +
+      '</div><span class="hint" style="margin:0 0 0 12px;align-self:center">计分核对用于授权前逐人核对各评价人组得分与加权总分；系统已自动计分，此处仅供核对与重新计分</span></div>';
+  }
+  function crumb(items) {
+    return '<div class="crumb">' + items.map(function (it, i) {
+      return i < items.length - 1 ? link(esc(it[0]), 'go', it[1]) + ' › ' : '<span>' + esc(it[0]) + '</span>';
+    }).join('') + '</div>';
+  }
+
+  /* ---------- 弹窗 / 抽屉 / 提示 ---------- */
+  function modal(title, body, footer, cls) {
+    document.getElementById('modal-root').innerHTML =
+      '<div class="mask" data-act="closeModal"><div class="modal ' + (cls || '') + '">' +
+      '<div class="mh">' + title + '<span class="x" data-act="closeModal">✕</span></div>' +
+      '<div class="mb">' + body + '</div>' +
+      (footer ? '<div class="mf">' + footer + '</div>' : '') +
+      '</div></div>';
+  }
+  function drawer(title, body, footer) {
+    document.getElementById('modal-root').innerHTML =
+      '<div class="drawer-mask" data-act="closeModal"></div>' +
+      '<div class="drawer"><div class="mh">' + title + '<span class="x" data-act="closeModal" style="margin-left:auto;cursor:pointer;color:#7b8794">✕</span></div>' +
+      '<div class="mb">' + body + '</div>' +
+      (footer ? '<div class="mf" style="padding:12px 18px;border-top:1px solid #e1e7ee;display:flex;justify-content:flex-end;gap:8px">' + footer + '</div>' : '') +
+      '</div>';
+  }
+  function closeModal() { document.getElementById('modal-root').innerHTML = ''; }
+  function toast(msg, type) {
+    var root = document.getElementById('toast-root');
+    var el = document.createElement('div');
+    el.className = 'toast ' + (type || '');
+    el.textContent = msg;
+    root.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2200);
+  }
+  function confirmBox(title, msg, okText, onOk) {
+    modal(title, '<div style="font-size:14px">' + msg + '</div>',
+      btn('取消', 'closeModal') + '<button class="btn primary" id="ok-btn">' + okText + '</button>', 'narrow');
+    document.getElementById('ok-btn').onclick = function () { closeModal(); onOk(); };
+  }
+
+  /* ---------- SVG 图表 ---------- */
+  var CH = {
+    /* opts.showVals：在各维度顶点旁标注数值（团队均值雷达图 / 个人雷达图使用） */
+    radar: function (labels, series, size, opts) {
+      opts = opts || {};
+      size = size || 300;
+      var cx = size / 2, cy = size / 2, R = size * 0.34, n = labels.length, max = 5;
+      var g = '';
+      for (var lv = 1; lv <= 5; lv++) {
+        var pts = [];
+        for (var i = 0; i < n; i++) {
+          var a = -Math.PI / 2 + i * 2 * Math.PI / n, r = R * lv / max;
+          pts.push((cx + r * Math.cos(a)).toFixed(1) + ',' + (cy + r * Math.sin(a)).toFixed(1));
+        }
+        g += '<polygon points="' + pts.join(' ') + '" fill="' + (lv % 2 ? '#fafcfe' : '#fff') +
+          '" stroke="#e1e7ee" stroke-width="1"/>';
+      }
+      for (var k = 0; k < n; k++) {
+        var ang = -Math.PI / 2 + k * 2 * Math.PI / n;
+        g += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + R * Math.cos(ang)).toFixed(1) +
+          '" y2="' + (cy + R * Math.sin(ang)).toFixed(1) + '" stroke="#e1e7ee"/>';
+      }
+      series.forEach(function (s) {
+        var pts = [], dots = '';
+        s.data.forEach(function (v, i) {
+          if (v == null) return;
+          var a = -Math.PI / 2 + i * 2 * Math.PI / n, r = R * v / max;
+          var x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
+          pts.push(x.toFixed(1) + ',' + y.toFixed(1));
+          dots += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3" fill="' + s.color + '"/>';
+        });
+        if (pts.length > 1) {
+          g += '<polygon points="' + pts.join(' ') + '" fill="' + s.color + '" fill-opacity="0.14" stroke="' + s.color + '" stroke-width="2"/>';
+        }
+        g += dots;
+        /* 数值标注：沿半径方向外推，避免压住多边形边线 */
+        if (opts.showVals) {
+          s.data.forEach(function (v, i) {
+            if (v == null) return;
+            var a2 = -Math.PI / 2 + i * 2 * Math.PI / n, r2 = R * v / max + 13;
+            var x2 = cx + r2 * Math.cos(a2), y2 = cy + r2 * Math.sin(a2);
+            var an = Math.abs(Math.cos(a2)) < 0.25 ? 'middle' : (Math.cos(a2) > 0 ? 'start' : 'end');
+            g += '<text x="' + x2.toFixed(1) + '" y="' + (y2 + 4).toFixed(1) + '" font-size="11" font-weight="700" fill="' + s.color + '" text-anchor="' + an + '">' + v.toFixed(2) + '</text>';
+          });
+        }
+      });
+      for (var m = 0; m < n; m++) {
+        var aa = -Math.PI / 2 + m * 2 * Math.PI / n, rr = R + 20;
+        var lx = cx + rr * Math.cos(aa), ly = cy + rr * Math.sin(aa);
+        var anchor = Math.abs(Math.cos(aa)) < 0.25 ? 'middle' : (Math.cos(aa) > 0 ? 'start' : 'end');
+        g += '<text x="' + lx.toFixed(1) + '" y="' + (ly + 4).toFixed(1) + '" font-size="11.5" fill="#52606d" text-anchor="' + anchor + '">' +
+          esc(labels[m]) + '</text>';
+      }
+      /* 画布四周留白，保证较长的能力项名称不被裁切 */
+      var pad = 58, W = size + pad * 2;
+      return '<svg width="100%" viewBox="' + (-pad) + ' ' + (-pad) + ' ' + W + ' ' + W + '" style="max-width:' + W + 'px;overflow:visible">' + g + '</svg>';
+    },
+    bar: function (labels, series, w, h) {
+      w = w || 560; h = h || 230;
+      var padL = 36, padB = 40, padT = 14, padR = 10;
+      var iw = (w - padL - padR) / labels.length, n = series.length, bw = Math.min(26, (iw * 0.68) / n);
+      var g = '', max = 5;
+      for (var v = 0; v <= max; v++) {
+        var y = h - padB - (h - padT - padB) * v / max;
+        g += '<line x1="' + padL + '" y1="' + y + '" x2="' + (w - padR) + '" y2="' + y + '" stroke="#eef2f6"/>';
+        g += '<text x="' + (padL - 6) + '" y="' + (y + 4) + '" font-size="11" fill="#7b8794" text-anchor="end">' + v + '</text>';
+      }
+      labels.forEach(function (lb, i) {
+        var x0 = padL + iw * i + (iw - bw * n) / 2;
+        series.forEach(function (s, j) {
+          var val = s.data[i];
+          if (val == null) return;
+          var bh = (h - padT - padB) * val / max;
+          g += '<rect x="' + (x0 + bw * j).toFixed(1) + '" y="' + (h - padB - bh).toFixed(1) + '" width="' + (bw - 2) +
+            '" height="' + bh.toFixed(1) + '" fill="' + s.color + '" rx="2"><title>' + esc(lb) + ' ' + s.name + ' ' + val + '</title></rect>';
+        });
+        /* 标签过长时按可用列宽截断，完整名称保留在 title 中 */
+        var maxChars = Math.max(2, Math.floor((iw - 4) / 11));
+        var txt = String(lb).length > maxChars ? String(lb).slice(0, maxChars - 1) + '…' : String(lb);
+        g += '<text x="' + (padL + iw * i + iw / 2).toFixed(1) + '" y="' + (h - 18) + '" font-size="11" fill="#52606d" text-anchor="middle">' +
+          '<title>' + esc(lb) + '</title>' + esc(txt) + '</text>';
+      });
+      g += '<line x1="' + padL + '" y1="' + (h - padB) + '" x2="' + (w - padR) + '" y2="' + (h - padB) + '" stroke="#cfd8e3"/>';
+      return '<svg width="100%" viewBox="0 0 ' + w + ' ' + h + '" style="max-width:' + w + 'px">' + g + '</svg>';
+    },
+    /* 带数值标注的分组柱形图（对比分析用）
+       · 每根柱顶标注数值，长名称倾斜显示不截断
+       · 宽度按「能力项数 × 对象数」自适应，超出容器时横向滚动，不压缩字号
+       opts: { bw, ig, gp, h, min, max } */
+    vbar: function (labels, series, opts) {
+      opts = opts || {};
+      var bw = opts.bw || 24, ig = opts.ig == null ? 8 : opts.ig, gp = opts.gp == null ? 30 : opts.gp;
+      var h = opts.h || 300, padL = 44, padR = 18, padT = 28, padB = 76;
+      var min = opts.min == null ? 0 : opts.min, max = opts.max || 5;
+      var n = labels.length, m = series.length;
+      var groupW = m * bw + (m - 1) * ig;
+      var w = padL + padR + n * groupW + (n - 1) * gp;
+      var Y = function (v) { return h - padB - (h - padT - padB) * (v - min) / (max - min); };
+      var g = '';
+      var step = (max - min) / 5;
+      for (var k = 0; k <= 5; k++) {
+        var tv = Math.round((min + step * k) * 100) / 100;
+        g += '<line x1="' + padL + '" y1="' + Y(tv).toFixed(1) + '" x2="' + (w - padR) + '" y2="' + Y(tv).toFixed(1) +
+          '" stroke="' + (k === 0 ? '#cfd8e3' : '#eef2f6') + '"/>';
+        g += '<text x="' + (padL - 8) + '" y="' + (Y(tv) + 4).toFixed(1) + '" font-size="11" fill="#7b8794" text-anchor="end">' +
+          tv.toFixed(1) + '</text>';
+      }
+      labels.forEach(function (lb, i) {
+        var x0 = padL + i * (groupW + gp);
+        series.forEach(function (s, j) {
+          var x = x0 + j * (bw + ig), val = s.data[i];
+          if (val == null) {
+            g += '<rect x="' + x + '" y="' + (h - padB - 8) + '" width="' + bw + '" height="8" fill="#e1e7ee" rx="2"><title>' +
+              esc(lb) + ' · ' + esc(s.name) + '：无可比数据</title></rect>' +
+              '<text x="' + (x + bw / 2) + '" y="' + (h - padB - 13) + '" font-size="10" fill="#9aa5b1" text-anchor="middle">—</text>';
+            return;
+          }
+          var y = Y(val), bh = h - padB - y;
+          g += '<rect x="' + x + '" y="' + y.toFixed(1) + '" width="' + bw + '" height="' + bh.toFixed(1) + '" fill="' + s.color +
+            '" rx="3"><title>' + esc(lb) + ' · ' + esc(s.name) + ' ' + val.toFixed(2) + '</title></rect>';
+          g += '<text x="' + (x + bw / 2) + '" y="' + (y - 6).toFixed(1) + '" font-size="10" font-weight="700" fill="#1f2933" text-anchor="middle">' +
+            val.toFixed(2) + '</text>';
+        });
+        var cx = x0 + groupW / 2;
+        g += '<text transform="translate(' + cx.toFixed(1) + ',' + (h - padB + 15) + ') rotate(-28)" font-size="11.5" fill="#52606d" text-anchor="end">' +
+          esc(lb) + '</text>';
+      });
+      return '<div style="overflow-x:auto;padding:4px 0 6px"><svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h +
+        '" style="display:block;margin:0 auto">' + g + '</svg></div>';
+    },
+    hbar: function (items, w) {
+      w = w || 520;
+      var rowH = 30, padL = 108, padR = 46, h = items.length * rowH + 10, g = '';
+      items.forEach(function (it, i) {
+        var y = i * rowH + 8, bw = (w - padL - padR) * it.v / 5;
+        g += '<text x="' + (padL - 8) + '" y="' + (y + 13) + '" font-size="12" fill="#52606d" text-anchor="end">' + esc(it.label) + '</text>';
+        g += '<rect x="' + padL + '" y="' + y + '" width="' + (w - padL - padR) + '" height="16" fill="#f1f4f7" rx="3"/>';
+        g += '<rect x="' + padL + '" y="' + y + '" width="' + bw.toFixed(1) + '" height="16" fill="' + (it.color || '#2e6da4') + '" rx="3"/>';
+        g += '<text x="' + (padL + bw + 8).toFixed(1) + '" y="' + (y + 13) + '" font-size="12" fill="#1f2933">' + it.v.toFixed(2) + '</text>';
+      });
+      return '<svg width="100%" viewBox="0 0 ' + w + ' ' + h + '" style="max-width:' + w + 'px">' + g + '</svg>';
+    },
+    line: function (labels, series, w, h) {
+      w = w || 520; h = h || 220;
+      var padL = 36, padB = 30, padT = 14, padR = 14, min = 2.5, max = 5;
+      var X = function (i) { return padL + (w - padL - padR) * i / Math.max(1, labels.length - 1); };
+      var Y = function (v) { return h - padB - (h - padT - padB) * (v - min) / (max - min); };
+      var g = '';
+      [3, 3.5, 4, 4.5, 5].forEach(function (v) {
+        g += '<line x1="' + padL + '" y1="' + Y(v) + '" x2="' + (w - padR) + '" y2="' + Y(v) + '" stroke="#eef2f6"/>';
+        g += '<text x="' + (padL - 6) + '" y="' + (Y(v) + 4) + '" font-size="11" fill="#7b8794" text-anchor="end">' + v + '</text>';
+      });
+      labels.forEach(function (lb, i) {
+        g += '<text x="' + X(i) + '" y="' + (h - 10) + '" font-size="11.5" fill="#52606d" text-anchor="middle">' + esc(lb) + '</text>';
+      });
+      series.forEach(function (s) {
+        var pts = [], dots = '';
+        s.data.forEach(function (v, i) {
+          if (v == null) return;
+          pts.push(X(i).toFixed(1) + ',' + Y(v).toFixed(1));
+          dots += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="3.5" fill="' + s.color + '"/>';
+        });
+        g += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + s.color + '" stroke-width="2"/>' + dots;
+      });
+      return '<svg width="100%" viewBox="0 0 ' + w + ' ' + h + '" style="max-width:' + w + 'px">' + g + '</svg>';
+    },
+    legend: function (series) {
+      return '<div class="legend">' + series.map(function (s) {
+        return '<span><i style="background:' + s.color + '"></i>' + esc(s.name) + '</span>';
+      }).join('') + '</div>';
+    }
+  };
+
+  /* ---------- 路由 ---------- */
+  var ROUTES = {};
+  function route(id, def) { ROUTES[id] = def; }
+  function go(id, params) {
+    S.route = id;
+    S.params = params || {};
+    render();
+    try { window.scrollTo(0, 0); } catch (e) {}
+  }
+
+  /* ---------- 菜单：按当前账号的角色并集动态生成 ----------
+     · 超级管理员只保留「系统管理」，不展示「我的测评」等业务菜单
+     · 测评管理员：测评项目管理（含异常答卷、报告管理）/ 测评结果分析 / 数据与配置 / 系统 */
+  function buildMenu() {
+    var rs = rolesOf(S.ident);
+    var groups = [], seen = {};
+    function add(g, items) {
+      var ex = groups.filter(function (x) { return x.g === g; })[0];
+      if (!ex) { ex = { g: g, items: [] }; groups.push(ex); }
+      items.forEach(function (it) {
+        if (seen[it[0]]) return;
+        seen[it[0]] = 1;
+        ex.items.push(it);
+      });
+    }
+    var isAdmin = rs.indexOf('admin') >= 0;
+    if (isAdmin) {
+      add('系统管理', [['users', '用户与权限'], ['org', '组织与人员'], ['score-adjust', '计分调整'], ['audit', '审计日志'], ['settings', '系统设置']]);
+      return groups;
+    }
+    add('我的测评', [['workbench', '消息提醒'], ['todo', '我的测评任务']]);
+    /* 「待指定评价人」已并入「我的测评任务」页面统一管理，不再单列菜单；
+       「我的测评」已融合进「我的测评任务」页（第三部分「对我的评价」），不再单列菜单；
+       移动端原型已拆分为独立单文件，不在本原型内提供入口 */
+    /* 「我的报告-历史对比」只展示本人；下属的历史对比统一在「对比分析 → 历史数据对比」中查看 */
+    if (rs.indexOf('subject') >= 0) add('我的报告', [['my-report', '报告汇总'], ['my-history', '历史对比'], ['idp', '反馈与IDP']]);
+    if (rs.indexOf('up') >= 0) add('团队', [['team-result', '下属测评结果'], ['compare', '对比分析'], ['idp', '反馈与IDP']]);
+    if (rs.indexOf('hr') >= 0) {
+      add('测评项目管理', [['project', '项目总览'], ['rel-hr', '评价关系'], ['progress', '进度看板'], ['anomaly', '异常答卷'], ['report-list', '报告管理'], ['notify', '通知与提醒']]);
+      /* 「计分结果」已降级为「报告管理」内的子页签「计分核对」，不再占一级菜单；
+         「历史对比」是对比分析的一种，统一在「对比分析 → 历史数据对比」中查看；
+         「群体报告」功能已删除 */
+      add('测评结果分析', [['team-result', '部门/团队结果'], ['compare', '对比分析']]);
+      add('数据与配置', [['export', '数据导出'], ['import', '数据导入'], ['ninebox', '九宫格配置'], ['model', '能力模型'], ['qbank', '题本管理'], ['org', '组织与人员']]);
+      add('系统', [['audit', '审计日志'], ['settings', '系统设置']]);
+    }
+    return groups.filter(function (g) { return g.items.length; });
+  }
+
+  /* 登录后的默认落地页：超级管理员进「用户与权限」，其他人进「消息提醒」 */
+  function homeRoute() {
+    return rolesOf(S.ident).indexOf('admin') >= 0 ? 'users' : 'workbench';
+  }
+
+  function sidebar() {
+    var menus = buildMenu();
+    var h = '';
+    menus.forEach(function (m) {
+      h += '<div class="grp">' + m.g + '</div>';
+      m.items.forEach(function (it) {
+        var badge = '';
+        if (it[0] === 'workbench') {
+          var n = unreadCount();
+          if (n) badge = '<span class="badge">' + n + '</span>';
+        }
+        if (it[0] === 'todo') {
+          /* 徽标 = 待我作答 + 待我指定评价人（两类工作已统一到本页） */
+          var n2 = myTasks().filter(function (t) { return t.status !== '已提交'; }).length +
+            S.relations.filter(function (r) { return r.by === S.ident && (r.status === 'draft' || r.status === 'rejected'); }).length;
+          if (n2) badge = '<span class="badge gray">' + n2 + '</span>';
+        }
+        if (it[0] === 'rel-hr' && hasRole('hr')) {
+          var m3 = S.relations.filter(function (r) { return r.status === 'exempt'; }).length;
+          if (m3) badge = '<span class="badge">' + m3 + '</span>';
+        }
+        if (it[0] === 'anomaly' && hasRole('hr')) {
+          var m4 = S.anomalies.filter(function (a) { return a.status === '待处理'; }).length;
+          if (m4) badge = '<span class="badge">' + m4 + '</span>';
+        }
+        h += '<a class="' + (S.route === it[0] ? 'on' : '') + '" data-act="go" data-arg="' + it[0] + '">' + it[1] + badge + '</a>';
+      });
+    });
+    return h;
+  }
+
+  function topbar() {
+    var me = ident();
+    var n = unreadCount();
+    var isAdmin = rolesOf(S.ident).indexOf('admin') >= 0;
+    return '<div class="topbar">' +
+      '<div class="logo">' + (global.logoHtml ? global.logoHtml(26, true) : '') +
+      '<span class="sys-name">360人才测评系统</span><span>企业内部 · 演示原型</span></div>' +
+      '<div class="proj">' + esc(DB.PROJECT.name) + ' · ' + esc(DB.PROJECT.status) + '</div>' +
+      '<div class="right">' +
+      '<span class="demo-flag">演示数据</span>' +
+      (isAdmin ? '' : '<a class="bell" data-act="go" data-arg="workbench">🔔 消息' + (n ? '<span class="badge">' + n + '</span>' : '') + '</a>') +
+      '<div class="role-switch">切换账号：<select data-change="switchAccount">' +
+      DB.ACCOUNTS.map(function (x) {
+        var u = user(x.user);
+        return '<option value="' + x.key + '"' + (x.key === S.ident ? ' selected' : '') + '>' +
+          esc(u.name) + '（' + esc(u.pos) + '）</option>';
+      }).join('') + '</select></div>' +
+      '<div class="me"><span class="avatar">' + esc(me.name.charAt(0)) + '</span>' +
+      '<span>' + esc(me.name) + '<span class="me-role">' + esc(me.role) + '</span></span>' +
+      '<a class="logout" data-act="doLogout">退出</a></div>' +
+      '</div></div>';
+  }
+
+  /* 渲染后钩子：checkbox 的半选（indeterminate）等需要真实 DOM 的状态只能在 innerHTML 之后设置 */
+  var AFTER_RENDER = [];
+  function afterRender(fn) { AFTER_RENDER.push(fn); }
+
+  function render() {
+    var app = document.getElementById('app');
+    if (S.route === 'login') {
+      app.innerHTML = ROUTES.login.render();
+      return;
+    }
+    var def = ROUTES[S.route] || ROUTES['workbench'];
+    app.innerHTML = topbar() +
+      '<div class="layout"><div class="sidebar">' + sidebar() + '</div>' +
+      '<div class="main">' + def.render(S.params) + '</div></div>';
+    for (var i = 0; i < AFTER_RENDER.length; i++) {
+      try { AFTER_RENDER[i](); } catch (e) { /* 钩子出错不影响页面 */ }
+    }
+  }
+
+  /* ---------- 事件委托 ---------- */
+  var ACTIONS = {};
+  function on(name, fn) { ACTIONS[name] = fn; }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-act]');
+    if (!t) return;
+    var name = t.getAttribute('data-act');
+    var fn = ACTIONS[name];
+    if (!fn) return;
+    /* 点击弹窗内部的控件时，祖先 .mask[data-act=closeModal] 会被 closest 命中。
+       此时必须直接返回：一旦 preventDefault，复选框 / 单选框的默认勾选行为会被取消，
+       弹窗里的所有勾选类控件都会「点不动」。 */
+    if (name === 'closeModal' && t.classList && t.classList.contains('mask') && e.target !== t) return;
+    e.preventDefault();
+    fn(t.getAttribute('data-arg'), t, e);
+  });
+  /* change / input 委托的统一取值：
+     · 元素带 data-arg 时优先传 data-arg（复选框、文本域、文件框靠它区分目标）
+     · 否则传当前值 t.value（下拉、输入框） */
+  function delegateArg(t) {
+    var a = t.getAttribute && t.getAttribute('data-arg');
+    return a != null ? a : t.value;
+  }
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    var name = t.getAttribute && t.getAttribute('data-change');
+    if (name && ACTIONS[name]) ACTIONS[name](delegateArg(t), t, e);
+  });
+  /* ESC 关闭当前弹窗 / 抽屉 */
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' || e.keyCode === 27) {
+      var root = document.getElementById('modal-root');
+      if (root && root.firstChild) { closeModal(); }
+    }
+  });
+  document.addEventListener('input', function (e) {
+    var t = e.target;
+    var name = t.getAttribute && t.getAttribute('data-input');
+    if (name && ACTIONS[name]) ACTIONS[name](delegateArg(t), t, e);
+  });
+
+  on('go', function (arg) { go(arg); });
+  /* 只有直接点击遮罩层（.mask）才关闭；点击弹窗内部空白处（事件冒泡到遮罩）不关闭 */
+  on('closeModal', function (arg, t, e) {
+    if (t && t.classList && t.classList.contains('mask') && e && e.target !== t) return;
+    closeModal();
+  });
+  on('noop', function () {});
+  on('switchAccount', function (key) {
+    S.ident = key;
+    S.read = {};
+    A.toast('已切换登录账号：' + ident().name + '（' + ident().role + '）');
+    go(homeRoute());
+  });
+  /* 兼容旧动作：切换账号 */
+  on('switchIdent', function (key) { ACTIONS.switchAccount(key); });
+  on('doLogout', function () { go('login'); });
+
+  var A = {
+    S: S, DB: DB, go: go, route: route, render: render, on: on, actions: ACTIONS,
+    afterRender: afterRender,
+    esc: esc, user: user, uname: uname, comp: comp, allComps: allComps, dimOf: dimOf,
+    models: models, model: model, modelLabel: modelLabel, modelCodes: modelCodes,
+    compIn: compIn, dimIn: dimIn,
+    qbanks: qbanks, qbank: qbank, qbankLabel: qbankLabel, modelOfQbank: modelOfQbank, qbankCount: qbankCount,
+    ident: ident, rolesOf: rolesOf, hasRole: hasRole, rel: rel, homeRoute: homeRoute,
+    reportsOf: reportsOf, repOf: repOf,
+    isCurPid: isCurPid, repSent: repSent, grantOf: grantOf, grant: grant, revoke: revoke, canView: canView,
+    normAuth: normAuth, authPolicyOf: authPolicyOf, authOf: authOf, authTargets: authTargets,
+    authText: authText, authOpenText: authOpenText, AUTH_RIGHT_TEXT: AUTH_RIGHT_TEXT,
+    authDue: authDue, runAutoAuth: runAutoAuth, upChain: upChain, relUps: relUps,
+    mgrOf: mgrOf, pushRepUpdate: pushRepUpdate,
+    questions: questions, questionText: questionText, qTotal: qTotal, taskTotal: taskTotal,
+    countAnswered: countAnswered, myTasks: myTasks,
+    inbox: inbox, unreadCount: unreadCount,
+    tag: tag, btn: btn, link: link, alert: alertBox, stat: stat, progress: progress,
+    kv: kv, table: table, steps: steps, pageHead: pageHead, crumb: crumb, repTabs: repTabs,
+    modal: modal, drawer: drawer, closeModal: closeModal, toast: toast, confirm: confirmBox,
+    CH: CH, logAudit: logAudit, nowTime: nowTime, pad: pad,
+    today: today, cycleOf: cycleOf, cycleState: cycleState, cycleOver: cycleOver, cycleTag: cycleTag,
+    cycleClosedHtml: cycleClosedHtml, cycleClosedModal: cycleClosedModal
+  };
+  global.App = A;
+})(window);
+
+</script>
+<script>
+/* ===== js/views-mobile.js ===== */
+/* ============================================================
+   移动端原型（仅保留「我的测评」模块）—— 独立单文件版的数据与交互层
+   ------------------------------------------------------------
+   · 移动端只承载「我的测评」：消息提醒 + 我的测评任务
+   · 「指定评价人」为按需展示模块：当前账号没有需要指定评价人的下属时整块不展示，
+     直接展示「参与的测评」
+   · 手机上可直接完成：指定评价人（添加 / 移除 / 提交生效 / 申请豁免）、参与测评（一题一屏作答）
+   · 入口：泛微 OA 待办 / 企业邮件通知直接跳转，无需二次登录
+   · 本文件不再并入 PC 原型：由 test/build-mobile.js 打包为
+     「360移动端原型-单文件版.html」，双击即可在任意电脑浏览器打开
+   ============================================================ */
+(function (global) {
+  'use strict';
+  var A = global.App, DB = global.DB, S = A.S;
+  var esc = A.esc;
+
+  var RULE = DB.PROJECT.rule;
+  /* 项目级规则：新建项目时 HR 可自定义，随评价关系保存；老关系回落到系统默认 */
+  function ruleOf(r) { return (r && r.rule) || RULE; }
+  var GROUP_NAME = { up: '上级评价人', peer: '平级评价人', down: '下属评价人' };
+  var SCALE = [
+    { v: 5, t: '5 非常符合' }, { v: 4, t: '4 比较符合' }, { v: 3, t: '3 基本符合' },
+    { v: 2, t: '2 较少符合' }, { v: 1, t: '1 很不符合' }
+  ];
+  var KIND_TAG = { '邀请': 'info', '作答': 'err', '指定': 'err', '进度': 'gray', '报告': 'ok',
+    '异常答卷': 'err', '豁免审核': 'warn', '关系审核': 'warn' };
+
+  /* ---------------- 移动端状态 ---------------- */
+  function M() {
+    if (!S.m) {
+      S.m = { tab: 'task', page: 'home', sid: '', tid: '', idx: 0, kw: '', org: '', sel: [], g: '', cfm: null, exReason: '' };
+    }
+    return S.m;
+  }
+  function resetM() {
+    S.m = { tab: 'task', page: 'home', sid: '', tid: '', idx: 0, kw: '', org: '', sel: [], g: '', cfm: null, exReason: '' };
+  }
+  function AV() { return global.AssignView || {}; }
+
+  function mbtn(text, act, arg, cls) {
+    return '<button class="mbtn ' + (cls || '') + '" data-act="' + act + '"' +
+      (arg != null ? ' data-arg="' + esc(arg) + '"' : '') + '>' + text + '</button>';
+  }
+  function mtag(text, type) { return '<span class="mtag ' + (type || 'gray') + '">' + esc(text) + '</span>'; }
+
+  function mineRelations() {
+    var me = A.ident();
+    return S.relations.filter(function (r) { return r.by === me.user; });
+  }
+  function taskOf(tid) {
+    return DB.TASKS.filter(function (t) { return t.id === tid; })[0] || A.myTasks()[0] || DB.TASKS[0];
+  }
+  function relOf(sid) { return A.rel(sid); }
+
+  /* ---------------- 底部导航 ---------------- */
+  function tabbar(cur) {
+    var unread = A.unreadCount();
+    var pending = A.myTasks().filter(function (t) { return t.status !== '已提交'; }).length +
+      mineRelations().filter(function (r) { return r.status === 'draft' || r.status === 'rejected'; }).length;
+    var items = [
+      ['msg', '消息', unread],
+      ['task', '任务', pending],
+      ['me', '我的', 0]
+    ];
+    return '<div class="tabbar">' + items.map(function (it) {
+      return '<div class="' + (cur === it[0] ? 'on' : '') + '" data-act="mTab" data-arg="' + it[0] + '">' + it[1] +
+        (it[2] ? '<span class="mbadge">' + it[2] + '</span>' : '') + '</div>';
+    }).join('') + '</div>';
+  }
+
+  /* ---------------- Tab 1：消息提醒 ---------------- */
+  function msgBody() {
+    var msgs = A.inbox();
+    var todo = msgs.filter(function (m) { return !!m.act; });
+    var info = msgs.filter(function (m) { return !m.act; });
+    var h = '';
+    h += '<div class="msec">待我处理<span class="cnt">' + todo.length + ' 项</span></div>';
+    h += todo.length ? todo.map(function (m) {
+      var actBtn;
+      if (m.act === 'openSurvey') actBtn = A.cycleOver() ? mbtn('已过测评周期', 'mOpenSurvey', m.arg, 'sm') : mbtn(m.btn || '去作答', 'mOpenSurvey', m.arg, 'sm primary');
+      else if (m.act === 'openAssign') actBtn = mbtn(m.btn || '去指定', 'mOpenAssign', m.arg, 'sm primary');
+      else actBtn = '<span class="mtag gray">请在PC端处理</span>';
+      return '<div class="mcard">' +
+        '<div class="t1">' + esc(m.title) + mtag(m.kind, KIND_TAG[m.kind] || 'gray') +
+        (S.read[m.id] ? '' : ' <span class="mtag err">未读</span>') + '</div>' +
+        '<div class="t2">' + esc(m.body) + '</div>' +
+        '<div class="row"><span class="t3">' + m.t + '</span><span style="margin-left:auto">' + actBtn + '</span></div>' +
+        '</div>';
+    }).join('') : '<div class="mempty">当前没有需要你处理的事项</div>';
+
+    h += '<div class="msec">通知与提醒<span class="cnt">' + info.length + ' 条</span></div>';
+    h += info.length ? info.map(function (m) {
+      return '<div class="mcard">' +
+        '<div class="t1">' + esc(m.title) + mtag(m.kind, KIND_TAG[m.kind] || 'gray') + '</div>' +
+        '<div class="t2">' + esc(m.body) + '</div>' +
+        '<div class="t3">' + m.t + '</div></div>';
+    }).join('') : '<div class="mempty">暂无通知</div>';
+    return h;
+  }
+
+  /* ---------------- Tab 2：我的测评任务 ---------------- */
+  function taskBody() {
+    var me = A.ident();
+    var mine = mineRelations();
+    var hasAssign = mine.length > 0;
+    var all = A.myTasks();
+    var h = '<div class="mme"><span class="avatar">' + esc(me.name.charAt(0)) + '</span>' +
+      '<div><div class="n">' + esc(me.name) + '</div><div class="d">' + esc(me.desc) + '</div></div></div>';
+
+    if (hasAssign) {
+      var pendingAssign = mine.filter(function (r) { return r.status === 'draft' || r.status === 'rejected'; }).length;
+      h += '<div class="mstat"><div><div class="v">' + pendingAssign + '</div><div class="l">待我指定评价人</div></div>' +
+        '<div><div class="v">' + all.filter(function (t) { return t.status !== '已提交'; }).length + '</div><div class="l">待我作答</div></div></div>';
+      h += '<div class="msec">一、指定评价人<span class="cnt">共 ' + mine.length + ' 位下属</span></div>';
+      h += '<div class="mrule">系统默认规则：上级 ' + RULE.up + '　自评 1（自动）　平级 ≥' + RULE.peer + '　下属 ≥' + RULE.down +
+        '<br>人数确实不足时可提交<b>规则豁免申请</b>，由 HR 审核。</div>';
+      h += mine.map(function (r) {
+        var s = A.user(r.subject);
+        var st = AV().ST ? AV().ST[r.status] : [r.status, 'gray'];
+        var editable = r.status === 'draft' || r.status === 'rejected';
+        var label = r.status === 'rejected' ? '重新指定'
+          : (editable ? (r.up.length + r.peer.length + r.down.length > 1 ? '继续指定' : '开始指定') : '查看');
+        return '<div class="mcard" data-act="mOpenAssign" data-arg="' + r.subject + '" style="cursor:pointer">' +
+          '<div class="t1">' + esc(s.name) + mtag(st[0], st[1]) + '</div>' +
+          '<div class="t2">' + esc(s.org) + ' · ' + esc(s.pos) + '</div>' +
+          '<div class="mrow"><span class="meta">上级 ' + r.up.length + '/' + RULE.up + '</span>' +
+          '<span class="meta">平级 ' + r.peer.length + '/' + RULE.peer + '</span>' +
+          '<span class="meta">下属 ' + r.down.length + '/' + RULE.down + '</span>' +
+          '<span style="margin-left:auto">' + mbtn(label, 'mOpenAssign', r.subject, 'sm ' + (editable ? 'primary' : '')) + '</span></div>' +
+          (r.status === 'rejected' ? '<div class="t3" style="color:#c0392b">HR退回：' + esc(r.rejectReason || '') + '</div>' : '') +
+          (r.status === 'exempt' ? '<div class="t3" style="color:#8a5a08">豁免申请待HR审核</div>' : '') +
+          '</div>';
+      }).join('');
+      h += '<div class="msec">二、参与的测评<span class="cnt">共 ' + all.length + ' 项</span></div>';
+    } else {
+      h += '<div class="mstat"><div><div class="v">' + all.filter(function (t) { return t.status !== '已提交'; }).length +
+        '</div><div class="l">待我作答</div></div>' +
+        '<div><div class="v">' + (all.length - all.filter(function (t) { return t.status !== '已提交'; }).length) +
+        '</div><div class="l">已完成作答</div></div></div>';
+      h += '<div class="msec">参与的测评<span class="cnt">共 ' + all.length + ' 项</span></div>';
+    }
+
+    var pending = all.filter(function (t) { return t.status !== '已提交'; });
+    var done = all.filter(function (t) { return t.status === '已提交'; });
+    h += pending.length ? pending.map(taskCard).join('') : '<div class="mempty">没有待完成的作答任务</div>';
+    if (done.length) {
+      h += '<div class="msec">已完成<span class="cnt">' + done.length + ' 项</span></div>';
+      h += done.map(function (t) {
+        var subj = A.user(t.subject);
+        return '<div class="mcard" style="opacity:.8"><div class="t1">' +
+          (t.roleKey === 'self' ? '自评（本人）' : '评价：' + esc(subj.name)) + mtag(t.role, 'gray') + '</div>' +
+          '<div class="t3">提交时间：' + t.lastSave + '</div></div>';
+      }).join('');
+    }
+    return h;
+  }
+
+  function taskCard(t) {
+    var subj = A.user(t.subject);
+    var total = A.qTotal();
+    var done = Math.min(total, A.countAnswered(t.id));
+    var pct = Math.round(done / total * 100);
+    return '<div class="mcard">' +
+      '<div class="t1">' + (t.roleKey === 'self' ? '自评（本人）' : '评价：' + esc(subj.name)) + mtag(t.role, t.roleKey === 'self' ? 'info' : 'gray') + '</div>' +
+      '<div class="t2">' + (t.roleKey === 'self' ? '评价对象：本人' : '评价对象：' + esc(subj.name) + '（' + esc(subj.org) + '·' + esc(subj.pos) + '）') + '</div>' +
+      '<div class="t3">题目 ' + total + ' 题　｜　截止 ' + t.deadline + '　｜　进度 ' + done + '/' + total + '（' + pct + '%）</div>' +
+      '<div style="margin-top:8px">' + A.progress(pct, pct === 100 ? 'ok' : (pct > 0 ? 'warn' : 'err')) + '</div>' +
+      '<div class="row"><span style="margin-left:auto">' +
+      (A.cycleOver() ? mtag('已过测评周期', 'err') + ' ' + mbtn('查看说明', 'mOpenSurvey', t.id, 'sm')
+        : mbtn(done > 0 ? '继续作答' : '开始作答', 'mOpenSurvey', t.id, 'primary')) + '</span></div>' +
+      '</div>';
+  }
+
+  /* ---------------- Tab 3：我的 ---------------- */
+  function meBody() {
+    var me = A.ident();
+    var u = A.user(me.user);
+    var roleMap = { hr: 'HR（测评管理员）', admin: '超级管理员', up: '上级', subject: '被评价者', rater: '评价人' };
+    var h = '<div class="mme"><span class="avatar">' + esc(me.name.charAt(0)) + '</span>' +
+      '<div><div class="n">' + esc(me.name) + '</div><div class="d">' + esc(u.org) + ' · ' + esc(u.pos) + '</div></div></div>';
+    h += '<div class="mcard"><div class="t2" style="line-height:2">' +
+      '<div>工号：<b>' + u.no + '</b></div>' +
+      '<div>部门：<b>' + esc(u.org) + '</b></div>' +
+      '<div>岗位：<b>' + esc(u.pos) + '</b></div>' +
+      '<div>层级：<b>' + esc(u.level) + '</b></div>' +
+      '<div>登录方式：<b>泛微 OA 单点登录（SSO）</b></div></div></div>';
+    h += '<div class="mcard"><div class="t1">你在本项目中的角色</div>' +
+      '<div class="t2" style="margin-top:6px">' + me.roles.map(function (r) {
+        return mtag(roleMap[r] || r, r === 'hr' || r === 'admin' ? 'info' : 'gray');
+      }).join(' ') + '</div>' +
+      '<div class="t3">角色由你在项目中的实际身份自动判定，无需登录时选择。</div></div>';
+    h += '<div class="mcard"><div class="t1">当前项目</div>' +
+      '<div class="t2">' + esc(DB.PROJECT.name) + '</div>' +
+      '<div class="t3">' + DB.PROJECT.start + ' ~ ' + DB.PROJECT.end + ' · ' + esc(DB.PROJECT.status) + '</div></div>';
+    h += '<div class="mcard"><div class="t1">演示：切换账号</div>' +
+      '<div class="t2" style="margin-top:8px"><select class="msel" data-change="mSwitchAccount">' +
+      DB.ACCOUNTS.map(function (x) {
+        var uu = A.user(x.user);
+        return '<option value="' + x.key + '"' + (x.key === S.ident ? ' selected' : '') + '>' +
+          esc(uu.name) + '（' + esc(uu.pos) + '）</option>';
+      }).join('') + '</select></div></div>';
+    h += '<div style="margin-top:14px">' + mbtn('退出登录', 'mLogout', null, 'block') + '</div>';
+    return h;
+  }
+
+  /* ---------------- 子页：指定评价人 ---------------- */
+  function assignBody() {
+    var m = M();
+    var r = relOf(m.sid);
+    if (!r) return '<div class="mempty">未找到该被评价者</div>';
+    var s = A.user(m.sid);
+    var c = AV().check(r);
+    var editable = AV().canEdit(r);
+    var h = '<div class="mcard"><div class="t1">' + esc(s.name) + (AV().statusTag ? AV().statusTag(r) : '') + '</div>' +
+      '<div class="t2">' + esc(s.org) + ' · ' + esc(s.pos) + '（' + esc(s.level) + '）</div>' +
+      '<div class="t3">指定人：' + esc(A.uname(r.by)) + (S.ident !== r.by ? ' ｜ 当前为查看模式' : '') + '</div></div>';
+
+    if (r.status === 'rejected') h += '<div class="mrule" style="background:#fdecea;border-color:#f3c6c0;color:#96291d"><b>HR 退回：</b>' + esc(r.rejectReason || '') + '</div>';
+    if (r.status === 'exempt') h += '<div class="mrule" style="background:#fdf4e3;border-color:#f0d9a8;color:#8a5a08"><b>规则豁免申请待 HR 审核：</b>' + esc(r.exemptReason || '') + '</div>';
+    if (r.status === 'approved') h += '<div class="mrule" style="background:#eaf6ef;border-color:#bfe3cd;color:#1f6b43"><b>已生效：</b>评价人已收到作答邀请。</div>';
+
+    h += '<div class="mrule">系统默认规则：上级 ' + RULE.up + '　自评 1（自动）　平级 ≥' + RULE.peer + '　下属 ≥' + RULE.down +
+      '<br>当前：上级 <span class="st ' + (r.up.length >= RULE.up ? 'ok' : 'no') + '">' + r.up.length + '/' + RULE.up + '</span>' +
+      '　平级 <span class="st ' + (r.peer.length >= RULE.peer ? 'ok' : 'no') + '">' + r.peer.length + '/' + RULE.peer + '</span>' +
+      '　下属 <span class="st ' + (r.down.length >= RULE.down ? 'ok' : 'no') + '">' + r.down.length + '/' + RULE.down + '</span>' +
+      '　合计 <b>' + c.total + '</b> 人（上限 ' + RULE.max + '）</div>';
+
+    ['up', 'peer', 'down'].forEach(function (g) {
+      var need = RULE[g], ok = r[g].length >= need;
+      h += '<div class="mcard"><div class="t1">' + GROUP_NAME[g] +
+        '<span class="st ' + (ok ? 'ok' : 'no') + '" style="margin-left:auto;font-size:12.5px">' + r[g].length + '/' + need +
+        (ok ? ' ✓' : ' ✗ 还差 ' + (need - r[g].length) + ' 人') + '</span></div>';
+      h += r[g].length ? r[g].map(function (uid) {
+        var u = A.user(uid);
+        var auto = (g === 'up' && uid === r.by);
+        return '<div class="mrow"><div><div class="nm">' + esc(u.name) + (auto ? ' <span class="mtag gray">我</span>' : '') + '</div>' +
+          '<div class="meta">' + esc(u.org) + ' · ' + esc(u.pos) + '</div></div>' +
+          '<span style="margin-left:auto">' + (auto ? '<span class="mtag gray">系统自动</span>'
+            : (editable ? mbtn('移除', 'mRemove', m.sid + '|' + g + '|' + uid, 'sm danger') : '')) + '</span></div>';
+      }).join('') : '<div class="mempty" style="padding:12px 0">尚未指定</div>';
+      if (editable) {
+        h += '<div class="row"><span style="margin-left:auto">' + mbtn('+ 添加' + GROUP_NAME[g], 'mAdd', m.sid + '|' + g, 'sm') + '</span></div>';
+      }
+      h += '</div>';
+    });
+
+    h += '<div class="mcard"><div class="t1">自评</div>' +
+      '<div class="t2">' + esc(s.name) + '（本人）　' + mtag('系统自动生成', 'info') + '</div></div>';
+
+    if (editable && !c.ok) {
+      h += '<div class="mcard"><div class="t1">规则豁免申请</div>' +
+        '<div class="t2">未满足默认规则（还差：上级 ' + c.lack.up + ' / 平级 ' + c.lack.peer + ' / 下属 ' + c.lack.down +
+        ' 人）。若因人员结构确实无法满足，请填写原因并推送至 HR 审核。</div>' +
+        '<div style="margin-top:8px"><textarea class="mta" data-input="mExReason" placeholder="必填，如：被评价者为班组长，层级上无直接下属">' +
+        esc(m.exReason || '') + '</textarea></div></div>';
+    }
+    return h;
+  }
+  function assignFoot() {
+    var m = M();
+    var r = relOf(m.sid);
+    if (!r || !AV().canEdit(r)) return mbtn('返回', 'mBack', null, 'block');
+    var c = AV().check(r);
+    return mbtn('保存草稿', 'mSaveRel', m.sid) +
+      (c.ok ? mbtn('提交并生效', 'mSubmitRel', m.sid, 'primary') : mbtn('推送HR审核', 'mApplyExempt', m.sid, 'primary'));
+  }
+
+  /* ---------------- 子页：添加评价人 ---------------- */
+  function pickRows() {
+    var m = M();
+    var r = relOf(m.sid);
+    var list = DB.USERS.filter(function (u) {
+      if (u.status !== '在职') return false;
+      if (u.id === m.sid) return false;
+      if (m.kw && (u.name + u.no + u.org + u.pos).indexOf(m.kw) < 0) return false;
+      if (m.org && u.org.indexOf(m.org) < 0) return false;
+      return true;
+    });
+    if (!list.length) return '<div class="mempty">无匹配人员（离职人员已自动过滤）</div>';
+    return list.map(function (u) {
+      var why = '', dis = false;
+      var existG = ['up', 'peer', 'down'].filter(function (g) { return r[g].indexOf(u.id) >= 0; })[0];
+      if (existG) { why = '已是' + GROUP_NAME[existG]; dis = true; }
+      if (u.id === r.by && m.g !== 'up') { why = '是被评价者的直接上级'; dis = true; }
+      var on = m.sel.indexOf(u.id) >= 0;
+      return '<div class="mpickrow' + (on ? ' on' : '') + (dis ? ' dis' : '') + '"' +
+        (dis ? '' : ' data-act="mPickToggle" data-arg="' + u.id + '" style="cursor:pointer"') + '>' +
+        '<span class="ck">' + (on ? '✓' : '') + '</span>' +
+        '<div style="min-width:0"><div class="nm">' + esc(u.name) + '</div>' +
+        '<div class="meta">' + esc(u.no) + ' · ' + esc(u.org) + ' · ' + esc(u.pos) + '</div></div>' +
+        (why ? '<span class="why">' + why + '</span>' : '') + '</div>';
+    }).join('');
+  }
+  function pickBody() {
+    var m = M();
+    var subj = A.user(m.sid);
+    return '<div class="mrule">被评价者：<b>' + esc(subj.name) + '</b>（' + esc(subj.org) + '·' + esc(subj.pos) + '）　当前添加：<b>' +
+      GROUP_NAME[m.g] + '</b></div>' +
+      '<input type="text" class="minput" id="m-kw" value="' + esc(m.kw) + '" placeholder="搜索姓名 / 工号 / 部门 / 岗位" data-input="mPickKw">' +
+      '<select class="msel" data-change="mPickOrg" style="margin-bottom:10px">' +
+      '<option value="">全部组织</option>' +
+      ['一工厂', '二工厂', '三工厂', '生产中心本部'].map(function (o) {
+        return '<option value="' + o + '"' + (m.org === o ? ' selected' : '') + '>' + o + '</option>';
+      }).join('') + '</select>' +
+      '<div id="m-pick-list">' + pickRows() + '</div>';
+  }
+  function pickFoot() {
+    var m = M();
+    return mbtn('取消', 'mBack', null) + mbtn('确认添加（' + m.sel.length + '）', 'mPickOk', null, 'primary');
+  }
+
+  /* ---------------- 子页：参与测评（一题一屏） ---------------- */
+  function surveyItems() {
+    var qs = A.questions();
+    return qs.map(function (q) { return { type: 'q', q: q }; })
+      .concat(DB.OPEN_Q.map(function (o) { return { type: 'o', o: o }; }));
+  }
+  function surveyBody() {
+    var m = M();
+    var t = taskOf(m.tid);
+    var ans = S.answers[t.id] || (S.answers[t.id] = {});
+    var all = surveyItems();
+    var idx = Math.max(0, Math.min(m.idx || 0, all.length - 1));
+    m.idx = idx;
+    var cur = all[idx];
+    var total = A.qTotal();
+    var done = A.countAnswered(t.id);
+    var pct = Math.round(done / total * 100);
+    var h = '<div style="margin-bottom:10px">' + A.progress(pct, pct === 100 ? 'ok' : 'warn') +
+      '<div class="t3" style="margin-top:4px">已答 ' + done + ' / ' + total + ' 题（' + pct + '%）· 第 ' + (idx + 1) + ' / ' + all.length + ' 题</div></div>';
+    h += '<div class="manon">🔒 匿名承诺：被评价者只会看到本组汇总结果，不会看到你的姓名与打分。</div>';
+    if (cur.type === 'q') {
+      var v = ans[cur.q.id];
+      h += '<div class="mcard"><div class="t3">' + esc(A.comp(cur.q.comp).name) + ' · 第 ' + cur.q.no + ' / ' + A.questions().length + ' 题</div>' +
+        '<div style="font-size:15px;line-height:1.7;margin:6px 0 12px">' + esc(A.questionText(cur.q)) + '</div>' +
+        SCALE.map(function (s) {
+          return '<span class="opt-v' + (v === s.v ? ' on' : '') + '" data-act="mAnswer" data-arg="' + t.id + '|' + cur.q.id + '|' + s.v + '">' + s.t + '</span>';
+        }).join('') +
+        '<div style="margin-top:4px">' + A.link(S.barsOpen[cur.q.id] ? '收起评分参考 ▴' : '查看评分参考 ▾', 'mBars', cur.q.id) + '</div>' +
+        (S.barsOpen[cur.q.id] ? barsHtml(cur.q.comp) : '') + '</div>';
+    } else {
+      h += '<div class="mcard"><div class="t3">开放题 · ' + cur.o.id.replace('O', '') + ' / ' + DB.OPEN_Q.length +
+        (cur.o.required ? ' · 必答' : ' · 选填') + '</div>' +
+        '<div style="font-size:15px;line-height:1.7;margin:6px 0 10px">' + esc(cur.o.text) + '</div>' +
+        '<textarea class="mta" data-input="mOpenInput" data-arg="' + t.id + '|' + cur.o.id + '" maxlength="' + cur.o.max + '" placeholder="请具体描述，避免使用&quot;很好&quot;&quot;一般&quot;等笼统表述">' +
+        esc(ans[cur.o.id] || '') + '</textarea>' +
+        '<div class="t3" style="text-align:right">已输入 <span id="m-cnt-' + cur.o.id + '">' + (ans[cur.o.id] || '').length + '</span>/' + cur.o.max + ' 字</div></div>';
+    }
+    return h;
+  }
+  function barsHtml(code) {
+    var b = DB.BARS[code];
+    if (!b) return '';
+    var c = A.comp(code);
+    return '<div class="bars-box" style="margin-top:8px"><div style="color:#7b8794;margin-bottom:6px">评分参考 · ' + esc(c.name) + '</div>' +
+      '<div><b>5 分</b>' + esc(b[5]) + '</div>' +
+      '<div><b>3 分</b>' + esc(b[3]) + '</div>' +
+      '<div><b>1 分</b>' + esc(b[1]) + '</div></div>';
+  }
+  function surveyFoot() {
+    var m = M();
+    var t = taskOf(m.tid);
+    var all = surveyItems();
+    var last = (m.idx || 0) >= all.length - 1;
+    return mbtn('上一题', 'mPrev', null) + mbtn('暂存', 'mSaveDraft', t.id) +
+      (last ? mbtn('提交', 'mSubmit', t.id, 'primary') : mbtn('下一题', 'mNext', null, 'primary'));
+  }
+
+  /* ---------------- 手机壳 ---------------- */
+  function renderPhone() {
+    var m = M();
+    var h = '', foot = '', tabs = true, title = '', back = false;
+    if (m.page === 'assign') {
+      title = '指定评价人'; back = true; tabs = false; h = assignBody(); foot = assignFoot();
+    } else if (m.page === 'pick') {
+      title = '添加' + GROUP_NAME[m.g]; back = true; tabs = false; h = pickBody(); foot = pickFoot();
+    } else if (m.page === 'survey') {
+      var t = taskOf(m.tid);
+      title = t.roleKey === 'self' ? '360自评' : '评价：' + A.uname(t.subject);
+      back = true; tabs = false;
+      if (A.cycleOver() && t.status !== '已提交') {
+        /* 已过测评周期：问卷不可被打开、填写、提交 */
+        title = '已过测评周期';
+        h = '<div class="mcard"><div class="t1" style="color:#c0392b">已过测评周期</div>' +
+          '<div class="t2" style="margin-top:6px;line-height:1.8">本次测评的作答周期为 <b>' + esc(A.cycleOf().start) + ' ~ ' + esc(A.cycleOf().end) +
+          '</b>，当前已超过截止日期，问卷<b>不能被打开、填写或提交</b>。<br>如需补答，请联系测评管理员在「项目总览 → 调整测评周期」中延长周期。</div></div>';
+        foot = mbtn('返回', 'mBack', null, 'primary');
+      } else { h = surveyBody(); foot = surveyFoot(); }
+    } else if (m.tab === 'msg') { title = '消息提醒'; h = msgBody(); }
+    else if (m.tab === 'me') { title = '我的'; h = meBody(); }
+    else { title = '我的测评任务'; h = taskBody(); }
+
+    if (m.cfm) {
+      h += '<div class="mcfm"><div class="t">' + esc(m.cfm.title) + '</div><div class="x">' + m.cfm.msg + '</div></div>';
+      foot = mbtn('取消', 'mCfmCancel', null) + mbtn(m.cfm.ok || '确认', 'mCfmOk', null, 'primary');
+    }
+
+    return '<div class="phone">' +
+      '<div class="ph-head"><div style="display:flex;align-items:center;gap:8px">' +
+      (back ? '<span class="mback" data-act="mBack">‹</span>' : '') +
+      '<b>' + esc(title) + '</b>' +
+      (m.page === 'home' ? '<span style="margin-left:auto;font-size:11.5px;opacity:.85">' + esc(DB.PROJECT.name) + '</span>' : '') +
+      '</div></div>' +
+      '<div class="ph-body" id="m-body">' + h + '</div>' +
+      (foot ? '<div class="ph-foot">' + foot + '</div>' : '') +
+      (tabs ? tabbar(m.tab) : '') +
+      '</div>';
+  }
+
+  /* ---------------- 独立版外壳：标题 / 账号切换 / 说明 ---------------- */
+  function pageName() {
+    var m = M();
+    return m.page === 'home' ? ({ msg: '消息提醒', task: '我的测评任务', me: '我的' })[m.tab]
+      : m.page === 'assign' ? '指定评价人' : m.page === 'pick' ? '添加评价人' : '参与测评';
+  }
+  function shellPage() {
+    var me = A.ident();
+    var mine = mineRelations();
+    return '<div class="mshell">' +
+      '<div class="mshell-top">' +
+      '<div class="mshell-title">' + (global.logoHtml ? global.logoHtml(24, false) : '') + '360人才测评系统 · 移动端原型</div>' +
+      '<div class="mshell-sub">独立单文件 · 双击即可在任意电脑浏览器打开（无需联网、无需安装）　｜　当前账号：' +
+      esc(me.name) + '（' + esc(me.desc) + '）</div>' +
+      '</div>' +
+      '<div class="phone-wrap">' + renderPhone() +
+      '<div class="phone-note">' +
+      '<div class="card"><h3>移动端范围</h3><div style="font-size:13.5px;line-height:1.9">' +
+      '· <b>只保留「我的测评」模块</b>：消息提醒 + 我的测评任务；报告查看、对比分析、数据导出等重交互功能仅在 PC 端提供<br>' +
+      '· <b>指定评价人为按需展示模块</b>：当前账号没有需要指定评价人的下属时，任务页不展示该区块，直接展示「参与的测评」<br>' +
+      '· <b>手机上可直接完成</b>：指定评价人（逐组添加 / 移除 / 提交生效 / 申请豁免）、参与测评（一题一屏作答）<br>' +
+      '· <b>入口</b>：泛微 OA 待办 / 企业邮件通知直接跳转，无需二次登录' +
+      '</div></div>' +
+      '<div class="card"><h3>交互设计要点</h3><div style="font-size:13.5px;line-height:1.9">' +
+      '· <b>一题一屏</b>：减少滚动，单手可完成作答<br>' +
+      '· <b>纵向大按钮</b>：选项与操作按钮高度 ≥44px，符合手指点击习惯<br>' +
+      '· <b>匿名承诺常驻</b>：作答页首屏展示，降低一线员工顾虑<br>' +
+      '· <b>进度可见</b>：顶部进度条 + 已答/总题数<br>' +
+      '· <b>自动保存</b>：每次点击即保存，中断后可从断点继续<br>' +
+      '· <b>内联确认</b>：提交 / 豁免 / 移除等操作在页面内确认，不弹独立窗口<br>' +
+      '· <b>选人即点即选</b>：整行可点，已选高亮；不可选人员直接标注原因' +
+      '</div></div>' +
+      '<div class="card"><h3>演示操作</h3>' +
+      '<div style="font-size:13px;color:#52606d;margin-bottom:8px">切换账号查看不同角色下的移动端（指定评价人模块按需展示）：</div>' +
+      '<div class="toolbar"><div class="seg">' +
+      DB.ACCOUNTS.map(function (x) {
+        var u = A.user(x.user);
+        return '<button class="' + (x.key === S.ident ? 'on' : '') + '" data-act="mSwitchAccount" data-arg="' + x.key + '">' + esc(u.name) + '</button>';
+      }).join('') + '</div></div>' +
+      '<div style="font-size:13px;color:#52606d;margin-top:10px">当前页面：<b>' + esc(pageName()) +
+      '</b>　｜　下属需指定：<b>' + mine.length + '</b> 位</div>' +
+      '<div style="font-size:12.5px;color:#7b8794;margin-top:8px">本文件为演示原型，全部数据为演示数据，不含任何真实人员信息。</div>' +
+      '</div></div></div></div>';
+  }
+
+  /* 独立版登录页（退出后展示，模拟 OA 单点登录） */
+  function loginPage() {
+    return '<div class="login-wrap"><div class="login-card">' +
+      '<div class="brand-top">' + (global.logoHtml ? global.logoHtml(32, false) : '') + '</div>' +
+      '<h2>360人才测评系统 · 移动端</h2>' +
+      '<div class="sub">企业内部管理者发展诊断平台</div>' +
+      '<div class="alert info" style="font-size:12.5px">通过泛微 OA 单点登录（SSO）进入，系统不单独维护账号密码。<br>' +
+      '<b>登录时不需要选择身份</b>——进入系统后，消息提醒会告诉你需要做什么。</div>' +
+      '<button class="btn primary" data-act="mSsoLogin">通过泛微OA登录</button>' +
+      '<div class="roles"><p>以下为演示用各角色，真实环境不展示该内容</p>' +
+      '<div class="acct-list">' +
+      DB.ACCOUNTS.map(function (x) {
+        var u = A.user(x.user);
+        return '<button class="acct" data-act="mSwitchAccount" data-arg="' + x.key + '">' +
+          '<b>' + esc(u.name) + '</b><span>' + esc(u.org) + ' · ' + esc(u.pos) + '</span>' +
+          '<em>' + esc(x.note) + '</em></button>';
+      }).join('') +
+      '</div></div></div></div>';
+  }
+
+  /* 独立版渲染入口：接管 App.render / App.go，不依赖 PC 端外壳 */
+  function renderStandalone() {
+    var app = document.getElementById('app');
+    if (!app) return;
+    app.innerHTML = S.mLoggedOut ? loginPage() : shellPage();
+    try { window.scrollTo(0, 0); } catch (e) {}
+  }
+  A.render = renderStandalone;
+  A.go = function (id) {
+    if (id === 'login') { S.mLoggedOut = true; resetM(); }
+    else { S.mLoggedOut = false; }
+    renderStandalone();
+  };
+  if (A.actions) A.actions.go = function (arg) { A.go(arg); };
+
+  /* ---------------- 动作 ---------------- */
+  A.on('mTab', function (t) { var m = M(); m.tab = t; m.page = 'home'; m.cfm = null; A.render(); });
+  A.on('mBack', function () {
+    var m = M();
+    if (m.page === 'pick') { m.page = 'assign'; m.sel = []; m.kw = ''; m.org = ''; }
+    else { m.page = 'home'; m.idx = 0; }
+    m.cfm = null;
+    A.render();
+  });
+  A.on('mOpenAssign', function (sid) {
+    var m = M(); m.page = 'assign'; m.sid = sid; m.cfm = null; m.exReason = '';
+    A.render();
+  });
+  A.on('mOpenSurvey', function (tid) {
+    /* 已过测评周期时仍可点击链接，但只展示「已过测评周期」提示，不进入作答 */
+    var m = M(); m.page = 'survey'; m.tid = tid; m.idx = 0; m.cfm = null;
+    A.render();
+    if (A.cycleOver()) A.toast('已过测评周期，问卷不能被打开、填写或提交', 'err');
+  });
+
+  /* 指定评价人 */
+  A.on('mAdd', function (arg) {
+    var p = arg.split('|'), m = M();
+    m.sid = p[0]; m.g = p[1]; m.page = 'pick'; m.sel = []; m.kw = ''; m.org = ''; m.cfm = null;
+    A.render();
+  });
+  A.on('mPickKw', function (v) {
+    var m = M(); m.kw = v;
+    var box = document.getElementById('m-pick-list');
+    if (box) box.innerHTML = pickRows();
+  });
+  A.on('mPickOrg', function (v) { M().org = v; A.render(); });
+  A.on('mPickToggle', function (uid) {
+    var m = M(), i = m.sel.indexOf(uid);
+    if (i >= 0) m.sel.splice(i, 1); else m.sel.push(uid);
+    A.render();
+  });
+  A.on('mPickOk', function () {
+    var m = M(), r = relOf(m.sid);
+    if (!m.sel.length) { A.toast('请先选择人员', 'err'); return; }
+    m.sel.forEach(function (uid) { if (r[m.g].indexOf(uid) < 0) r[m.g].push(uid); });
+    var c = AV().check(r);
+    A.toast('已添加 ' + m.sel.length + ' 人' + (c.ok ? '，已满足默认规则' : ''), 'ok');
+    m.page = 'assign'; m.sel = [];
+    A.render();
+  });
+  A.on('mRemove', function (arg) {
+    var p = arg.split('|'), m = M();
+    m.cfm = {
+      title: '移除评价人',
+      msg: '确认将 <b>' + esc(A.uname(p[2])) + '</b> 从' + GROUP_NAME[p[1]] + '中移除？<br>若该评价人已开始作答，其未完成答卷将标记为"已失效"。',
+      ok: '确认移除',
+      fn: function () {
+        var r = relOf(p[0]), i = r[p[1]].indexOf(p[2]);
+        if (i >= 0) r[p[1]].splice(i, 1);
+        A.logAudit('移除评价人', A.uname(p[0]) + ' · ' + A.uname(p[2]));
+        A.toast('已移除', 'ok');
+      }
+    };
+    A.render();
+  });
+  A.on('mExReason', function (v) { M().exReason = v; });
+  A.on('mSaveRel', function (sid) {
+    var r = relOf(sid);
+    A.logAudit('保存评价关系草稿', A.uname(sid));
+    A.toast('草稿已保存（' + AV().check(r).total + ' 人）', 'ok');
+  });
+  A.on('mSubmitRel', function (sid) {
+    var r = relOf(sid), c = AV().check(r);
+    if (!c.ok) { A.toast('未满足默认规则，请补充或提交豁免申请', 'err'); return; }
+    M().cfm = {
+      title: '提交并生效',
+      msg: '已满足系统默认规则，提交后评价关系<b>立即生效</b>，评价人将收到作答邀请。合计 <b>' + c.total + '</b> 人。',
+      ok: '确认提交',
+      fn: function () {
+        r.status = 'approved';
+        r.submittedAt = '2026-12-11 ' + A.nowTime().slice(0, 5);
+        r.audit.push({ t: r.submittedAt, who: A.ident().name, act: '提交评价关系（移动端 · 规则校验通过，自动生效）' });
+        A.logAudit('提交评价关系', A.uname(sid));
+        A.toast('评价关系已生效，评价人将收到作答邀请', 'ok');
+        var m = M(); m.page = 'home'; m.tab = 'task';
+      }
+    };
+    A.render();
+  });
+  A.on('mApplyExempt', function (sid) {
+    var m = M(), reason = (m.exReason || '').trim();
+    if (!reason) { A.toast('请填写豁免申请原因（必填）', 'err'); return; }
+    var r = relOf(sid), c = AV().check(r);
+    m.cfm = {
+      title: '推送HR审核',
+      msg: '当前指定人数未满足系统默认规则。确认将<b>规则豁免申请</b>推送至 HR 审核？<br>HR 审核通过后，该被评价者依然可以正常开展360测评。当前合计 ' + c.total + ' 人。',
+      ok: '确认推送',
+      fn: function () {
+        r.status = 'exempt';
+        r.exemptReason = reason;
+        r.submittedAt = '2026-12-11 ' + A.nowTime().slice(0, 5);
+        r.audit.push({ t: r.submittedAt, who: A.ident().name, act: '提交规则豁免申请（移动端）', note: reason });
+        S.notifyLogs.unshift({ t: '12-11 ' + A.nowTime().slice(0, 5), type: '系统自动', tpl: '规则豁免申请待审核提醒',
+          target: '郑HR', channel: 'OA待办 + 邮件', ok: 1, fail: 0 });
+        A.logAudit('提交规则豁免申请', A.uname(sid), false, reason);
+        A.toast('已推送至HR审核', 'ok');
+        var mm = M(); mm.page = 'home'; mm.tab = 'task'; mm.exReason = '';
+      }
+    };
+    A.render();
+  });
+
+  /* 参与测评 */
+  A.on('mAnswer', function (arg) {
+    if (A.cycleOver()) { A.toast('已过测评周期，问卷不能被打开、填写或提交', 'err'); A.render(); return; }
+    var p = arg.split('|');
+    var ans = S.answers[p[0]] || (S.answers[p[0]] = {});
+    ans[p[1]] = +p[2];
+    var t = taskOf(p[0]);
+    t.answered = A.countAnswered(p[0]);
+    t.lastSave = '2026-12-11 ' + A.nowTime().slice(0, 5);
+    if (t.status === '未开始') t.status = '进行中';
+    A.render();
+    A.toast('已保存', 'ok');
+  });
+  A.on('mBars', function (qid) { S.barsOpen[qid] = !S.barsOpen[qid]; A.render(); });
+  A.on('mOpenInput', function (arg, el) {
+    if (A.cycleOver()) { A.toast('已过测评周期，问卷不能被打开、填写或提交', 'err'); A.render(); return; }
+    var p = arg.split('|');
+    var ans = S.answers[p[0]] || (S.answers[p[0]] = {});
+    ans[p[1]] = el.value;
+    var c = document.getElementById('m-cnt-' + p[1]);
+    if (c) c.textContent = el.value.length;
+  });
+  A.on('mPrev', function () { var m = M(); m.idx = Math.max(0, (m.idx || 0) - 1); A.render(); });
+  A.on('mNext', function () { var m = M(); m.idx = (m.idx || 0) + 1; A.render(); });
+  A.on('mSaveDraft', function (tid) {
+    if (A.cycleOver()) { A.toast('已过测评周期，问卷不能被打开、填写或提交', 'err'); A.render(); return; }
+    var t = taskOf(tid);
+    t.answered = A.countAnswered(tid);
+    t.lastSave = '2026-12-11 ' + A.nowTime().slice(0, 5);
+    if (t.status === '未开始') t.status = '进行中';
+    A.logAudit('保存答卷草稿', A.uname(t.subject) + '·' + t.role);
+    A.toast('草稿已保存（' + t.answered + '/' + A.qTotal() + '）', 'ok');
+  });
+  A.on('mSubmit', function (tid) {
+    if (A.cycleOver()) { A.toast('已过测评周期，问卷不能被打开、填写或提交', 'err'); A.render(); return; }
+    var t = taskOf(tid);
+    var ans = S.answers[tid] || {};
+    var miss = [];
+    A.questions().forEach(function (q) { if (ans[q.id] == null) miss.push(q.id); });
+    DB.OPEN_Q.forEach(function (o) { if (o.required && !ans[o.id]) miss.push(o.id); });
+    if (miss.length) {
+      var all = surveyItems(), first = -1;
+      for (var i = 0; i < all.length; i++) {
+        var id = all[i].type === 'q' ? all[i].q.id : all[i].o.id;
+        if (id === miss[0]) { first = i; break; }
+      }
+      var m = M();
+      if (first >= 0) m.idx = first;
+      A.toast('还有 ' + miss.length + ' 道必答题未作答，已定位到第一道', 'err');
+      A.render();
+      return;
+    }
+    M().cfm = {
+      title: '确认提交',
+      msg: '提交后<b>不可修改</b>，确认提交？<br>已作答 ' + A.countAnswered(tid) + '/' + A.qTotal() + ' 题。',
+      ok: '确认提交',
+      fn: function () {
+        t.status = '已提交';
+        t.answered = A.qTotal();
+        t.lastSave = '2026-12-11 ' + A.nowTime().slice(0, 5);
+        A.logAudit('提交答卷', A.uname(t.subject) + '·' + t.role);
+        A.toast('提交成功，感谢你的评价', 'ok');
+        var mm = M(); mm.page = 'home'; mm.tab = 'task'; mm.idx = 0;
+      }
+    };
+    A.render();
+  });
+
+  /* 内联确认 */
+  A.on('mCfmCancel', function () { M().cfm = null; A.render(); });
+  A.on('mCfmOk', function () {
+    var m = M(), fn = m.cfm && m.cfm.fn;
+    m.cfm = null;
+    if (fn) fn();
+    A.render();
+  });
+
+  /* 账号 */
+  A.on('mSwitchAccount', function (key) {
+    S.ident = key;
+    S.read = {};
+    S.mLoggedOut = false;
+    resetM();
+    A.toast('已切换登录账号：' + A.ident().name + '（' + A.ident().role + '）', 'ok');
+    A.render();
+  });
+  A.on('mLogout', function () { resetM(); A.go('login'); });
+  A.on('mSsoLogin', function () {
+    S.ident = DB.ACCOUNTS[0].key;
+    S.read = {};
+    S.mLoggedOut = false;
+    resetM();
+    A.toast('登录成功：' + A.ident().name, 'ok');
+    A.render();
+  });
+
+  /* 独立版所需的「指定评价人」规则校验（不依赖 PC 端 views-relation.js） */
+  if (!global.AssignView) {
+    var ST = {
+      draft: ['待上级指定', 'err'], exempt: ['豁免待HR审核', 'warn'],
+      approved: ['已生效', 'ok'], rejected: ['HR退回', 'err']
+    };
+    global.AssignView = {
+      GROUP_NAME: GROUP_NAME, RULE: RULE, ST: ST,
+      evalCount: function (uid) {
+        var n = 0;
+        S.relations.forEach(function (r) {
+          if (r.up.indexOf(uid) >= 0 || r.peer.indexOf(uid) >= 0 || r.down.indexOf(uid) >= 0) n++;
+        });
+        return n;
+      },
+      check: function (r) {
+        var RL = ruleOf(r);
+        var ok = r.up.length >= RL.up && r.peer.length >= RL.peer && r.down.length >= RL.down;
+        var total = r.up.length + r.peer.length + r.down.length + 1;
+        return {
+          ok: ok && total <= RL.max, total: total, over: total > RL.max,
+          lack: {
+            up: Math.max(0, RL.up - r.up.length), peer: Math.max(0, RL.peer - r.peer.length),
+            down: Math.max(0, RL.down - r.down.length)
+          }
+        };
+      },
+      statusTag: function (r) { return A.tag(ST[r.status][0], ST[r.status][1]); },
+      canEdit: function (r) { return S.ident === r.by && (r.status === 'draft' || r.status === 'rejected'); }
+    };
+  }
+
+  global.MobileView = { reset: resetM, phone: renderPhone, shell: shellPage, state: M };
+
+  /* 独立版启动：默认以「生产总监」账号演示（同时含指定评价人与参与的测评） */
+  S.ident = 'u26';
+  S.read = {};
+  resetM();
+  renderStandalone();
+})(window);
+
+</script>
+</body>
+</html>

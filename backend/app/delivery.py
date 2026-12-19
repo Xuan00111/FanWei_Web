@@ -6,8 +6,8 @@ from sqlalchemy import String, cast, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from .common import locked_project
-from . import grants
+from .common import locked_project, project_staff, reviewers
+from . import grants, reader_plans
 from .db import SessionLocal, timestamp, identifier
 from .integrations import deliver, link_to
 from .models import Delivery, Participant, Project, Report, Task, User
@@ -17,7 +17,10 @@ def _enqueue_once(db, key, kind, recipient, payload):
         return False
     try:
         with db.begin_nested():
-            db.add(Delivery(id=key, kind=kind, recipient_id=recipient, payload=payload))
+            # Keep a skipped receipt so later changes cannot send OA completion
+            # or cancellation for a task whose original invitation was disabled.
+            status = "skipped" if payload.get("channel") == "off" else "queued"
+            db.add(Delivery(id=key, kind=kind, recipient_id=recipient, payload=payload, status=status))
             db.flush()
     except IntegrityError:
         if db.get(Delivery, key) is None:
@@ -32,6 +35,10 @@ def review_pending(task):
 
 
 def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
+    if kind in {"task_cancel", "task_complete"}:
+        original = db.get(Delivery, f"task:{payload['task_id']}:{payload['attempt']}")
+        if original and original.payload.get("channel") in {"inbox", "off"}:
+            payload = {**payload, "channel": "inbox"}
     if not _enqueue_once(db, key, kind, recipient, payload) or kind != "task_complete":
         return
     # The task owner records this event in the submission transaction. Reuse
@@ -40,10 +47,14 @@ def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
     if (not task or task.rater_id != recipient or task.attempt != payload.get("attempt")
             or not review_pending(task)):
         return
-    reviewers = db.scalars(select(User.id).where(User.role == "hr", User.active.is_(True)))
-    for uid in reviewers:
+    from .assessment_workflow import notification_policy
+    channel = notification_policy(db, task.project_id).get("anomaly_channel", "oa")
+    if channel == "off":
+        return
+    for uid in reviewers(db, task.project_id):
         _enqueue_once(db, f"anomaly:{task.id}:{task.attempt}:{uid}", "anomaly_review", uid, {
             "project_id": task.project_id, "task_id": task.id, "attempt": task.attempt,
+            **({"channel": "inbox"} if channel == "inbox" else {}),
             "url": link_to("scores", task.id, project=task.project_id),
         })
 
@@ -53,6 +64,7 @@ def notify_report(db, project, report, grant, batch, mode):
     grant.notification_id = f"report:{report.id}:{identifier()}"
     enqueue(db, grant.notification_id, "report_release", grant.recipient_id, {
         "batch_id": batch, "project_id": project.id, "report_id": report.id, "version": report.version,
+        **({"title": project.notice_templates["report_title"]} if project.notice_templates.get("report_title") else {}),
         "mode": mode, "message": project.notice_templates.get("report", ""), "url": link_to("my-report", report.id)})
 
 
@@ -115,6 +127,7 @@ def finish_relations(db, project, subject, kind):
             job.status = "skipped"
         elif job.status != "skipped":
             enqueue(db, key, kind + "_complete", job.recipient_id, {
+                **({"channel": "inbox"} if job.payload.get("channel") == "inbox" else {}),
                 "project_id": project, "subject_id": subject, "original_key": job.id,
             })
 
@@ -152,6 +165,21 @@ def current_payload(db, job):
             return None
         grant = db.get(grants.Grant, (report.id, job.recipient_id))
         return payload if grant.notification_id == job.id else None
+    if job.kind == "relation_assignment":
+        manager = db.get(User, job.recipient_id)
+        subject = db.get(User, payload["subject_id"])
+        project = db.get(Project, payload["project_id"])
+        person = db.get(Participant, (payload["project_id"], payload["subject_id"]))
+        if (not manager or not manager.active or manager.role not in {"hr", "manager", "admin"}
+                or not subject or not subject.active or subject.manager_id != manager.id
+                or not person or person.review not in {"draft", "returned"}
+                or not project or project.status != "active" or (project.end_at and project.end_at <= timestamp())
+                or db.get(Delivery, "done:" + sha256(job.id.encode()).hexdigest())):
+            return None
+    if job.kind == "relation_exemption_review":
+        recipient = db.get(User, job.recipient_id)
+        if not recipient or not project_staff(db, recipient, payload["project_id"]):
+            return None
     if job.kind not in ("task_create", "task_reminder", "anomaly_review"):
         return payload
     user = db.get(User, job.recipient_id)
@@ -166,7 +194,8 @@ def current_payload(db, job):
             or task.attempt != payload.get("attempt")):
         return None
     if job.kind == "anomaly_review":
-        if user.role != "hr" or not review_pending(task) or not payload.get("url"):
+        if (user.role != "hr" or not project_staff(db, user, task.project_id)
+                or not review_pending(task) or not payload.get("url")):
             return None
         # Never forward questionnaire contents or review notes to OA.
         return {k: payload[k] for k in ("project_id", "task_id", "attempt", "url")}
@@ -178,10 +207,12 @@ def current_payload(db, job):
 
 def cycle_once():
     with SessionLocal() as db:
-        projects = list(db.scalars(select(Project.id).where(Project.send_mode == "auto")))
+        projects = set(db.scalars(select(Project.id).where(Project.send_mode == "auto"))) | reader_plans.due_projects(db)
     for project in projects:
         with SessionLocal.begin() as db:
-            auto_release(db, locked_project(db, project))
+            config = locked_project(db, project)
+            reader_plans.process_due(db, config)
+            auto_release(db, config)
 
     now = timestamp()
     ready = or_(
@@ -199,6 +230,7 @@ def cycle_once():
                 continue
             job = db.get(Delivery, key)
             kind, recipient, attempts = job.kind, job.recipient_id, job.attempts
+            inbox_only = job.payload.get("channel") == "inbox"
             payload = current_payload(db, job)
             if payload is None:
                 job.status, job.lease_until, job.error = "skipped", None, None
@@ -206,7 +238,7 @@ def cycle_once():
                 continue
         retry_at = None
         try:
-            state, error = deliver(kind, recipient, payload, key), None
+            state, error = ("sent" if inbox_only else deliver(kind, recipient, payload, key)), None
         except (ValueError, httpx.HTTPError) as exc:
             state, error = "failed", "通知接口调用失败或尚未配置"
             transient = isinstance(exc, httpx.TransportError) or (

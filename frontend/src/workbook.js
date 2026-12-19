@@ -116,9 +116,9 @@ function parseXlsxFull(buf) {
 
   var pShared = ents['xl/sharedStrings.xml'] ? zipRead(buf, ents['xl/sharedStrings.xml']).then(function (u8) {
     var doc = xmlOf(u8), arr = [];
-    var sis = doc.getElementsByTagName('si');
+    var sis = elsByLocal(doc, 'si');
     for (var i = 0; i < sis.length; i++) {
-      var ts = sis[i].getElementsByTagName('t'), s = '';
+      var ts = elsByLocal(sis[i], 't'), s = '';
       for (var j = 0; j < ts.length; j++) s += ts[j].textContent;
       arr.push(s);
     }
@@ -127,7 +127,7 @@ function parseXlsxFull(buf) {
 
   var pWb = ents['xl/workbook.xml'] ? zipRead(buf, ents['xl/workbook.xml']).then(function (u8) {
     var doc = xmlOf(u8), names = [];
-    var ss = doc.getElementsByTagName('sheet');
+    var ss = elsByLocal(doc, 'sheet');
     for (var i = 0; i < ss.length; i++) names.push(ss[i].getAttribute('name') || ('工作表' + (i + 1)));
     return names;
   }) : Promise.resolve([]);
@@ -139,17 +139,17 @@ function parseXlsxFull(buf) {
   return Promise.all([pShared, pWb, pSheets]).then(function (r) {
     var shared = r[0], wbNames = r[1], raws = r[2];
     var sheets = raws.map(function (u8, si) {
-      var doc = xmlOf(u8), rows = [];
-      var rs = doc.getElementsByTagName('row');
+      var doc = xmlOf(u8), rows = [], lineNumbers = [];
+      var rs = elsByLocal(doc, 'row');
       for (var i = 0; i < rs.length; i++) {
-        var cs = rs[i].getElementsByTagName('c'), row = [];
+        var cs = elsByLocal(rs[i], 'c'), row = [];
         for (var j = 0; j < cs.length; j++) {
           var c = cs[j], ci = colIdx(c.getAttribute('r')), t = c.getAttribute('t');
-          var vEl = c.getElementsByTagName('v')[0];
-          var isEl = c.getElementsByTagName('is')[0];
+          var vEl = elsByLocal(c, 'v')[0];
+          var isEl = elsByLocal(c, 'is')[0];
           var val = '';
           if (t === 'inlineStr' && isEl) {
-            var ts = isEl.getElementsByTagName('t');
+            var ts = elsByLocal(isEl, 't');
             for (var k = 0; k < ts.length; k++) val += ts[k].textContent;
           } else if (vEl) {
             val = vEl.textContent;
@@ -161,9 +161,11 @@ function parseXlsxFull(buf) {
           row[ci] = val;
         }
         for (var q = 0; q < row.length; q++) if (row[q] == null) row[q] = '';
+        const line = Number(rs[i].getAttribute('r'));
+        lineNumbers.push(Number.isSafeInteger(line) && line > 0 ? line : rows.length + 1);
         rows.push(row);
       }
-      return { name: wbNames[si] || ('工作表' + (si + 1)), rows: rows };
+      return { name: wbNames[si] || ('工作表' + (si + 1)), rows: rows, lineNumbers: lineNumbers };
     });
     return sheets;
   });

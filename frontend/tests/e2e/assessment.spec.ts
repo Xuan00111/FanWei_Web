@@ -119,3 +119,28 @@ test('只在本人退回任务显示原因与管理员意见，说明页不启�
   await expect(page.getByText('开始作答')).toBeVisible()
   expect(calls).toHaveLength(0)
 })
+
+test('发布项目所需两个 XLSX 模板能直接载入', async ({page}) => {
+  await mock(page,'hr',{'/projects':[], '/banks':[], '/assignable':[]})
+  await page.goto('/?page=projects')
+  await page.getByText('能力模型 · 维护与绑定').click()
+  await page.getByText('从能力模型表导入').click()
+  await page.locator('#bModelFile').setInputFiles('public/templates/model.xlsx')
+  await page.getByText('读取能力表').click()
+  await expect(page.locator('#bModelItems details')).toHaveCount(2)
+  await page.getByText('题本管理 · 导入、预览与新版本').click()
+  await page.locator('#bankFile').setInputFiles('public/templates/questions.xlsx')
+  await page.getByText('读取题本').click()
+  await expect(page.locator('#bankItems details')).toHaveCount(5)
+  await expect(page.locator('#bankNotes')).toBeEmpty()
+})
+
+test('单题手机漏答显示中文提示且无需翻页', async ({page}) => {
+  await mock(page,'employee',{'/tasks/t':{project:'示例', subject:'对象',relation:'peer',
+    writable:true,attempt:1,started_at:'2026-01-01',answers:{},
+    items:[{id:'a',kind:'scale',prompt:'测试题',dimension:'规划',options:{1:'低',5:'高'},required:true}]}})
+  await page.goto('/mobile.html?page=survey&id=t')
+  await page.getByText('提交答卷',{exact:true}).click()
+  await expect(page.locator('#toast-root')).toContainText('请先完成第 1 题')
+  await expect(page.locator('#step')).toHaveCount(0)
+})

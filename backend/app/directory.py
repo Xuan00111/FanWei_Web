@@ -20,6 +20,12 @@ class DirectoryEntry(Base):
     synthetic: Mapped[bool] = mapped_column(default=False)
 
 
+class EmployeeContact(Base):
+    __tablename__ = "employee_contacts"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    email: Mapped[str | None]
+
+
 class DirectoryVersion(Base):
     __tablename__ = "directory_version"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -43,16 +49,21 @@ def directory_id(user, entry):
     return entry.department_id if entry else legacy_department(user.department)
 
 
-def record_import(db, rows, synthetic=False):
+def record_import(db, rows, synthetic=False, previous=None):
     entries = {e.user_id: e for e in db.scalars(select(DirectoryEntry))}
     for row in rows:
         entry = entries.get(row.id)
         if entry is None:
             entry = DirectoryEntry(user_id=row.id)
             db.add(entry)
-        entry.department_id = getattr(row, "department_id", None) or legacy_department(row.department)
-        entry.parent_id = getattr(row, "parent_department_id", None)
-        entry.position = getattr(row, "position", None)
+        partial = previous is not None and row.id in previous
+        same_dept = partial and previous[row.id]["department"] == row.department
+        if not same_dept or "department_id" in row.model_fields_set:
+            entry.department_id = getattr(row, "department_id", None) or legacy_department(row.department)
+        if not same_dept or previous[row.id]["department_id"] != entry.department_id or "parent_department_id" in row.model_fields_set:
+            entry.parent_id = getattr(row, "parent_department_id", None)
+        if not partial or "position" in row.model_fields_set:
+            entry.position = getattr(row, "position", None)
         entry.synthetic = synthetic
     db.flush()
     tree = departments(db)
@@ -80,7 +91,7 @@ def departments(db):
 def identity(db, user):
     entry = db.get(DirectoryEntry, user.id)
     sync = db.get(DirectoryVersion, 1)
-    permissions = ["tasks.own", "reports.read"]
+    permissions = ["tasks.own", "reports.read", "messages.own"]
     if user.role == "manager" or is_staff(user):
         permissions.append("relations.assign")
     if is_staff(user):
@@ -102,7 +113,7 @@ def page(rows, cursor, limit):
     return {"items": rows[cursor:end], "total": len(rows), "next_cursor": end if end < len(rows) else None}
 
 
-def search_people(db, department_id, keyword, include_children, active_only):
+def search_people(db, department_id, keyword, include_children, active_only, show_email=False):
     accepted = {department_id}
     if department_id and include_children:
         tree = departments(db)
@@ -120,9 +131,12 @@ def search_people(db, department_id, keyword, include_children, active_only):
     if keyword.strip():
         term = keyword.strip()
         query = query.where(User.name.contains(term, autoescape=True) | User.id.contains(term, autoescape=True)
-                            | EmployeeProfile.employee_no.contains(term, autoescape=True))
+                            | EmployeeProfile.employee_no.contains(term, autoescape=True)
+                            | DirectoryEntry.position.contains(term, autoescape=True)
+                            | EmployeeProfile.level.contains(term, autoescape=True))
     active = set(db.scalars(select(User.id).where(User.active.is_(True))))
     output = []
+    contacts = dict(db.execute(select(EmployeeContact.user_id, EmployeeContact.email)).all()) if show_email else {}
     for user, entry, profile in db.execute(query):
         dept = directory_id(user, entry)
         if department_id and dept not in accepted:
@@ -130,8 +144,9 @@ def search_people(db, department_id, keyword, include_children, active_only):
         item = {k: getattr(user, k) for k in ("id", "name", "department", "manager_id", "role", "active")}
         item.update(department_id=dept, position=entry.position if entry else None,
                     manager_missing=user.manager_id not in active)
-        if not active_only:
-            item.update(employee_no=profile.employee_no if profile else None, level=profile.level if profile else None)
+        item.update(employee_no=profile.employee_no if profile else None, level=profile.level if profile else None)
+        if show_email:
+            item["email"] = contacts.get(user.id)
         output.append(item)
     return output
 
@@ -142,30 +157,37 @@ def roster(db):
             for u, e in db.execute(select(User, DirectoryEntry).outerjoin(DirectoryEntry))}
 
 
+def permitted(people, subject, key, actor_id):
+    person, target = people.get(key), people.get(subject)
+    if not person or not target or not person["active"] or not target["active"]:
+        return False
+    if person["department_id"] == target["department_id"]:
+        return True
+    return (settings.demo and person.get("synthetic") and target.get("synthetic")
+            and people.get(actor_id, {}).get("synthetic"))
+
+
 def eligible_ids(db, project, subject, actor):
-    """Apply the same allowlist on read, write and approval. Imports never inherit demo access."""
+    """Use the same allowlist for preview, selection, submission and approval."""
     current = roster(db)
     frozen = db.get(Publication, project)
-    def permitted(people, key):
-        person, target = people.get(key), people.get(subject)
-        if not person or not target or not person["active"] or not target["active"]:
-            return False
-        if person["department_id"] == target["department_id"]:
-            return True
-        return settings.demo and person["synthetic"] and target["synthetic"] and people.get(actor.id, {}).get("synthetic")
-    return {key for key in current if permitted(current, key) and (not frozen or permitted(frozen.roster, key))}
+    return {key for key in current if permitted(current, subject, key, actor.id)
+            and (not frozen or permitted(frozen.roster, subject, key, actor.id))}
 
 
 def candidates(db, project, subject, actor, keyword="", relation=None):
     allowed = eligible_ids(db, project, subject, actor)
-    query = select(User).where(User.active.is_(True)).order_by(User.name, User.id)
+    query = (select(User, DirectoryEntry, EmployeeProfile).outerjoin(DirectoryEntry, DirectoryEntry.user_id == User.id)
+             .outerjoin(EmployeeProfile, EmployeeProfile.user_id == User.id)
+             .where(User.active.is_(True)).order_by(User.name, User.id))
     if keyword.strip():
-        query = query.where(User.name.contains(keyword.strip(), autoescape=True))
+        term = keyword.strip()
+        query = query.where(User.name.contains(term, autoescape=True) | EmployeeProfile.employee_no.contains(term, autoescape=True))
     results = []
     target = db.get(User, subject)
     central = db.get(Project, project).rules.get("central_release", False)
     manager_id = target.manager_id if target else None
-    for u in db.scalars(query):
+    for u, entry, profile in db.execute(query):
         if u.id not in allowed:
             continue
         if relation == "up":
@@ -179,7 +201,11 @@ def candidates(db, project, subject, actor, keyword="", relation=None):
             slots = {"can_peer": u.department == target.department, "can_down": u.manager_id == subject}
             if relation in ("peer", "down") and not slots["can_" + relation]:
                 valid, reason = False, "RELATION_MISMATCH"
-        results.append({**slots, "id": u.id, "name": u.name, "department": u.department, "active": u.active,
+        org_relation = ("self" if u.id == subject else "up" if u.id == manager_id else
+                        "down" if u.manager_id == subject else "peer" if u.department == target.department else None)
+        results.append({**slots, "employee_no": profile.employee_no if profile else None,
+                        "level": profile.level if profile else None, "department_id": directory_id(u, entry),
+                        "parent_id": entry.parent_id if entry else None, "org_relation": org_relation, "id": u.id, "name": u.name, "department": u.department, "active": u.active,
                         "user_id": u.id, "display_name": u.name, "department_name": u.department,
                         "selectable": valid, "reason_code": None if valid else reason})
     return results

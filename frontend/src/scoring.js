@@ -4,13 +4,15 @@ import './scoring.css'
 const groups = ['up', 'self', 'peer', 'down']
 const enc = encodeURIComponent
 
-function reviewForm(config) {
+function reviewForm(config, live) {
   const { esc, btn } = window.App
   const { rules, text_items: text, editable } = config
   const percent = ratio => Number((ratio * 100).toFixed(6))
   const checked = new Set(rules.blank_subjective_ids)
   return `<details class="card"><summary>复核规则 · ${editable ? '可编辑' : '已锁定'}</summary>
     <form id="review-form"><fieldset ${editable ? '' : 'disabled'}>
+      ${live?Object.entries({check_speed:'作答过快',check_uniform:'同分过多',check_missing:'无法评价过多',flag_empty_feedback:'空洞反馈'}).map(([key,title])=>
+        `<label class="c-check"><input type="checkbox" name="${key}" ${rules[key]?'checked':''}> ${title}</label>`).join(''):''}
       <div class="c-fields">
         <label>整卷最低用时（秒）<input required type="number" name="min_seconds" min="0" max="600" value="${esc(rules.min_seconds)}"></label>
         <label>每道量表题最低秒数<input type="number" name="per_item" placeholder="留空按整卷" min="0.01" max="600" step="any" value="${esc(rules.min_seconds_per_item)}"></label>
@@ -27,6 +29,8 @@ function reviewForm(config) {
 function rulePayload(form, version) {
   const data = new FormData(form)
   return {
+    ...(form.elements.namedItem('check_speed') ? Object.fromEntries(['check_speed','check_uniform','check_missing','flag_empty_feedback']
+      .map(key=>[key,data.has(key)])) : {}),
     expected_version: version, min_seconds: Number(data.get('min_seconds')),
     min_seconds_per_item: data.get('per_item') ? Number(data.get('per_item')) : null,
     uniform_ratio: Number(data.get('uniform')) / 100, missing_ratio: Number(data.get('missing')) / 100,
@@ -37,7 +41,12 @@ function rulePayload(form, version) {
 function weightForm(rules) {
   const { esc, btn } = window.App
   const weights = rules.weights?.self == null ? defaultWeights : rules.weights
-  return `<details class="card"><summary>计分权重 · ${groups.map(g => relationName[g] + ' ' + esc(weights[g]) + '%').join('　')}</summary>
+  const summary = '<summary>计分权重 · ' + groups.map(g =>
+    `<span class="c-weight">${relationName[g]} ${esc(weights[g])}%</span>`).join(' ') + '</summary>'
+  if (rules.central_release) {
+    return `<details class="card">${summary}<p>本项目按统一发卷时核准的权重计分，不能在此修改。</p></details>`
+  }
+  return `<details class="card">${summary}
     <form id="weights-form" class="c-fields">${groups.map(group =>
       `<label>${relationName[group]}（%）<input required type="number" name="${group}" min="0" max="100" step="any" value="${esc(weights[group])}"></label>`).join('')}</form>
     <div class="tools">${btn('保存权重', 'saveWeights')} <output id="weight-total">合计 100%</output>
@@ -60,14 +69,14 @@ function reviewRow(row, index, active, status) {
     evidence.rated ? `最多同分 ${esc(evidence.most_frequent)} / ${esc(evidence.rated)} 题` : '',
     evidence.blank_ids?.length ? '空白题号 ' + esc(evidence.blank_ids.join('、')) : '',
   ].filter(Boolean).join(' · ')
-  const details = `<details><summary>查看本轮答卷</summary><p>${evidenceText}</p>
+  const details = `<details><summary>查看本轮答卷</summary><p>答卷 ${esc(row.id)} · 第 ${esc(row.attempt)} 轮</p><p>${evidenceText}</p>
     <dl>${Object.entries(row.answers).map(([key, v]) =>
-      `<dt>${esc(key)}</dt><dd>${esc(v === null ? '无法评价' : String(v).trim() || '留空')}</dd>`).join('')}</dl></details>`
+      `<dt>${esc(key)} ${esc(row.questions?.[key] || '')}</dt><dd>${esc(v === null ? '无法评价' : String(v).trim() || '留空')}</dd>`).join('')}</dl></details>`
   return [
-    `<strong>${esc(row.subject)}</strong><br>${esc(relationName[row.relation])}`,
+    `<strong>${esc(row.subject)}</strong><br>${esc(relationName[row.relation])}<br><span class="c-id">答卷 ${esc(row.id)}</span>`,
     `第 ${esc(row.attempt)} 轮${row.resubmitted ? ' · 重交' : ''}`,
     `<div class="c-flag">${esc(row.flags.join('、') || '本轮未发现异常')}</div>${details}`,
-    pending ? '<span class="c-pending">待复核</span>' : status(row.disposition),
+    pending ? '<span class="c-pending">待复核</span>' : status(row.disposition) + (row.decision_reason ? `<p>理由 · ${esc(row.decision_reason)}</p>` : ''),
     pending ? `<div class="c-decisions">
       ${btn('确认有效', 'decide', index + ':valid', 'primary sm')}
       ${active && row.flags.length ? btn('退回 · ' + mode, 'decide', index + ':resend', 'sm') : ''}
@@ -88,7 +97,7 @@ function historyTable(runs, grid) {
   ]))
 }
 
-export async function scoring({ project, id, action, grid, status, link, main }) {
+export async function scoring({ project, id, action, grid, status, link, main, live }) {
   const { btn, esc } = window.App
   if (!project) {
     const projects = await request('/projects')
@@ -99,7 +108,10 @@ export async function scoring({ project, id, action, grid, status, link, main })
     request(base), request(base + '/anomalies'), request(base + '/scores'), request(base + '/review-rules'),
   ])
   const active = info.status === 'active'
-  const canReturn = active && (!info.end_at || Date.parse(info.end_at) > Date.now())
+  const canReturn = row => {
+    const until = row.end_at ?? info.end_at
+    return active && (!until || Date.parse(until) > Date.now())
+  }
   const waiting = alerts.filter(row => row.disposition === 'pending')
   const priority = row => row.disposition !== 'pending' ? 2 : row.id === id ? 0 : 1
   alerts.sort((a, b) => priority(a) - priority(b))
@@ -117,7 +129,7 @@ export async function scoring({ project, id, action, grid, status, link, main })
   action('decide', async (value, el) => {
     const [index, decision] = value.split(':')
     const row = alerts[index]
-    const label = row.subject + ' · ' + relationName[row.relation] + ' · 第 ' + row.attempt + ' 轮'
+    const label = '答卷 ' + row.id + ' · ' + row.subject + ' · ' + relationName[row.relation] + ' · 第 ' + row.attempt + ' 轮'
     const reason = decision === 'valid' ? '' : window.prompt(label + '，请填写' + el.textContent + '的理由（仅 HR 可见）')
     if (reason === null) return
     if (decision !== 'valid' && !reason.trim()) throw new Error('请填写处理理由')
@@ -131,7 +143,7 @@ export async function scoring({ project, id, action, grid, status, link, main })
     if (confirm(`确认对「${info.name}」执行「${el.textContent}」？`)) await save('/' + path, 'POST')
   })
   action('generate', async subject => {
-    const report = await request(base + '/reports/' + enc(subject), 'POST')
+    const report = await request(base + '/reports/' + enc(subject) + (live ? '?template_only=true' : ''), 'POST')
     location.assign('?' + new URLSearchParams({ page: 'my-report', id: report.id }))
   })
   action('saveReviewRules', async () => {
@@ -162,17 +174,18 @@ export async function scoring({ project, id, action, grid, status, link, main })
   })
 
   const process = waiting.length ? '请先处理待复核答卷' : info.status === 'closed'
-    ? btn('执行计分', 'process', 'score', 'primary') : active ? btn('关闭问卷回收', 'process', 'close') : ''
+    ? btn('执行计分', 'process', 'score', 'primary') : active ? btn('关闭问卷回收', 'process', 'close', 'danger') : ''
   return `<section class="c-scoring">
     <div class="card c-title"><div><h3>${esc(info.name)}</h3><span>${status(info.status)} · 待复核 ${waiting.length} 份 · 已计分 ${scores.length} 人</span></div>
-      <div class="tools"><a class="btn" href="/api${esc(base)}/answers.csv" download>导出已交答卷</a>${process}</div></div>
+      <div class="tools"><a class="btn" href="/api${esc(base)}/answers.csv" download>导出已交答卷</a>${process}</div>
+      ${active && !waiting.length ? '<p>关闭后无法继续作答或退回重填，请先核对回收进度。</p>' : ''}</div>
     <div class="card"><h3>答卷复核</h3>
-      ${alerts.length ? grid(['被评人', '轮次', '检测结果', '状态', '处理'], alerts.map((row, index) => reviewRow(row, index, canReturn, status)))
+      ${alerts.length ? grid(['被评人', '轮次', '检测结果', '状态', '处理'], alerts.map((row, index) => reviewRow(row, index, canReturn(row), status)))
         : '<p>暂无需要复核的答卷。</p>'}</div>
-    ${reviewForm(config)}${weightForm(info.rules)}
+    ${reviewForm(config, live)}${weightForm(info.rules)}
     <div class="card"><h3>计分结果</h3>${scores.length ? grid(['被评人', '有效答卷', '四组加权分', '他评均分', '操作'], scores.map(s => [
       esc(s.subject), esc(s.valid_count), esc(s.overall ?? '—'), esc(s.other_overall ?? '—'),
-      btn('查看批次', 'history', s.subject_id, 'sm') + btn('生成报告', 'generate', s.subject_id, 'sm'),
+      btn('查看批次', 'history', s.subject_id, 'sm') + (live ? btn('逐题核对','items',s.subject_id,'sm') : '') + btn('生成报告', 'generate', s.subject_id, 'sm'),
     ])) + '<p>“—”表示样本不足或没有可展示的分数。</p>' : '<p>关闭回收并完成复核后，可在此查看计分结果。</p>'}</div>
     <div class="card" id="score-history" hidden></div></section>`
 }

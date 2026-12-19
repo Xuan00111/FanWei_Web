@@ -53,7 +53,7 @@ def link_to(page: str, key: str, *, project: str | None = None) -> str:
         params["project"] = project
     return f"{settings.public_url.rstrip('/')}/?{urlencode(params)}"
 
-def write_report(score: dict) -> tuple[ReportText, str]:
+def write_report(score: dict, *, template_only=False) -> tuple[ReportText, str]:
     basis = "加权" if score.get("weights") else "他评"
     known = [(name, data.get("weighted", data["other"])) for name, data in score["dimensions"].items()
              if data.get("weighted", data["other"]) is not None]
@@ -78,7 +78,7 @@ def write_report(score: dict) -> tuple[ReportText, str]:
                  if score["overall"] is not None else f"暂无可用的{basis}综合分。"),
         strengths=strengths, development=development, actions=actions,
     )
-    if not known or not (settings.ai_enabled and settings.ai_base_url and settings.ai_key and settings.ai_model):
+    if template_only or not known or not (settings.ai_enabled and settings.ai_base_url and settings.ai_key and settings.ai_model):
         return fallback, "template"
     reference = ""
     try:

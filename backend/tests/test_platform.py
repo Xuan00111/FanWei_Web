@@ -105,6 +105,8 @@ class PlatformTests(TestCase):
         self.call("PUT", rel, risky)
         self.login("admin-demo")
         self.call("POST", "/organization/import", [{"id": "rater-demo", "name": "模拟调岗", "department": "新部门"}])
+        self.call("GET", rel + "/candidates", status=403)  # admin has no assignment for this project
+        self.login("hr-demo")
         self.assertNotIn("rater-demo", choices())
         changes = self.call("GET", path + "/organization-changes")
         self.assertEqual(changes["org_snapshot_id"], outcome["org_snapshot_id"])
@@ -330,19 +332,19 @@ class PlatformTests(TestCase):
 
         submit(1)
         resend = review + "/resend"
-        ack = self.call("POST", resend, key="review-1")
+        ack = self.call("POST", resend, {"reason": "需重填"}, key="review-1")
         self.assertEqual(ack, {"status": "pending", "attempt": 2})
-        self.assertEqual(self.call("POST", resend, key="review-1"), ack)
+        self.assertEqual(self.call("POST", resend, {"reason": "需重填"}, key="review-1"), ack)
         self.call("POST", review + "/valid", status=409, key="review-1")
         submit(2)
-        self.assertEqual(self.call("POST", resend, key="review-1"), ack)
+        self.assertEqual(self.call("POST", resend, {"reason": "需重填"}, key="review-1"), ack)
         self.assertEqual(self.call("GET", project + "/anomalies")[0]["attempt"], 2)
         self.call("POST", project + "/close")
         self.call("POST", project + "/score", status=409)
         self.call("POST", resend, status=409, key="review-2-resend")
         self.call("POST", review + "/excluded", status=409)
         self.call("POST", review + "/excluded?attempt=1", status=409)
-        self.assertEqual(self.call("POST", review + "/excluded?attempt=2", key="review-2"),
+        self.assertEqual(self.call("POST", review + "/excluded?attempt=2", {"reason": "复核无效"}, key="review-2"),
                          {"status": "excluded", "attempt": 2})
         self.call("POST", project + "/score")
         scores = self.call("GET", project + "/scores")

@@ -11,9 +11,10 @@ from sqlalchemy import ForeignKey, JSON, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .auth import staff
+from .common import require_project_staff
 from .common import audit, get_or_404
 from .db import Base, database, identifier, timestamp
-from .models import EmployeeProfile, Project, User
+from .models import EmployeeProfile, Participant, Project, User
 from .scoring import rounded
 
 router = APIRouter(prefix="/talent", tags=["talent"])
@@ -78,15 +79,24 @@ def source_id(key, year):
 
 
 @router.get("/sources")
-def source_list(project: str, db: Session = Depends(database), _: User = Depends(staff)):
+def source_list(project: str, db: Session = Depends(database), actor: User = Depends(staff),
+                log_id: str | None = None):
+    require_project_staff(db, actor, project)
     year = year_of(get_or_404(db, Project, project))
     catalog = sources(db, year)
     ids = {source_id(k, year): k for k in catalog}
     data = defaultdict(dict)
-    for row in db.scalars(select(TalentValue).where(TalentValue.source.in_(list(ids)))):
+    subjects = select(Participant.subject_id).where(Participant.project_id == project)
+    for row in db.scalars(select(TalentValue).where(TalentValue.source.in_(list(ids)), TalentValue.person.in_(subjects))):
         data[row.person][ids[row.source]] = row.value
-    logs = [{"id": log.id, "time": log.created_at, **log.detail} for log in
-            db.scalars(select(ImportLog).order_by(ImportLog.created_at.desc(), ImportLog.id.desc()))]
+    query = select(ImportLog).where(ImportLog.detail["project"].as_string() == project)
+    if log_id is not None:
+        log = db.scalar(query.where(ImportLog.id == log_id))
+        if not log:
+            raise HTTPException(404, "未找到本项目的导入记录")
+        return {"id": log.id, "time": log.created_at, **log.detail}
+    logs = [{"id": log.id, "time": log.created_at, **{k: v for k, v in log.detail.items() if k != "rows"}}
+            for log in db.scalars(query.order_by(ImportLog.created_at.desc(), ImportLog.id.desc()))]
     return {"sources": list(catalog.values()), "values": data, "logs": logs}
 
 
@@ -146,6 +156,7 @@ def matched_rows(db, rows, maximum):
 
 @router.post("/import")
 def import_values(payload: ImportInput, db: Session = Depends(database), actor: User = Depends(staff)):
+    require_project_staff(db, actor, payload.project)
     year = year_of(get_or_404(db, Project, payload.project))
     catalog = sources(db, year)
     key = payload.target
@@ -157,6 +168,10 @@ def import_values(payload: ImportInput, db: Session = Depends(database), actor: 
     if not source:
         raise HTTPException(400, "请选择数据源")
     rows = matched_rows(db, payload.rows, source.max)
+    subjects = set(db.scalars(select(Participant.subject_id).where(Participant.project_id == payload.project)))
+    for row in rows:
+        if not row["error"] and row["id"] not in subjects:
+            row.update(error="人员不在该项目被评人范围内", value=None)
     valid = [r for r in rows if not r["error"]]
     if payload.preview_ids is None:
         return {"rows": rows}
@@ -175,15 +190,21 @@ def import_values(payload: ImportInput, db: Session = Depends(database), actor: 
             db.add(TalentValue(person=row["id"], source=target, value=row["value"]))
     detail = dict(who=actor.name, file=payload.file, external=payload.external, target=source.name,
                   ok=len(valid), fail=len(rows)-len(valid), capped=sum(r["capped"] for r in valid))
-    db.add(ImportLog(detail=detail))
+    db.add(ImportLog(detail={**detail, "project": payload.project, "rows": rows}))
     audit(db, actor.id, "导入数据结果", target, f"成功 {len(valid)} 条")
     db.commit()
     return detail
 
 
 @router.delete("/imports/{key}")
-def remove_log(key: str, db: Session = Depends(database), actor: User = Depends(staff)):
-    db.delete(get_or_404(db, ImportLog, key))
+def remove_log(key: str, db: Session = Depends(database), actor: User = Depends(staff),
+               project: str | None = None):
+    log = get_or_404(db, ImportLog, key)
+    owner = log.detail.get("project")
+    if not owner or (project is not None and owner != project):
+        raise HTTPException(404, "未找到本项目的导入记录")
+    require_project_staff(db, actor, owner)
+    db.delete(log)
     audit(db, actor.id, "删除导入记录", key)
     db.commit()
     return {"deleted": key}

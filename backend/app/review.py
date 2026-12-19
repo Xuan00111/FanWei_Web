@@ -47,6 +47,7 @@ class DecisionInput(BaseModel):
 class Correction:
     archive: AnswerArchive | None = None
     scope: ReturnScope | None = None
+    reason: str = ""
 
     @property
     def mode(self):
@@ -96,6 +97,8 @@ def correction_for(db, task, items):
         check_review_items(items, scope.question_ids)
         if not scope.question_ids or (review and scope.question_ids != review.evidence["blank_ids"]):
             raise HTTPException(409, "补填范围与退回记录不一致")
+    if review and review.evidence.get("share_return_reason"):
+        return Correction(archive, scope, review.reason or "")
     return correction
 
 
@@ -110,11 +113,11 @@ def detect_flags(items, answers, seconds, rules, mode=None):
         per_item = rules["min_seconds_per_item"]
         minimum = rules["min_seconds"] if per_item is None else per_item * len(scale)
         evidence.update(scale_count=len(scale), rated=len(ratings), most_frequent=most, minimum_seconds=minimum)
-        if seconds < minimum:
+        if rules.get("check_speed", True) and seconds < minimum:
             flags.append("作答过快")
-        if len(ratings) >= 5 and most / len(ratings) >= rules["uniform_ratio"]:
+        if rules.get("check_uniform", True) and len(ratings) >= 5 and most / len(ratings) >= rules["uniform_ratio"]:
             flags.append("重复分值")
-        if scale and (len(scale) - len(ratings)) / len(scale) >= rules["missing_ratio"]:
+        if rules.get("check_missing", True) and scale and (len(scale) - len(ratings)) / len(scale) >= rules["missing_ratio"]:
             flags.append("无法评价较多")
     if rules.get("flag_empty_feedback"):
         # Explicitly tracked blanks are eligible for a text-only correction.
@@ -187,6 +190,8 @@ def decide_review(db, project, task, actor, decision, command):
             or (task.attempt > 1 and command.attempt is None)
             or (command.attempt is not None and task.attempt != command.attempt)):
         raise HTTPException(409, "答卷轮次或待审状态已变，请刷新后再处理")
+    if decision in {"resend", "excluded"} and not command.reason.strip():
+        raise HTTPException(422, "退回或判无效时必须填写处置原因")
     if db.get(Score, (project.id, task.subject_id)):
         raise HTTPException(409, "该答卷已用于计分，请先确认重算流程")
     review = db.get(SubmissionReview, (task.id, task.attempt))
@@ -199,6 +204,7 @@ def decide_review(db, project, task, actor, decision, command):
         raise HTTPException(409, "当前提交与复核单不一致")
     review.reviewer_id, review.decided_at, review.reason = actor.id, timestamp(), command.reason.strip()
     if decision == "resend":
+        review.evidence = {**review.evidence, "share_return_reason": True}
         reopen_task(db, project, task, review)
     else:
         review.disposition = task.disposition = decision

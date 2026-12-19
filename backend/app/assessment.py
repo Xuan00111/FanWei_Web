@@ -3,27 +3,34 @@ import logging
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, StrictInt, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .auth import current_user, staff
+from .auth import current_user, initiator, staff
+from .catalog import BankOptions, Edition, ModelOptions, bank_options, check_available, model_view, require_model
+from .common import managed_projects, project_staff, reviewers
+from .models import ProjectOfficer
+from .assessment_workflow import ReminderWindow, notification_policy
+from .config import settings
+from .reader_rules import ReaderRule, preset, save_preset, freeze_granted
 from .common import audit, get_or_404, is_staff, locked_project, manages, participants
 from .db import SessionLocal, database, timestamp, identifier
 from .delivery import cancel_pending_tasks, enqueue, finish_relations
 from .integrations import link_to
-from .models import AnswerArchive, Score, Delivery, Participant, Project, QuestionBank, Task, User
-from .assessment_workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, direct_manager, issue_tasks,
-    notify_assignment, rule_summary)
-from .assessment_policy import (BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
+from .models import AnswerArchive, EmployeeProfile, Score, Delivery, Participant, Project, QuestionBank, Task, User
+from .assessment_workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, AssignmentSchedule, direct_manager, issue_tasks,
+    notify_assignment, rule_summary, TASK_MESSAGES, task_message)
+from .assessment_policy import (ActiveClock, BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
     central, check_pilot, deadline, expiry_map, tick, validate_candidates, validate_weights)
 from .review import assess_submission, correction_for
 from .score_rules import check_review_items, fingerprint
 from .receipts import Operation, RetryKey
-from .directory import Publication, roster, candidates, eligible_ids, page
-from .schemas import Question, Rules, Relation, AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
+from .directory import DirectoryEntry, Publication, roster, candidates, eligible_ids, page, permitted
+from .schemas import FREQUENCY_LABELS, Question, Rules, Relation, AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -53,13 +60,63 @@ router = APIRouter(tags=["assessments"], lifespan=reminder_lifespan)
 
 class NoticeInput(BaseModel):
     task: str = Field(default="", max_length=500)
+    task_up: str = Field(default="", max_length=500)
+    task_down: str = Field(default="", max_length=500)
+    task_peer: str = Field(default="", max_length=500)
+    task_self: str = Field(default="", max_length=500)
     reminder: str = Field(default="", max_length=500)
+    reminder_title: str = Field(default="", max_length=80)
+    assignment_title: str = Field(default="", max_length=80)
+    assignment_reminder: str = Field(default="", max_length=500)
     report: str = Field(default="", max_length=500)
+    task_title: str = Field(default="", max_length=80)
+    report_title: str = Field(default="", max_length=80)
+
+
+class ReminderOptions(BaseModel):
+    channels: list[Literal["oa", "email"]] = Field(default_factory=lambda: ["oa"], min_length=1, max_length=2)
+    note: str = Field(default="", max_length=500)
+
+    def delivery(self):
+        if "email" in self.channels and not settings.demo:
+            raise HTTPException(422, "正式邮件渠道尚未配置，请改用 OA")
+        return {"channels": sorted(set(self.channels)), "note": self.note.strip()}
+
+
+class PolicyChange(PolicyInput):
+    reader_rule: ReaderRule | None = None
+    expected_policy_version: str | None = None
+
+
+def policy_version(db, project):
+    manual = sorted(p.subject_id for p in participants(db, project.id) if p.manual_only)
+    return fingerprint([project.send_mode, project.open_at, manual, preset(db, project.id)])
+
+AutoChannel = Literal["off", "inbox", "oa"]
+
 
 class ReminderScheduleInput(BaseModel):
-    days_before: list[int] = Field(default_factory=list, max_length=10)
+    launch_channel: AutoChannel = "oa"
+    release_channel: AutoChannel = "oa"
+    anomaly_channel: AutoChannel = "oa"
+    assignment_channel: AutoChannel = "oa"
+    answer_channel: AutoChannel = "oa"
+    answer_relations: list[Literal["up", "down", "peer", "self"]] = Field(
+        default_factory=lambda: list(GROUPS), min_length=1, max_length=4)
+    cooldown_hours: StrictInt = Field(default=24, ge=24, le=168)
+    local_hour: StrictInt | None = Field(default=None, ge=0, le=23)
+    assignment_daily: bool | None = None
+    answers_daily: bool | None = None
+    days_before: list[StrictInt] = Field(default_factory=list, max_length=10)
+    assignment_days_before: list[StrictInt] | None = Field(default=None, max_length=10)
+
+class ReminderTargets(ReminderOptions):
+    kind: Literal["assignment", "answers"]
+    subjects: dict[str, str | None] = Field(min_length=1, max_length=250)
 
 class CompetencyInput(BaseModel):
+    level: str = Field(default="", max_length=100)
+    weight: float | None = Field(default=None, ge=0, le=100)
     category: str = Field(min_length=1, max_length=100)
     code: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     name: str = Field(min_length=1, max_length=100)
@@ -70,16 +127,35 @@ class CompetencyInput(BaseModel):
     active: bool = True
 
 class ModelInput(BaseModel):
+    audience: str = Field(default="", max_length=100)
     name: str = Field(min_length=1, max_length=100)
-    items: list[CompetencyInput] = Field(min_length=1, max_length=200)
+    items: list[CompetencyInput] = Field(max_length=200)
+    description: str = Field(default="", max_length=1500)
+    version_label: str = Field(default="", max_length=64)
+    categories: list[str] = Field(default_factory=list, max_length=200)
+    draft: bool = False
+
+    @model_validator(mode="after")
+    def validate_catalog(self):
+        names = [name.strip() for name in self.categories]
+        if len(set(names)) != len(names) or any(not s or len(s) > 100 for s in names):
+            raise ValueError("维度名称须为 1 至 100 字且不能重复")
+        if not self.draft and (not self.items or set(names) - {x.category.strip() for x in self.items}):
+            raise ValueError("没有能力项的模型或维度只能保存为草稿")
+        self.categories = names
+        return self
 
 @router.get("/competency-models")
 def competency_models(db: Session = Depends(database), _: User = Depends(staff)):
-    return db.scalars(select(CompetencyModel).order_by(CompetencyModel.name, CompetencyModel.version.desc())).all()
+    models = db.scalars(select(CompetencyModel).order_by(CompetencyModel.name, CompetencyModel.version.desc()))
+    return [v for model in models if not (v := model_view(db, model)).get("deleted")]
 
 @router.get("/competency-models/{model_id}")
 def competency_model(model_id: str, db: Session = Depends(database), _: User = Depends(staff)):
-    return get_or_404(db, CompetencyModel, model_id)
+    view = model_view(db, get_or_404(db, CompetencyModel, model_id))
+    if view.get("deleted"):
+        raise HTTPException(404, "模型版本不存在")
+    return view
 
 @router.post("/competency-models", status_code=201)
 def save_competencies(payload: ModelInput, db: Session = Depends(database), actor: User = Depends(staff)):
@@ -93,9 +169,13 @@ def save_competencies(payload: ModelInput, db: Session = Depends(database), acto
     model = CompetencyModel(name=name, version=(version or 0)+1, items=[item.model_dump() for item in payload.items])
     db.add(model)
     db.flush()
+    db.add(ModelOptions(model_id=model.id, audience=payload.audience.strip(), active=not payload.draft))
+    if payload.description or payload.version_label or payload.categories or payload.draft:
+        db.add(Edition(kind="model", version_id=model.id, info=payload.model_dump(
+            include={"description", "version_label", "categories", "draft"})))
     audit(db, actor.id, "新增能力模型版本", model.id)
     db.commit()
-    return model
+    return model_view(db, model)
 
 class WorkspaceQuestion(Question):
     model_id: str = Field(default="", max_length=64)
@@ -115,15 +195,33 @@ class WorkspaceRules(Rules):
 class WorkspaceBankInput(BankInput):
     staged: bool = False
     pilot: bool = False
-    items: list[WorkspaceQuestion] = Field(min_length=1, max_length=200)
+    items: list[WorkspaceQuestion] = Field(max_length=200)
+    draft: bool = False
+    audience: str = Field(default="", max_length=100)
+    version_label: str = Field(default="", max_length=64)
     unified: bool = False
 
+    @model_validator(mode="after")
+    def unique_questions(self):
+        if self.draft and not self.items and not self.pilot:
+            return self
+        return super().unique_questions()
+
 class WorkspaceProjectInput(ProjectInput):
+    participants: list[str] = Field(max_length=500)
+    partial: bool = False
+    reader_rule: ReaderRule | None = None
     expected_rules_version: str | None = Field(default=None, max_length=64)
     rules: WorkspaceRules = Field(default_factory=WorkspaceRules)
     purpose: str = Field(default="", max_length=1500)
     automatic_relationships: bool = False
     templates: NoticeInput = Field(default_factory=NoticeInput)
+
+    @model_validator(mode="after")
+    def require_people(self):
+        if not self.participants and not self.partial:
+            raise ValueError("请至少选择一名被评人，或保存为未完成草稿")
+        return self
 
 class WorkspaceRelationInput(RelationInput):
     reasons: dict[str, str] = Field(default_factory=dict, max_length=3)
@@ -133,15 +231,24 @@ class WorkspaceAnswerInput(AnswerInput):
     attempt: int | None = Field(default=None, ge=1)
     revision: int | None = Field(default=None, ge=1)
 
+def frequency_item(item):
+    options = {str(i): label for i, label in enumerate(FREQUENCY_LABELS, 1)}
+    if item["kind"] == "scale" and set(item["options"]) == options.keys():
+        return {**item, "options": options}
+    return item
+
+
 def bank_view(db, bank):
     release = db.get(BankRelease, bank.id)
-    return {**{key: getattr(bank, key) for key in ("id", "name", "version", "items", "created_at")},
+    return {**bank_options(db, bank), **{key: getattr(bank, key) for key in ("id", "name", "version", "created_at")},
+        "items": [frequency_item(item) for item in bank.items],
         "published": not release or bool(release.published_at), "batch": release.batch if release else None,
         "pilot": bool(release and release.pilot), "unified": bool(db.get(QuestionBankSettings, bank.id))}
 
 @router.get("/banks")
 def banks(db: Session = Depends(database), _: User = Depends(staff)):
-    return [bank_view(db, bank) for bank in db.scalars(select(QuestionBank).order_by(QuestionBank.name, QuestionBank.version.desc()))]
+    rows = db.scalars(select(QuestionBank).order_by(QuestionBank.name, QuestionBank.version.desc()))
+    return [v for bank in rows if not (v := bank_view(db, bank)).get("deleted")]
 
 @router.post("/banks", status_code=201)
 def create_bank(payload: WorkspaceBankInput, db: Session = Depends(database), actor: User = Depends(staff)):
@@ -160,7 +267,7 @@ def create_bank(payload: WorkspaceBankInput, db: Session = Depends(database), ac
     if models:
         if len(models) != 1:
             raise HTTPException(400, "同一题本只可引用一个能力模型版本")
-        model = get_or_404(db, CompetencyModel, models.pop())
+        model = require_model(db, models.pop())
         allowed = {item["code"]: (item["category"], item["name"]) for item in model.items if item["active"]}
         for q in payload.items:
             if q.kind == "text" and not q.model_id and not q.competency_code:
@@ -175,9 +282,15 @@ def create_bank(payload: WorkspaceBankInput, db: Session = Depends(database), ac
         if not payload.unified:
             raise HTTPException(400, "试点题本须使用统一题干")
         check_pilot(row.items)
+    row.items = [frequency_item(item) for item in row.items]
     db.add(row)
     db.flush()
-    if payload.staged or payload.pilot:
+    if payload.audience or payload.version_label or payload.draft:
+        db.add(Edition(kind="bank", version_id=row.id, info=payload.model_dump(
+            include={"audience", "version_label", "draft"})))
+    if payload.draft:
+        db.add(BankOptions(bank_id=row.id, active=False))
+    if payload.staged or payload.pilot or payload.draft:
         db.add(BankRelease(bank_id=row.id, batch=identifier(), pilot=payload.pilot))
     if payload.unified:
         db.add(QuestionBankSettings(bank_id=row.id, unified=True))
@@ -188,6 +301,7 @@ def create_bank(payload: WorkspaceBankInput, db: Session = Depends(database), ac
 @router.post("/banks/{bank}/publish")
 def publish_bank(bank: str, db: Session = Depends(database), actor: User = Depends(staff)):
     version = get_or_404(db, QuestionBank, bank)
+    check_available(db, version)
     release = db.scalar(select(BankRelease).where(BankRelease.bank_id == bank).with_for_update())
     if not release or release.published_at:
         raise HTTPException(409, "题本版本已发布")
@@ -199,10 +313,18 @@ def publish_bank(bank: str, db: Session = Depends(database), actor: User = Depen
     return bank_view(db, version)
 
 def require_bank(db, key):
-    get_or_404(db, QuestionBank, key)
+    check_available(db, get_or_404(db, QuestionBank, key))
     state = db.get(BankRelease, key)
     if state and not state.published_at:
         raise HTTPException(409, "须先核对并发布题本版本")
+
+def has_results(db, project):
+    from .models import Report
+    from .score_runs import ScoreRun
+
+    return any(db.scalar(select(model.project_id).where(model.project_id == project).limit(1))
+               for model in (Score, ScoreRun, Report))
+
 
 def project_view(db, row, actor):
     people = [p for p in participants(db, row.id) if p.subject_id == actor.id or manages(db, actor, p.subject_id)]
@@ -210,7 +332,20 @@ def project_view(db, row, actor):
     setup = db.get(ProjectSetup, row.id)
     alerts = {}
     if is_staff(actor):
+        if row.status == "closed" and actor.role == "hr":
+            alerts["can_reopen"] = not has_results(db, row.id)
+        alerts["task_message_defaults"] = TASK_MESSAGES
+        alerts["reader_rule"] = preset(db, row.id)
+        alerts["policy_version"] = policy_version(db, row)
         alerts["rules_version"] = fingerprint(row.rules)
+        issued = [p.subject_id for p in people if p.review == "approved"]
+        counts = dict(db.execute(select(Task.status, func.count(Task.id)).where(
+            Task.project_id == row.id, Task.subject_id.in_(issued)).group_by(Task.status)).all())
+        alerts["summary"] = {
+            "staff": list(db.scalars(select(User.name).join(ProjectOfficer, ProjectOfficer.user_id == User.id)
+                .where(ProjectOfficer.project_id == row.id, User.active.is_(True)).order_by(User.id))),
+            "assigned": sum(counts.values()), "submitted": counts.get("submitted", 0),
+            "relations_ready": sum(p.review in ("ready", "approved") for p in people)}
         alerts["pending_anomalies"] = db.scalar(select(func.count()).select_from(Task).where(
             Task.project_id == row.id, Task.status == "submitted", Task.disposition == "pending"))
     publication = db.get(Publication, row.id)
@@ -221,14 +356,20 @@ def project_view(db, row, actor):
             "review": p.review, "manual_only": p.manual_only if is_staff(actor) else False} for p in people]}
 
 def visible_project(db, row, actor):
-    return is_staff(actor) or any(p.subject_id == actor.id or manages(db, actor, p.subject_id) for p in participants(db, row.id))
+    if is_staff(actor):
+        return project_staff(db, actor, row.id)
+    return any(p.subject_id == actor.id or manages(db, actor, p.subject_id) for p in participants(db, row.id))
 
 @router.get("/projects")
 def projects(db: Session = Depends(database), actor: User = Depends(current_user)):
-    return [project_view(db, row, actor) for row in db.scalars(select(Project).order_by(Project.name)) if visible_project(db, row, actor)]
+    query = select(Project).order_by(Project.name, Project.id)
+    if is_staff(actor):
+        query = query.where(Project.id.in_(managed_projects(actor)))
+    return [project_view(db, row, actor) for row in db.scalars(query)
+            if is_staff(actor) or visible_project(db, row, actor)]
 
 @router.post("/projects", status_code=201)
-def create_project(payload: WorkspaceProjectInput, db: Session = Depends(database), actor: User = Depends(staff)):
+def create_project(payload: WorkspaceProjectInput, db: Session = Depends(database), actor: User = Depends(initiator)):
     return save_draft(db, actor, payload, None)
 
 @router.patch("/projects/{project}")
@@ -249,7 +390,7 @@ def save_draft(db, actor, payload, project):
     if active != ids or not payload.name.strip():
         raise HTTPException(400, "请填写项目名称并选择在职人员")
     rules = payload.rules
-    if rules.central_release and not payload.end_at:
+    if rules.central_release and not payload.end_at and not payload.partial:
         raise HTTPException(400, "统一发卷需指定截止时间")
     required = 1 + rules.relation_min.get("peer", 0) + rules.relation_min.get("down", 0)
     if rules.relation_min.get("up", 0) > 1 or 1 + max(required, rules.min_other_raters) > rules.max_raters:
@@ -261,8 +402,25 @@ def save_draft(db, actor, payload, project):
     project.name, project.bank_id = payload.name.strip(), payload.bank_id
     project.rules = {**rules.model_dump(), "year": year}
     project.start_at, project.end_at = to_timestamp(payload.start_at), to_timestamp(payload.end_at)
-    project.notice_templates = payload.templates.model_dump()
+    templates = payload.templates.model_dump(exclude_unset=True)
+    if creating:
+        from .workspace import config
+        for code in ("task", "assignment", "reminder", "report"):
+            preset_fields = config(db, "notice:" + code)["data"]
+            for field, key in (("title", code + "_title"), ("message", "assignment_reminder" if code == "assignment" else code)):
+                if field not in preset_fields:
+                    continue
+                mode = preset_fields.get(field + "_mode")
+                if mode == "hidden" or key not in templates:
+                    templates[key] = preset_fields[field]
+                if mode == "required" and not templates[key].strip():
+                    raise HTTPException(422, "请填写通知步骤的必填字段")
+    project.notice_templates = {**(project.notice_templates or {}), **templates}
     db.flush()
+    if creating:
+        db.add(ProjectOfficer(project_id=project.id, user_id=actor.id, granted_by=actor.id))
+    if "reader_rule" in payload.model_fields_set:
+        save_preset(db, project.id, payload.reader_rule)
     existing = {p.subject_id: p for p in participants(db, project.id)}
     for key in existing.keys() - ids:
         db.delete(existing[key])
@@ -280,7 +438,9 @@ def project_detail(project: str, db: Session = Depends(database), actor: User = 
         raise HTTPException(404, "项目不存在")
     return project_view(db, row, actor)
 
-def publication_plan(db, row):
+def publication_plan(db, row, actor):
+    if central(row) and not row.end_at:
+        raise HTTPException(409, "统一发卷请先补充截止时间")
     if row.status != "draft" or (row.end_at and row.end_at <= timestamp()):
         raise HTTPException(409, "仅可发布未到截止时间的草稿项目")
     require_bank(db, row.bank_id)
@@ -288,9 +448,10 @@ def publication_plan(db, row):
     if not people:
         raise HTTPException(409, "项目未设置被评人")
     subjects = {u.id: u for u in db.scalars(select(User).where(User.id.in_([p.subject_id for p in people])))}
-    managers = {u.id: u for u in db.scalars(select(User).where(User.active.is_(True),
+    managers = {u.id: u for u in db.scalars(select(User).where(
                 User.id.in_([u.manager_id for u in subjects.values() if u.manager_id])))}
-    invitations, needs_hr = [], []
+    directory = roster(db) if central(row) else {}
+    invitations, issues = [], []
     for person in people:
         user = subjects[person.subject_id]
         if not user.active:
@@ -298,32 +459,50 @@ def publication_plan(db, row):
         if person.review not in {"draft", "returned"}:
             continue
         manager = managers.get(user.manager_id)
-        if not manager or manager.id == user.id or manager.role not in {"manager", "hr", "admin"}:
-            needs_hr.append(user.name)
+        if not user.manager_id:
+            reason = "未设置直属上级"
+        elif not manager or not manager.active:
+            reason = "直属上级不存在或已停用"
+        elif manager.id == user.id:
+            reason = "直属上级不能是本人"
+        elif manager.role not in {"manager", "hr", "admin"}:
+            reason = "直属上级账号角色没有指定权限"
+        elif central(row) and not all(permitted(directory, user.id, manager.id, viewer)
+                                      for viewer in (manager.id, actor.id)):
+            reason = "直属上级不在可选范围内，请核对部门及汇报关系"
         else:
             invitations.append((person, manager, user.name))
-    return invitations, needs_hr
+            continue
+        issues.append({"subject_id": user.id, "subject": user.name,
+                       "manager": manager.name if manager else None, "reason": reason})
+    return invitations, issues
+
 
 @router.post("/projects/{project}/precheck")
-def precheck(project: str, db: Session = Depends(database), _: User = Depends(staff)):
-    invitations, needs_hr = publication_plan(db, get_or_404(db, Project, project))
-    return {"expected": len(invitations), "needs_hr": needs_hr}
+def precheck(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
+    invitations, issues = publication_plan(db, get_or_404(db, Project, project), actor)
+    return {"expected": len(invitations), "needs_hr": [i["subject"] for i in issues],
+            **({"issues": issues} if issues else {})}
 
 @router.post("/projects/{project}/publish")
-def publish_project(project: str, key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(staff)):
+def publish_project(project: str, key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(initiator)):
     row = locked_project(db, project)
     op = Operation(db, actor, key, "publish_project", project)
     if op.previous is not None:
         return op.previous
-    invitations, needs_hr = publication_plan(db, row)
+    invitations, issues = publication_plan(db, row, actor)
+    needs_hr = [i["subject"] for i in issues]
     if central(row) and needs_hr:
-        raise HTTPException(409, "请先更正主管或移除缺少有效主管的人员：" + "、".join(needs_hr))
+        raise HTTPException(409, "请先核对组织关系：" + "；".join(f"{i['subject']}（{i['reason']}）" for i in issues))
     snapshot = Publication(project_id=project, roster=roster(db))
     db.add(snapshot)
+    launch = notification_policy(db, project).get("launch_channel", "oa")
     for person, manager, name in invitations:
+        if launch == "off":
+            continue
         notify_assignment(db, row, person.subject_id, manager, f"assignment:{project}:{person.subject_id}",
-            f"请为{name}指定评价人。")
-    waiting = len(invitations)
+            f"请为{name}指定评价人。", channel=launch)
+    waiting = len(invitations) if launch != "off" else 0
     row.status = "active"
     audit(db, actor.id, "发布测评项目", project, f"已排队 {waiting} 条指定待办")
     db.flush()
@@ -347,7 +526,7 @@ def organization_changes(project: str, db: Session = Depends(database), _: User 
 @router.put("/projects/{project}/templates")
 def templates(project: str, payload: NoticeInput, db: Session = Depends(database), actor: User = Depends(staff)):
     row = locked_project(db, project)
-    row.notice_templates = payload.model_dump()
+    row.notice_templates = {**row.notice_templates, **payload.model_dump(exclude_unset=True)}
     audit(db, actor.id, "修改通知模板", project)
     db.commit()
     return row.notice_templates
@@ -356,31 +535,53 @@ def templates(project: str, payload: NoticeInput, db: Session = Depends(database
 def reminder_schedule(project: str, db: Session = Depends(database), _: User = Depends(staff)):
     get_or_404(db, Project, project)
     row = db.get(ReminderSchedule, project)
-    return {"days_before": row.days_before if row else []}
+    assignment = db.get(AssignmentSchedule, project)
+    window = db.get(ReminderWindow, project)
+    return {**(window.config if window else {}), "days_before": row.days_before if row else [],
+            **({"assignment_days_before": assignment.days_before} if assignment else {})}
+
 
 @router.put("/projects/{project}/reminder-schedule")
 def save_reminder_schedule(project: str, payload: ReminderScheduleInput, db: Session = Depends(database), actor: User = Depends(staff)):
     config = locked_project(db, project)
-    days = sorted(set(payload.days_before), reverse=True)
-    if any(day < 1 or day > 30 for day in days):
-        raise HTTPException(400, "提醒天数须在 1–30 天之间")
-    if days and (not config.end_at or config.status == "closed"):
-        raise HTTPException(409, "自动提醒需要未关闭且已设置截止时间的项目")
-    row = db.get(ReminderSchedule, project)
-    if row:
-        row.days_before = days
-    elif days:
-        db.add(ReminderSchedule(project_id=project, days_before=days))
-    audit(db, actor.id, "设置答卷自动提醒", project, ",".join(map(str, days)))
+    changed = {}
+    extra = payload.model_dump(exclude={"days_before", "assignment_days_before"}, exclude_unset=True)
+    if extra:
+        old = db.get(ReminderWindow, project)
+        window = {**(old.config if old else {}), **extra}
+        if (window.get("assignment_daily") or window.get("answers_daily")) and (not config.end_at or config.status == "closed"):
+            raise HTTPException(409, "自动提醒需要未关闭且已设置截止时间的项目")
+        db.merge(ReminderWindow(project_id=project, config=window))
+        changed.update(window)
+    for name, model in (("days_before", ReminderSchedule), ("assignment_days_before", AssignmentSchedule)):
+        values = getattr(payload, name)
+        if values is None or (name not in payload.model_fields_set and payload.model_fields_set):
+            continue
+        days = sorted(set(values), reverse=True)
+        if any(day < 1 or day > 30 for day in days):
+            raise HTTPException(400, "提醒天数须在 1–30 天之间")
+        if days and (not config.end_at or config.status == "closed"):
+            raise HTTPException(409, "自动提醒需要未关闭且已设置截止时间的项目")
+        db.merge(model(project_id=project, days_before=days))
+        changed[name] = days
+    audit(db, actor.id, "设置自动提醒", project, str(changed))
     db.commit()
-    return {"days_before": days}
+    return changed
 
 @router.put("/projects/{project}/send-policy")
-def send_policy(project: str, payload: PolicyInput, db: Session = Depends(database), actor: User = Depends(staff)):
+def send_policy(project: str, payload: PolicyChange, db: Session = Depends(database), actor: User = Depends(staff)):
     row = locked_project(db, project)
     people = participants(db, project)
     if set(payload.manual_people) - {p.subject_id for p in people}:
         raise HTTPException(400, "手动例外须属于当前项目")
+    if payload.expected_policy_version and payload.expected_policy_version != policy_version(db, row):
+        raise HTTPException(409, "授权设置已经变化，请重新核对")
+    if "reader_rule" in payload.model_fields_set:
+        if not payload.expected_policy_version:
+            raise HTTPException(428, "修改读者预设前请先读取当前版本")
+        freeze_granted(db, project)
+        save_preset(db, project, payload.reader_rule)
+        audit(db, actor.id, "更新读者预设，保留已授权名单", project)
     row.send_mode, row.open_at = payload.mode, to_timestamp(payload.open_at)
     for p in people:
         p.manual_only = p.subject_id in payload.manual_people
@@ -395,8 +596,8 @@ def can_assign(db, actor, subject):
     manager = direct_manager(db, subject)
     return actor.role in {"manager", "hr", "admin"} and manager is not None and manager.id == actor.id and subject != actor.id
 
-def check_scope(db, actor, subject):
-    if not is_staff(actor) and not can_assign(db, actor, subject):
+def check_scope(db, actor, subject, project):
+    if not project_staff(db, actor, project) and not can_assign(db, actor, subject):
         raise HTTPException(403, "仅直属上级或测评管理员可管理评价关系")
 
 def editable_assignments(db, project_id, subject):
@@ -419,13 +620,14 @@ def relation_overview(db, row, project, assignments=None):
 @router.get("/projects/{project}/relationship-status")
 def relationship_status(project: str, db: Session = Depends(database), actor: User = Depends(current_user)):
     config = get_or_404(db, Project, project)
-    if not is_staff(actor) and actor.role != "manager":
+    scoped = project_staff(db, actor, project)
+    if not scoped and actor.role != "manager":
         raise HTTPException(403, "需要评价关系管理权限")
     people = participants(db, project)
     subjects = {u.id: u for u in db.scalars(select(User).where(User.id.in_([p.subject_id for p in people])))}
     managers = {u.id: u for u in db.scalars(select(User).where(User.active.is_(True),
                 User.id.in_([u.manager_id for u in subjects.values() if u.manager_id])))}
-    visible = [p for p in people if is_staff(actor) or subjects[p.subject_id].manager_id == actor.id]
+    visible = [p for p in people if scoped or subjects[p.subject_id].manager_id == actor.id]
     choices = defaultdict(list)
     for item in db.execute(select(Task.subject_id, Task.rater_id, Task.relation).where(
             Task.project_id == project, Task.subject_id.in_([p.subject_id for p in visible]))):
@@ -443,13 +645,14 @@ def relationship_status(project: str, db: Session = Depends(database), actor: Us
             assignments.append(Assignment(rater_id=manager.id, relation="up"))
         exception = exceptions.get(key)
         result.append({"review": person.review, "subject_id": key, "manager": manager.name if manager else None,
+            "manager_id": manager.id if manager else None,
             "rule": rule_summary(config, assignments),
             "exemption": {"reason": exception.reason, "state": exception.state} if exception else None})
     return result
 
 @router.get("/projects/{project}/relations/{subject}")
 def relations(project: str, subject: str, db: Session = Depends(database), actor: User = Depends(current_user)):
-    check_scope(db, actor, subject)
+    check_scope(db, actor, subject, project)
     row = get_or_404(db, Participant, (project, subject))
     config = get_or_404(db, Project, project)
     assignments = editable_assignments(db, project, subject)
@@ -461,7 +664,7 @@ def relations(project: str, subject: str, db: Session = Depends(database), actor
             "unavailable_count": sum(item.rater_id not in ids for item in assignments),
         "central_release": central(config), "allow_exemption": config.rules.get("allow_exemption", True),
         "reasons": decision.reasons if decision else {}, "feedback": decision.feedback if decision else "",
-        "weights": (decision.weights if decision and decision.weights else config.rules["weights"]) if is_staff(actor) else None,
+        "weights": (decision.weights if decision and decision.weights else config.rules["weights"]) if project_staff(db, actor, project) else None,
         "revisions": {t.rater_id: t.revision for t in group_tasks(db, project, subject)
                       if t.rater_id in ids and t.relation in {"peer", "down"}} if row.review == "approved" and can_assign(db, actor, subject) else {},
         "can_assign": can_assign(db, actor, subject), "project_status": config.status,
@@ -475,7 +678,7 @@ def relation_candidates(project: str, subject: str, relation: Relation | None = 
                         keyword: str = Query("", max_length=100), cursor: int = Query(0, ge=0),
                         limit: int = Query(50, ge=1, le=200), db: Session = Depends(database),
                         actor: User = Depends(current_user)):
-    check_scope(db, actor, subject)
+    check_scope(db, actor, subject, project)
     get_or_404(db, Participant, (project, subject))
     return page(candidates(db, project, subject, actor, keyword, relation), cursor, limit)
 
@@ -509,8 +712,6 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
     incomplete = bool(rule["shortages"] or rule["other_needed"])
     validate_candidates(db, config, subject, assignments)
     if central(config):
-        if any(rule["groups"][k]["selected"] > rule["groups"][k]["required"] for k in ("peer","down")):
-            raise HTTPException(400, "统一发卷时平级和下属不得超过指定名额")
         gaps = set(rule["shortages"])
         if rule["other_needed"]:
             gaps.add("other")
@@ -518,7 +719,11 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
         if any(len(v) > 300 for v in reasons.values()):
             raise HTTPException(400, "单项原因最多 300 字")
         if submit and incomplete and (not config.rules.get("allow_exemption", True) or not all(reasons.values())):
-            raise HTTPException(400, "请补足人数，允许豁免时须逐组说明原因")
+            labels = {"up": "上级", "peer": "平级", "down": "下属", "other": "他评"}
+            counts = {**rule["shortages"], "other": rule["other_needed"]}
+            missing = "、".join(f"{labels[k]}缺 {counts[k]} 人" for k in labels if k in gaps)
+            hint = "请补足人数或逐组填写豁免原因" if config.rules.get("allow_exemption", True) else "本项目不允许豁免"
+            raise HTTPException(400, f"{missing}，{hint}")
         reason = " / ".join(reasons.values()).strip()
         db.merge(StaffingDecision(project_id=project, subject_id=subject, reasons=reasons, feedback="", weights={}))
     if submit and incomplete and not reason:
@@ -553,7 +758,7 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
         finish_relations(db, project, subject, "relation_assignment")
     if submit and incomplete:
         request_id = identifier()
-        for reviewer_id in db.scalars(select(User.id).where(User.role == "hr", User.active.is_(True))):
+        for reviewer_id in reviewers(db, project):
             enqueue(db, f"relation-review:{request_id}:{reviewer_id}", "relation_exemption_review", reviewer_id, {
                 "project_id": project, "subject_id": subject, "message": "有评价关系豁免申请待审核。",
                 "url": link_to("rel-hr", subject, project=project),
@@ -784,7 +989,7 @@ def my_workspace(db: Session = Depends(database), actor: User = Depends(current_
     workspace = {"progress": progress, "assignments": assignments, "managed": managed}
     if is_staff(actor):
         alerts = db.execute(select(Project.id, Project.name, func.count(Task.id)).join(Task)
-            .where(Task.status == "submitted", Task.disposition == "pending")
+            .where(Project.id.in_(managed_projects(actor)), Task.status == "submitted", Task.disposition == "pending")
             .group_by(Project.id, Project.name).order_by(Project.name))
         workspace["anomaly_reviews"] = [{"project_id": key, "project": name, "count": count}
                                         for key, name, count in alerts]
@@ -802,16 +1007,18 @@ def progress_detail(project: str, subject: str, db: Session = Depends(database),
         "collection_state": task.disposition if task.status == "submitted" else
             "refill" if task.id in returned else "in_progress" if task.started_at else "not_started"} for task in group_tasks(db, project, subject)]
 
-def recent_reminder(db, prefix):
-    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
+def recent_reminder(db, prefix, policy):
+    since = (datetime.now(timezone.utc) - timedelta(hours=policy.get("cooldown_hours", 24))).isoformat(timespec="seconds")
     return db.scalar(select(Delivery.id).where(Delivery.id.startswith(prefix, autoescape=True),
         Delivery.created_at > since).limit(1)) is not None
 
 @router.post("/projects/{project}/remind")
 def remind(project: str, subject: str | None = None, task_id: str | None = None,
-        key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(staff)):
+        key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(staff),
+        options: ReminderOptions | None = None):
     row = locked_project(db, project)
-    op = Operation(db, actor, key, "remind", project, subject, task_id)
+    delivery = options.delivery() if options else {}
+    op = Operation(db, actor, key, "remind", project, subject, task_id, *([delivery] if options else []))
     if op.previous is not None:
         return op.previous
     check_window(row, max([row.end_at or "", *expiry_map(db, row).values()]))
@@ -823,19 +1030,28 @@ def remind(project: str, subject: str | None = None, task_id: str | None = None,
         task = get_or_404(db, Task, task_id)
         if task.project_id != project or task.subject_id not in approved:
             raise HTTPException(404, "该问卷任务不在本次催办范围")
-    queued, skipped = queue_answer_reminders(db, row, approved, task_id=task_id)
-    audit(db, actor.id, "催办答卷", project, f"{queued} 项；{skipped} 项已在过去 24 小时催办")
+    queued, skipped = queue_answer_reminders(db, row, approved, task_id=task_id, delivery=delivery)
+    audit(db, actor.id, "催办答卷", project, f"{queued} 项；{skipped} 项在催办间隔内跳过")
     return op.commit({"queued": queued, "skipped": skipped})
 
-def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None):
-    query = select(Task).where(Task.project_id == row.id, Task.status == "pending", Task.subject_id.in_(approved))
+def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, delivery=None, daily=None):
+    query = select(Task, User.name).join(User, User.id == Task.subject_id).where(
+        Task.project_id == row.id, Task.status == "pending", Task.subject_id.in_(approved))
     if task_id is not None:
         query = query.where(Task.id == task_id)
+    policy = notification_policy(db, row.id)
+    if scheduled_day or daily:
+        if policy.get("answer_channel") == "off":
+            return 0, 0
+        if policy.get("answer_relations"):
+            query = query.where(Task.relation.in_(policy["answer_relations"]))
+        if policy.get("answer_channel") == "inbox":
+            delivery = {"channel": "inbox"}
     batch = identifier()
     queued, skipped = 0, 0
     extensions = expiry_map(db, row)
     now = datetime.now(timezone.utc)
-    for task in db.scalars(query.order_by(Task.id)):
+    for task, subject_name in db.execute(query.order_by(Task.id)):
         end = max(row.end_at or "", extensions.get(task.id, ""))
         if end and datetime.fromisoformat(end) <= now:
             if task_id:
@@ -845,14 +1061,19 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None):
             continue
         prefix = f"answer-remind:{row.id}:{task.id}:{task.attempt}:"
         suffix = f"{int(datetime.fromisoformat(end).timestamp())}:auto-{scheduled_day}" if scheduled_day else identifier()
+        if daily:
+            suffix = "daily-" + daily
         key = prefix + suffix
-        if recent_reminder(db, prefix) or db.get(Delivery, key):
+        if recent_reminder(db, prefix, policy) or db.get(Delivery, key):
             skipped += 1
             continue
         enqueue(db, key, "task_reminder", task.rater_id, {
             "batch_id": batch, "task_id": task.id, "task_ids": [task.id], "attempt": task.attempt,
             "attempts": {task.id: task.attempt}, "project_id": row.id,
-            "message": row.notice_templates.get("reminder", ""), "url": link_to("survey", task.id)})
+            "title": row.notice_templates.get("reminder_title", "").strip(),
+            **(delivery or {}),
+            "message": "\n".join(filter(None, (task_message(row, task, subject_name, end, reminder=True),
+                        (delivery or {}).get("note")))), "url": link_to("survey", task.id)})
         queued += 1
     return queued, skipped
 
@@ -869,8 +1090,11 @@ def apply_scheduled_reminders():
                 if extensions.get(task.id, "") <= timestamp() and db.get(Delivery, f"task:{task.id}:{task.attempt}"):
                     cancel_slot(db, task)
     with SessionLocal() as db:
-        project_ids = list(db.scalars(select(ReminderSchedule.project_id).join(Project)
-            .where(Project.status == "active", Project.end_at.is_not(None))))
+        project_ids = list(db.scalars(select(Project.id).where(
+            Project.status == "active", Project.end_at.is_not(None),
+            (Project.id.in_(select(ReminderSchedule.project_id))) |
+            (Project.id.in_(select(AssignmentSchedule.project_id))) |
+            (Project.id.in_(select(ReminderWindow.project_id))))))
     for project_id in project_ids:
         with SessionLocal.begin() as db:
             project = locked_project(db, project_id)
@@ -879,6 +1103,31 @@ def apply_scheduled_reminders():
             now = datetime.now(timezone.utc)
             if project.start_at and datetime.fromisoformat(project.start_at) > now:
                 continue
+            assignment = db.get(AssignmentSchedule, project_id)
+            end = datetime.fromisoformat(project.end_at)
+            config = db.get(ReminderWindow, project_id)
+            window = config.config if config else {}
+            local = now.astimezone(timezone(timedelta(hours=8)))
+            if window.get("local_hour") is not None and local.hour != window["local_hour"]:
+                continue
+            day_key = local.date().isoformat()
+            if window.get("assignment_daily") and end > now:
+                count = sum(assignment_job(db, project, p, day="daily-" + day_key) == "queued"
+                            for p in participants(db, project_id) if p.review in {"draft", "returned"})
+                if count:
+                    audit(db, "system", "每日指定提醒", project_id, str(count))
+            if window.get("answers_daily"):
+                approved = {p.subject_id for p in participants(db, project_id) if p.review == "approved"}
+                count, _ = queue_answer_reminders(db, project, approved, daily=day_key)
+                if count:
+                    audit(db, "system", "每日作答提醒", project_id, str(count))
+            if assignment and end > now:
+                for day in assignment.days_before:
+                    if timedelta() <= now - (end - timedelta(days=day)) < timedelta(days=1):
+                        queued = sum(assignment_job(db, project, p, day=day) == "queued"
+                                     for p in participants(db, project_id) if p.review in {"draft", "returned"})
+                        if queued:
+                            audit(db, "system", "自动催办指定评价人", project_id, f"截止前 {day} 天，共 {queued} 项")
             schedule = db.get(ReminderSchedule, project_id)
             if not schedule:
                 continue
@@ -891,6 +1140,64 @@ def apply_scheduled_reminders():
                 if queued:
                     audit(db, "system", "自动催办答卷", project_id, f"截止前 {day} 天，共 {queued} 项")
 
+def assignment_job(db, row, person, expected=None, day=None):
+    subject = db.get(User, person.subject_id)
+    if not subject.active or person.review not in {"draft", "returned"}:
+        return "当前无需催办指定评价人"
+    manager = direct_manager(db, subject.id)
+    if manager is None or manager.role not in {"manager", "hr", "admin"} or manager.id == subject.id:
+        return "暂无可接收指定待办的直属上级，请联系 HR"
+    if expected is not None and manager.id != expected:
+        return "主管已变化，请刷新重新核对"
+    prefix = f"relation-remind:{row.id}:{subject.id}:"
+    suffix = f"{int(datetime.fromisoformat(row.end_at).timestamp())}:auto-{day}" if day else identifier()
+    key = prefix + suffix
+    policy = notification_policy(db, row.id)
+    channel = policy.get("assignment_channel", "oa") if day else "oa"
+    if channel == "off":
+        return "disabled"
+    if recent_reminder(db, prefix, policy) or db.get(Delivery, key):
+        return "recent"
+    gaps = rule_summary(row, editable_assignments(db, row.id, subject.id))["shortages"]
+    group_name = {"up": "上级", "peer": "平级", "down": "下属", "self": "自评"}
+    missing = "、".join(f"{group_name[k]}还差 {count} 人" for k, count in gaps.items())
+    template = row.notice_templates.get("assignment_reminder", "").strip()
+    notify_assignment(db, row, subject.id, manager, key,
+        f"请完成对{subject.name}的评价人指定。" + " ".join(v for v in (missing, template) if v),
+        title=row.notice_templates.get("assignment_title", "").strip(), channel=channel)
+    return "queued"
+
+
+@router.post("/projects/{project}/reminders/scoped")
+def scoped_reminders(project: str, payload: ReminderTargets, key: RetryKey = None,
+                     db: Session = Depends(database), actor: User = Depends(staff)):
+    row = locked_project(db, project)
+    delivery = payload.delivery()
+    if payload.kind == "assignment" and (delivery["note"] or delivery["channels"] != ["oa"]):
+        raise HTTPException(422, "指定提醒使用项目模板及默认 OA 渠道")
+    op = Operation(db, actor, key, "remind_scoped", project, payload.model_dump(exclude_unset=True))
+    if op.previous is not None:
+        return op.previous
+    people = {p.subject_id: p for p in participants(db, project) if p.subject_id in payload.subjects}
+    if set(people) != set(payload.subjects):
+        raise HTTPException(422, "请核对当前项目的被评人")
+    if payload.kind == "assignment":
+        if row.status != "active" or (row.end_at and row.end_at <= timestamp()):
+            raise HTTPException(409, "当前无需催办指定评价人")
+        if not all(payload.subjects.values()):
+            raise HTTPException(422, "请同时核对每位被评人的直属主管")
+        results = {uid: assignment_job(db, row, person, payload.subjects[uid]) for uid, person in people.items()}
+        queued = sum(status == "queued" for status in results.values())
+        skipped = len(people) - queued
+    else:
+        check_window(row, max([row.end_at or "", *expiry_map(db, row).values()]))
+        approved = {uid for uid, person in people.items() if person.review == "approved"}
+        queued, skipped = queue_answer_reminders(db, row, approved, delivery=delivery)
+        results = {}
+    audit(db, actor.id, "按所选范围催办", project, f"{payload.kind}，被评人 {len(people)}，排队 {queued}，跳过 {skipped}")
+    return op.commit({"queued": queued, "skipped": skipped, "results": results})
+
+
 @router.post("/projects/{project}/relations/{subject}/reminders/queue")
 def remind_assignment(project: str, subject: str, key: RetryKey = None, db: Session = Depends(database), actor: User = Depends(staff)):
     row = locked_project(db, project)
@@ -898,23 +1205,18 @@ def remind_assignment(project: str, subject: str, key: RetryKey = None, db: Sess
     if op.previous is not None:
         return op.previous
     person = get_or_404(db, Participant, (project, subject))
-    if row.status != "active" or (row.end_at and row.end_at <= timestamp()) or person.review not in {"draft", "returned"}:
+    if row.status != "active" or (row.end_at and row.end_at <= timestamp()):
         raise HTTPException(409, "当前无需催办指定评价人")
-    manager = direct_manager(db, subject)
-    if manager is None or manager.role not in {"manager", "hr", "admin"}:
-        raise HTTPException(409, "暂无可接收指定待办的直属上级，请联系 HR")
-    prefix = f"relation-remind:{project}:{subject}:"
-    if recent_reminder(db, prefix):
+    result = assignment_job(db, row, person)
+    if result == "recent":
         return op.commit({"queued": 0, "skipped": 1})
-    gaps = rule_summary(row, editable_assignments(db, project, subject))["shortages"]
-    group_name = {"up": "上级", "peer": "平级", "down": "下属", "self": "自评"}
-    missing = "、".join(f"{group_name[key]}还差 {count} 人" for key, count in gaps.items())
-    notify_assignment(db, row, subject, manager, prefix + identifier(),
-        f"请完成对{db.get(User, subject).name}的评价人指定。" + missing)
+    if result != "queued":
+        raise HTTPException(409, result)
     audit(db, actor.id, "催办指定评价人", f"{project}/{subject}")
     return op.commit({"queued": 1, "skipped": 0})
 
 class ExtensionInput(BaseModel):
+    previous_end_at: datetime | None = None
     subject_id: str | None = None
     task_id: str | None = None
     preview: bool = False
@@ -927,6 +1229,9 @@ def extend_deadline(project: str, payload: ExtensionInput, db: Session = Depends
     if payload.end_at.tzinfo is None:
         raise HTTPException(400, "时间必须包含时区")
     end = to_timestamp(payload.end_at)
+    if payload.previous_end_at is not None and (payload.previous_end_at.tzinfo is None
+            or to_timestamp(payload.previous_end_at) != row.end_at):
+        raise HTTPException(409, "项目截止日期已变化，请重新预览")
     now = timestamp()
     if row.status != "active" or not row.end_at or db.scalar(select(Score.subject_id).where(Score.project_id == project)):
         raise HTTPException(409, "仅可延期已设置截止时间、未关闭且未计分的项目")
@@ -989,6 +1294,46 @@ def close_collection(project: str, db: Session = Depends(database), actor: User 
     audit(db, actor.id, "关闭问卷回收", project)
     db.commit()
     return {"status": row.status}
+
+class ReopenInput(BaseModel):
+    end_at: AwareDatetime | None = None
+    confirmed: Literal[True]
+
+
+@router.post("/projects/{project}/reopen")
+def reopen_collection(project: str, payload: ReopenInput, key: RetryKey = None,
+                      db: Session = Depends(database), actor: User = Depends(initiator)):
+    row = locked_project(db, project)
+    op = Operation(db, actor, key, "reopen", project, payload.model_dump(mode="json"))
+    if op.previous is not None:
+        return op.previous
+    if row.status != "closed":
+        raise HTTPException(409, "仅可重新启用已关闭的项目")
+    if has_results(db, project):
+        raise HTTPException(409, "项目已计分或已生成报告，不可重新启用")
+    end = to_timestamp(payload.end_at) or row.end_at
+    if end and (end <= timestamp() or (row.start_at and end <= row.start_at)):
+        raise HTTPException(422, "请设置晚于当前时间和开始时间的新截止时间")
+    if row.end_at and end < row.end_at:
+        raise HTTPException(422, "新截止时间不能早于原截止时间")
+    approved = {p.subject_id for p in participants(db, project) if p.review == "approved"}
+    tasks = list(db.scalars(select(Task).where(Task.project_id == project, Task.status == "pending",
+                                               Task.subject_id.in_(approved))))
+    old_end = row.end_at
+    row.end_at, row.status = end, "active"
+    # Closed reminders have cancellation receipts. A new attempt gives the invitation
+    # a fresh idempotency key without copying a questionnaire or clearing its draft.
+    for task in tasks:
+        clock = db.get(ActiveClock, (task.id, task.attempt))
+        task.attempt += 1
+        if clock:
+            db.add(ActiveClock(task_id=task.id, attempt=task.attempt, seconds=clock.seconds))
+    db.flush()
+    issue_tasks(db, row, tasks)
+    audit(db, actor.id, "重新启用测评项目", project,
+          f"恢复未交任务 {len(tasks)} 份，截止时间 {old_end or '未设置'} → {end or '未设置'}")
+    return op.commit({"status": row.status, "queued": len(tasks), "end_at": end})
+
 
 def task_view(db, row):
     project = db.get(Project, row.project_id)
@@ -1053,14 +1398,21 @@ def task_detail(task: str, db: Session = Depends(database), actor: User = Depend
     if row.status == "submitted":
         return {**base, **answer_result(row), "writable": False, "items": [], "answers": {}}
     check_window(project, deadline(db, project, row))
-    items = [{**item, "prompt": item["role_prompts"].get(row.relation, item["prompt"])} for item in bank.items]
+    items = [{**frequency_item(item), "prompt": item["role_prompts"].get(row.relation, item["prompt"])} for item in bank.items]
     correction = correction_for(db, row, items)
     items, answers = correction.form(items, row.answers)
     for item in items:
         if item["id"] in project.rules.get("blank_subjective_ids", ()):
             item["required"] = False
+    subject = db.get(User, row.subject_id)
+    entry = db.get(DirectoryEntry, row.subject_id)
+    profile = db.get(EmployeeProfile, row.subject_id)
+    setup = db.get(ProjectSetup, project.id)
     return {**base, "items": items, "answers": answers, "rework_mode": correction.mode, "active_clock": central(project),
+            "subject_department": subject.department, "subject_position": entry.position if entry and entry.position else profile.level if profile else None,
+            "purpose": setup.purpose if setup else "",
             "return_comment": correction.scope.comment if correction.scope else "",
+            "return_reason": correction.reason,
             "return_flags": correction.archive.flags if correction.archive else [], "writable": True}
 
 def answer_result(row):

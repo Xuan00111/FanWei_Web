@@ -10,10 +10,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .common import audit
 from .config import settings
 from .db import Base, SessionLocal, identifier, timestamp
-from .directory import DirectoryEntry, DirectoryVersion, directory_id, record_import
+from .directory import DirectoryEntry, DirectoryVersion, EmployeeContact, directory_id, record_import
 from .integrations import fetch_roster
 from .grants import reconcile
-from .models import EmployeeProfile, Login, User
+from .models import EmployeeProfile, Login, ProjectOfficer, User
 
 
 class SyncBatch(Base):
@@ -35,9 +35,10 @@ class SyncBatch(Base):
 
 
 def snapshot(db):
+    contacts = dict(db.execute(select(EmployeeContact.user_id, EmployeeContact.email)).all())
     query = select(User, DirectoryEntry, EmployeeProfile).outerjoin(
         DirectoryEntry, DirectoryEntry.user_id == User.id).outerjoin(EmployeeProfile, EmployeeProfile.user_id == User.id)
-    return {u.id: dict(name=u.name, active=u.active, manager_id=u.manager_id, department=u.department,
+    return {u.id: dict(name=u.name, email=contacts.get(u.id), active=u.active, manager_id=u.manager_id, department=u.department,
                        department_id=directory_id(u, e), parent_id=e.parent_id if e else None,
                        position=e.position if e else None, employee_no=p.employee_no if p else None,
                        level=p.level if p else None) for u, e, p in db.execute(query)}
@@ -61,7 +62,7 @@ def differences(rows, before, after):
     return counts, changes
 
 
-def apply_rows(db, rows, operator):
+def apply_rows(db, rows, operator, previous=None):
     ids = {row.id for row in rows}
     if len(ids) != len(rows) or not rows or len(rows) > 5000:
         raise HTTPException(400, "花名册为空、人数超过限制或员工编号重复")
@@ -69,7 +70,11 @@ def apply_rows(db, rows, operator):
     if any(row.manager_id and row.manager_id not in ids and row.manager_id not in existing for row in rows):
         raise HTTPException(400, "花名册引用了不存在的直属上级")
     hierarchy = {key: user.manager_id for key, user in existing.items()}
-    hierarchy.update({row.id: row.manager_id for row in rows})
+    for row in rows:
+        if previous is None or row.id not in previous or "manager_id" in row.model_fields_set:
+            hierarchy[row.id] = row.manager_id
+        elif previous[row.id]["department"] != row.department:
+            hierarchy[row.id] = None
     for row in rows:
         seen, person = set(), row.id
         while person:
@@ -93,7 +98,9 @@ def apply_rows(db, rows, operator):
     db.flush()
     profiles = {p.user_id: p for p in db.scalars(select(EmployeeProfile))}
     for row in rows:
-        existing[row.id].manager_id = row.manager_id
+        existing[row.id].manager_id = hierarchy[row.id]
+        if "email" in row.model_fields_set:
+            db.merge(EmployeeContact(user_id=row.id, email=row.email))
         if not row.model_fields_set.intersection({"employee_no", "level"}):
             continue
         profile = profiles.get(row.id)
@@ -103,14 +110,29 @@ def apply_rows(db, rows, operator):
         for field in ("employee_no", "level"):
             if field in row.model_fields_set:
                 setattr(profile, field, (getattr(row, field) or "").strip() or None)
-    record_import(db, rows)
+    record_import(db, rows, previous=previous)
     db.flush()
     inactive = [r.id for r in rows if not existing[r.id].active]
     if inactive:
+        from .reader_plans import invalidate_officers
+        invalidate_officers(db, inactive)
         db.execute(delete(Login).where(Login.user_id.in_(inactive)))
+        db.execute(delete(ProjectOfficer).where(ProjectOfficer.user_id.in_(inactive)))
 
 
-def synchronize(db, operator, rows=None, day=None):
+def preview_import(db, operator, rows):
+    version = db.scalar(select(DirectoryVersion.revision).where(DirectoryVersion.id == 1))
+    before = snapshot(db)
+    savepoint = db.begin_nested()
+    try:
+        apply_rows(db, rows, operator, before)
+        counts, changes = differences(rows, before, snapshot(db))
+        return {"revision": version or "initial", "counts": counts, "changes": changes}
+    finally:
+        savepoint.rollback()
+
+
+def synchronize(db, operator, rows=None, day=None, expected_revision=None):
     source = "daily" if day else "import" if rows is not None else "manual"
     key = f"daily-{day}" if day else identifier()
     batch = SyncBatch(id=key, source=source, operator=operator)
@@ -127,10 +149,10 @@ def synchronize(db, operator, rows=None, day=None):
         if rows is None:
             rows = fetch_roster()
         current = db.scalar(select(DirectoryVersion.revision).where(DirectoryVersion.id == 1).with_for_update())
-        if current != baseline:
+        if current != baseline or (expected_revision is not None and expected_revision != (current or "initial")):
             raise HTTPException(409, "拉取期间组织数据已变化，请重新同步")
         before = snapshot(db)
-        apply_rows(db, rows, operator if not day else None)
+        apply_rows(db, rows, operator if not day else None, before if source == "import" else None)
         batch.counts, batch.changes = differences(rows, before, snapshot(db))
         if batch.changes:
             reconcile(db, operator)

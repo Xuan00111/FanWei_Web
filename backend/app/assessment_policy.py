@@ -7,6 +7,7 @@ from .db import Base, timestamp
 from .models import User, Task
 from .delivery import enqueue
 from .assessment_workflow import GROUPS
+from .schemas import FREQUENCY_LABELS
 
 class BankRelease(Base):
     __tablename__ = "assessment_bank_releases"
@@ -98,7 +99,7 @@ def validate_weights(weights, absent):
 
 PILOT = [("系统化思考",7), ("决策判断",8), ("推动执行",11), ("持续改善",9), ("协同增效",10),
          ("培育人才",7), ("激励人才",8), ("承担管理责任",10), ("责任感",9), ("灵活适应",6)]
-ANCHORS = ["几乎从不","很少","有时","经常","几乎总是"]
+ANCHORS = list(FREQUENCY_LABELS)
 
 def check_pilot(items):
     expected = {f"C-{n:02}-{i:02}": dim for n,(dim,count) in enumerate(PILOT,1) for i in range(1,count+1)}

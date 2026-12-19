@@ -5,11 +5,12 @@ from sqlalchemy import ForeignKey, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .auth import staff
-from .common import audit, get_or_404, is_staff, locked_project
+from .common import audit, get_or_404, project_staff, locked_project
 from .db import Base, database, identifier, timestamp
 from .directory import DirectoryVersion
 from .models import Delivery, Report, User
 from .receipts import Operation, RetryKey
+from .reader_rules import resolve
 
 router = APIRouter(tags=["report grants"])
 
@@ -49,13 +50,7 @@ class GrantPatch(BaseModel):
 
 
 def candidates(db, row):
-    person = db.get(User, row.subject_id)
-    people = {}
-    while person and person.active and person.id not in people:
-        people[person.id] = {"id": person.id, "name": person.name, "active": True,
-                             "type": "self" if person.id == row.subject_id else "manager"}
-        person = db.get(User, person.manager_id) if person.manager_id else None
-    return people
+    return resolve(db, row)[0]
 
 
 def entries(db, row):
@@ -88,7 +83,7 @@ def has_grant(db, row, uid):
 
 
 def can_read(db, row, actor):
-    return is_staff(actor) or has_grant(db, row, actor.id)
+    return project_staff(db, actor, row.project_id) or has_grant(db, row, actor.id)
 
 
 def log(db, actor, row, action, uid="", result="success", request_id=""):

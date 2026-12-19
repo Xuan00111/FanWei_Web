@@ -3,6 +3,7 @@ import { deliveryPanel, outcomes } from './reportDelivery.js'
 import { performance } from './performance.js'
 import { request } from './api.ts'
 import { reportReleasePayload, textLabels, latestReports, latestPublished, difference, contentChanged, applyReportAction } from './reportLogic.ts'
+import { reportRadar } from './reportRadar.js'
 import './reports.css'
 
 const call = (path, method, body, idempotencyKey) => request(path, method, body, { timeoutMs: 15000, idempotencyKey })
@@ -18,7 +19,7 @@ async function listReports(ctx) {
   const all = await call('/reports' + (project ? '?project=' + encodeURIComponent(project) : ''))
   const visible = staff ? all : all.filter(r => r.status === 'published')
   const latest = staff ? latestReports(visible) : latestPublished(visible)
-  const panel = staff && project ? await deliveryPanel(ctx,latest) : ''
+  const panel = staff && project && (!latest.length || latest.some(r=>r.access?.can_manage_delivery!==false)) ? await deliveryPanel(ctx,latest) : ''
   const options = entries => Array.from(entries, ([key, label]) =>
     `<option value="${esc(key)}">${esc(label)}</option>`).join('')
   function rows(pid = '', query = '', state = '', history = false) {
@@ -29,7 +30,7 @@ async function listReports(ctx) {
     return grid(['测评项目','被评人','部门','版本','报告状态', ...(staff ? ['生成来源','通知'] : []),'操作'],
       filtered.map(r => [esc(r.project), esc(r.subject), esc(r.department), 'V' + esc(r.version), status(r.status),
         ...(staff ? [esc(({ai:'AI',template:'模板',template_fallback:'降级模板'})[r.source] || '—'), status(r.notification_status || '—')] : []),
-        link('查看报告', 'my-report', r.id) + (staff && !project ? ' · '+link('发送管理','reports','',r.project_id) : '')]))
+        link('查看报告', 'my-report', r.id) + (staff && !project && r.access?.can_manage_delivery!==false ? ' · '+link('发送管理','reports','',r.project_id) : '')]))
   }
   main.addEventListener('input', event => {
     if (event.target.closest('#deliveryPanel')) return
@@ -51,6 +52,13 @@ function scores(score, grid) {
   const weighted = !!score.weights || 'other_overall' in score
   const summary = weighted ? [['四组加权综合分',score.overall],['他评均分',score.other_overall]] : [['他评综合分',score.overall]]
   const metrics = summary.map(([title,n]) => `<div>${title}<b>${fmt(n)}</b></div>`).join('')
+  const names = {self:'自评',up:'上级',peer:'平级',down:'下属'}
+  const parts = Object.entries(score.weights || {}).map(([key,value]) => esc(names[key] || key) + ' ' + esc(value) + '%')
+  const note = (weighted ? '每题按可用组的权重计算得分，各题的平均分为综合分。' +
+      (parts.length ? '本次权重为' + parts.join('、') + '。' : '') : '') +
+    (weighted ? '他评不含自评。每题先对有分数的他评组等权取平均，再将各题得分取平均。' : '他评综合分不含自评。')
+  const missing = dims.filter(([,d]) => !Number.isFinite(d.other)).map(([name])=>esc(name))
+  const missingText = missing.length ? '<p>' + missing.join('、') + '暂无他评分数，图中省略相应点。缺项不按零分计算。</p>' : ''
   const table = grid(['能力维度','自评','他评',...(weighted ? ['加权分'] : []),'自评 − 他评'], dims.map(([name,d])=>{
     const delta = difference(d.self,d.other)
     return [esc(name),fmt(d.self),fmt(d.other),...(weighted ? [fmt(d.weighted)] : []),
@@ -58,12 +66,12 @@ function scores(score, grid) {
   }))
   let radar = ''
   if (dims.length >= 3 && dims.length <= 12) {
-    const labels = dims.map(([name]) => name.length > 6 ? name.slice(0,5)+'…' : name)
+    const labels = dims.map(([name]) => name)
     const series = [{name:'自评',color:'#14796c',data:dims.map(([,d])=>d.self)},
       {name:'他评',color:'#335fc4',data:dims.map(([,d])=>d.other)}].filter(s=>s.data.some(Number.isFinite))
-    if (series.length) radar = `<div class="report-radar">${CH.radar(labels,series,360)}${CH.legend(series)}</div>`
+    if (series.length) radar = `<div class="report-radar">${reportRadar(labels,series,esc)}${CH.legend(series)}</div>`
   }
-  return {metrics, details: dims.length ? `<div class="report-dims">${radar}<div class="report-scroll">${table}</div></div>` : '暂无维度数据'}
+  return {metrics, note, details: dims.length ? `${missingText}<div class="report-dims">${radar}<div class="report-scroll">${table}</div></div>` : '暂无维度数据'}
 }
 
 export async function reports(ctx) {
@@ -71,15 +79,15 @@ export async function reports(ctx) {
   if (ctx.page === 'reports') return listReports(ctx)
   const { esc, btn } = window.App
   const { id, staff, main, action, guards, grid, status, link } = ctx
-  let r = await call('/reports/' + encodeURIComponent(id))
-  const {metrics,details} = scores(r.score, grid)
+  let r = ctx.selectedReport || await call('/reports/' + encodeURIComponent(id))
+  const {metrics,note,details} = scores(r.score, grid)
   const next = staff && transitions[r.status]
   let busy = false
   const draft = () => Object.fromEntries(Object.keys(textLabels).map(k=>[k,main.querySelector('#report-'+k).value]))
   const dirty = () => next && contentChanged(r,draft())
   const text = key => next ?
     `<label>${textLabels[key]}<textarea id="report-${key}" rows="4" maxlength="4000">${esc(r.content[key] || '')}</textarea></label>` :
-    `<p class="narrative">${esc(r.content[key] || '—')}</p>`
+    `<p class="narrative">${esc(r.content[key]?.trim() || (key === 'feedback' ? '暂无开放题反馈' : '—'))}</p>`
   const grants = await grantPanel(ctx,r,()=>busy || dirty())
   let tools = ''
   if (next) {
@@ -131,7 +139,7 @@ export async function reports(ctx) {
     <div class="tools">${esc(r.department)} · V${esc(r.version)} · ${status(r.status)}
     ${staff ? ' · 通知：'+status(r.notification_status || '—') : ''}
     <span id="reportVersions">${btn('查看版本','reportVersions')}</span></div></div>
-    <section class="card"><h3>一、总体结果</h3><div class="report-metrics">${metrics}</div>${text('summary')}</section>
+    <section class="card"><h3>一、总体结果</h3><div class="report-metrics">${metrics}</div><p class="report-note">${note}</p>${text('summary')}</section>
     <section class="card"><h3>二、能力项明细</h3>${details}</section>
     <section class="card"><h3>三、优势与待发展</h3>${next?'':'<b>优势</b>'}${text('strengths')}${next?'':'<b>待发展项</b>'}${text('development')}</section>
     <section class="card"><h3>四、开放题反馈</h3>${text('feedback')}</section>
@@ -157,9 +165,10 @@ async function talent(ctx) {
   const data = await request('/talent/boxes/' + encodeURIComponent(id) + '/grid' + query)
   const cells = [6,7,8,3,4,5,0,1,2].map(i => {
     const names = data.rows.filter(row => row.cell === i).map(row => esc(row.name))
-    return `<div class="card"><b>第 ${i + 1} 格</b><p>${names.join('、') || '—'}</p></div>`
+    return `<div class="card"><b>第 ${i + 1} 格</b><p>${names.join('、') || '无人'}</p></div>`
   })
-  return `<div class="card">${links}<p>横轴 ${esc(data.x)} · 纵轴 ${esc(data.y)}</p></div>
+  return `<div class="card">${links}<p>横轴 ${esc(data.x)} 从左到右由低到高，纵轴 ${esc(data.y)} 从下到上由低到高。</p>
+    <p>缺少指标的人员暂不入格。无人表示该格没有符合条件的人员。</p></div>
     <div class="matrix">${cells.join('')}</div>` +
     grid(['姓名', '部门', esc(data.x), esc(data.y)], data.rows.map(r =>
       [esc(r.name), esc(r.department), esc(r.x ?? '—'), esc(r.y ?? '—')]))

@@ -2,14 +2,14 @@ import { request } from './api.ts'
 
 const fields = {category:'能力维度',code:'能力项编码',name:'能力项名称',description:'能力描述',low:'1 分行为',middle:'3 分行为',high:'5 分行为'}
 
-export function competencies({ main, action, guards }, readQuestions, applyModel) {
+export function competencies({ main, action, guards, live }, readQuestions, applyModel) {
   const { esc, btn, toast } = window.App
   const find = s => main.querySelector(s)
   let models = []
   let dirty = false
   guards.register(() => !dirty)
   main.addEventListener('input', e => {
-    if (e.target.closest('#bModelItems') || e.target.id === 'bModelName') dirty = true
+    if (e.target.closest('#bModelItems') || e.target.matches('#bModelName,#bAudience')) dirty = true
   })
   function row(item = {}) {
     return `<details class="b-question" ${item.code ? '' : 'open'}><summary>${esc(item.category)} / ${esc(item.name || '新能力项')} · ${esc(item.code)}</summary>
@@ -31,18 +31,36 @@ export function competencies({ main, action, guards }, readQuestions, applyModel
   }
   async function load() {
     models = await request('/competency-models')
-    find('#bModels').innerHTML = models.map(m => `<option value="${esc(m.id)}">${esc(m.name)} · V${m.version}</option>`).join('') ||
+    find('#bModels').innerHTML = models.map(m =>
+      `<option value="${esc(m.id)}">${esc(m.name)} · V${m.version} · ${esc(m.audience || '通用')}${m.active === false ? '（停用）' : ''}</option>`).join('') ||
       '<option value="">暂无模型</option>'
   }
   action('loadModels', load)
+  action('toggleModel', async () => {
+    const model = selected()
+    const active = model.active === false
+    if (!confirm(`确认${active ? '启用' : '停用'}模型「${model.name}」V${model.version}？停用后关联题本不可再建项或发布。已发布项目不受影响。`)) return
+    await request('/competency-models/' + encodeURIComponent(model.id) + '/availability', 'PUT', { active, previous:!active })
+    location.reload()
+  })
   action('editModel', () => {
     const model = selected()
     if (render(model.items)) {
       find('#bModelName').value = model.name
+      find('#bAudience').value = model.audience || ''
+      if (live) {
+        find('#modelDescription').value = model.description || ''
+        find('#modelCategories').value = (model.categories || []).join('、')
+        find('#modelLabel').value = model.version_label || ''
+      }
       dirty = false
     }
   })
-  action('useModel', () => applyModel(selected()))
+  action('useModel', () => {
+    const model = selected()
+    if (model.active === false) throw new Error('该模型版本已停用，请选用其他版本')
+    applyModel(model)
+  })
   action('removeCompetency', (_, el) => { el.closest('details').remove(); dirty = true })
   action('addCompetency', () => {
     find('#bModelItems').insertAdjacentHTML('beforeend',row())
@@ -64,9 +82,13 @@ export function competencies({ main, action, guards }, readQuestions, applyModel
     if (!file) throw new Error('请先选择能力模型表')
     const { readSheets } = await import('./workbook.js')
     const sheets = await readSheets(file)
-    const rows = sheets?.find(s => s.rows.some(r => r[0] === '能力维度'))?.rows
+    const versions = sheets.filter(s => s.rows.some(r => r[0] === '能力维度'))
+    if (versions.length !== 1) throw new Error('请提供一张带有表头的能力模型表')
+    const rows = versions[0].rows
     const index = rows?.findIndex(r => r[0] === '能力维度')
-    if (!rows || rows[index][1] !== '能力项编码' || rows[index][2] !== '能力项名称') throw new Error('请核对能力模型表头')
+    const norm = value => String(value || '').replace(/\s/g,'')
+    if (Object.values(fields).some((title,i) => norm(rows[index][i]) !== norm(title)))
+      throw new Error('请核对能力模型表头，按模板顺序保留全部七列')
     const items = rows.slice(index+1).map((r,i) => {
       if (!r.some(Boolean)) return null
       const item = Object.fromEntries(Object.keys(fields).map((k,col) => [k,String(r[col] ?? '').trim()]))
@@ -75,12 +97,15 @@ export function competencies({ main, action, guards }, readQuestions, applyModel
     }).filter(Boolean)
     render(items)
   })
-  action('saveModel', async () => {
+  action('saveModel', async mode => {
     const items = [...main.querySelectorAll('#bModelItems details')].map(group =>
       Object.fromEntries([...group.querySelectorAll('input')].map(el => [el.name,el.type === 'checkbox' ? el.checked : el.value.trim()])))
     const name = find('#bModelName').value.trim()
-    if (!name || !items.length) throw new Error('请填写模型名称并添加能力项')
-    const result = await request('/competency-models','POST',{name,items})
+    const draft = !!live && mode === 'draft'
+    if (!name || (!draft && !items.length)) throw new Error('请填写模型名称并添加能力项')
+    const extra = live ? {draft, description:find('#modelDescription').value, version_label:find('#modelLabel').value,
+      categories: find('#modelCategories').value.split(/[、，,]/).map(s=>s.trim()).filter(Boolean)} : {}
+    const result = await request('/competency-models','POST',{name,items,audience:find('#bAudience').value.trim(),...extra})
     dirty = false
     await load()
     find('#bModels').value = result.id
@@ -89,10 +114,15 @@ export function competencies({ main, action, guards }, readQuestions, applyModel
   return `<details class="card b-panel"><summary>能力模型 · 维护与绑定</summary>
     <p>可先在题本管理中读取 Excel，再从题本提取一级维度和二级能力项。自动生成的编码可在保存前修改。修改已有模型会生成新版本。</p>
     <div class="tools">${btn('加载模型列表','loadModels')}<select id="bModels"></select>
-    ${btn('查看并编辑','editModel')}${btn('绑定到当前题本','useModel')}</div>
+    ${btn('查看并编辑','editModel')}${btn('绑定到当前题本','useModel')}${btn('启用或停用模型版本','toggleModel')}</div>
+    <a class="btn" href="/templates/model.xlsx" download="能力模型模板.xlsx">下载能力模型模板</a>
     <div class="tools">${btn('从当前题本提取','buildModel')}${btn('新增能力项','addCompetency')}</div>
     <details><summary>从能力模型表导入</summary><p>按能力维度、能力项编码、能力项名称、能力描述、1 / 3 / 5 分行为共七列排列。</p>
     <input type="file" accept=".xlsx,.xls,.csv" id="bModelFile">${btn('读取能力表','importModelSheet')}</details>
-    <div class="tools"><label>模型名称 <input id="bModelName" maxlength="100"></label>${btn('保存模型新版本','saveModel',null,'primary')}</div>
+    <div class="tools"><label>模型名称 <input id="bModelName" maxlength="100"></label>
+    <label>适用序列 <input id="bAudience" placeholder="通用或具体岗位序列" maxlength="100"></label>${btn('保存模型新版本','saveModel',null,'primary')}</div>
+    ${live ? `<div class="b-fields"><label>版本标签<input id="modelLabel" maxlength="64"></label>
+    <label>维度（用顿号分开）<input id="modelCategories" list="knownCategories"></label>
+    <label>模型说明<input id="modelDescription" maxlength="1500"></label>${btn('保存为模型草稿','saveModel','draft')}</div>` : ''}
     <div id="bModelItems"></div></details>`
 }
