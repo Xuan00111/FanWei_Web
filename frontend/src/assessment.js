@@ -56,7 +56,9 @@ async function survey({ id, action, guards, main, mobile, link, live }) {
   const path = '/tasks/' + enc(id)
   const [t, prefs] = await Promise.all([request(path),live ? request('/preferences') : null])
   const autosaveMs = prefs ? prefs.autosave * 1000 : 800
-  const title = `<strong>${esc(t.project)} · ${esc(t.subject)} · ${esc(relationName[t.relation])}</strong>`
+  const profile = [t.subject_department, t.subject_position].filter(Boolean).join(' · ')
+  const title = `<strong>${esc(t.project)} · ${esc(t.subject)} · ${esc(relationName[t.relation])}</strong>` +
+    (profile ? `<p class="live-note">被评人所在部门及岗位 · ${esc(profile)}</p>` : '')
   if (!t.writable) return `<section class="card b-panel">${title}
     <h3>${t.status === 'submitted' ? '已提交' : '当前不可作答'}</h3>
     ${t.submitted_at ? esc(new Date(t.submitted_at).toLocaleString()) : ''}
@@ -64,6 +66,7 @@ async function survey({ id, action, guards, main, mobile, link, live }) {
     <p>交卷后不能查看或修改原答案。如需更正，请联系测评管理员。</p>${link('返回任务','tasks')}</section>`
   const instructions = '按实际观察作答，带 * 为必答。被评人只能看到他评未交数量。提交后不能自行查看或修改答案。'
   const flags = (t.rework_mode === 'FULL_RETAKE' || t.full_retake ? '<p>本轮须重新填写整份问卷。提交后由 HR 复核。</p>' : '') + (t.return_flags?.length ? `<p class="alert warn">退回重填 · ${esc(t.return_flags.join('、'))}</p>` : '') +
+    (t.return_reason ? `<p class="alert warn return-reason">退回原因 · ${esc(t.return_reason)}</p>` : '') +
     (t.return_comment ? `<p>管理员意见 · ${esc(t.return_comment)}</p><p>仅显示指定重填的题目，其余答案保持不变。</p>` : '')
   if (!t.started_at) {
     const scales = [...new Set(t.items.filter(q => q.kind === 'scale').map(q =>
@@ -239,7 +242,8 @@ async function survey({ id, action, guards, main, mobile, link, live }) {
       ${btn('继续检查','cancelSubmit')}${btn('确认交卷','saveAnswers','submit','primary')}</div>` : ''}`
 }
 
-async function relationships({ id, project, staff, main, grid, action, status, link }) {
+async function relationships(ctx) {
+  const { id, project, staff, main, grid, action, status, link, live } = ctx
   const { esc, btn } = window.App
   let pid = project
   if (!pid) {
@@ -255,9 +259,12 @@ async function relationships({ id, project, staff, main, grid, action, status, l
   const replaceable = active && data.can_assign && data.review === 'approved'
   const central = data.central_release
   const selected = new Map(data.assignments.map(a => [a.rater_id, a.relation]))
-  const candidates = data.candidates.filter(u => (editable && u.active !== false) || (!editable && selected.has(u.id)))
+  const candidates = data.candidates.filter(u => editable
+    ? u.active !== false && (!central || u.can_peer !== false || u.can_down !== false ||
+      u.id === id || u.id === data.manager_id || selected.has(u.id))
+    : selected.has(u.id))
   const choices = data.candidates.filter(u => u.active && !selected.has(u.id))
-  const rows = candidates.map(u => {
+  const rows = new Map(candidates.map(u => {
     const fixed = u.id === id ? 'self' : u.id === data.manager_id ? 'up' : ''
     const current = fixed || (['peer','down'].includes(selected.get(u.id)) ? selected.get(u.id) : '')
     if (editable) selected.set(u.id, current)
@@ -266,8 +273,23 @@ async function relationships({ id, project, staff, main, grid, action, status, l
         ['peer','down'].filter(key => u['can_'+key] !== false).map(key => `<option value="${key}" ${current === key ? 'selected' : ''}>${relationName[key]}</option>`).join('')}</select>`
     const change = replaceable && Object.hasOwn(data.revisions,u.id) ? `<select aria-label="接替${esc(u.name)}">
       <option value="">选择接替人</option>${choices.filter(c => c['can_'+selected.get(u.id)] !== false).map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.department)}</option>`).join('')}</select>${btn('换人','replaceRater',u.id)}` : ''
-    return [esc(u.name), esc(u.department), editable ? field : esc(relationName[selected.get(u.id)]) + change]
-  })
+    const label = [u.name, u.employee_no, u.level].filter(Boolean).join(' · ')
+    return [u.id, [esc(label), esc(u.department), editable ? field : esc(relationName[selected.get(u.id)]) + change]]
+  }))
+  const sections = new Map([
+    ['up', ['上级评价人', []]], ['peer', ['平级评价人', []]], ['down', ['下属评价人', []]],
+    ['self', ['自评', []]], ['other', ['其他候选人', []]],
+  ])
+  for (const u of candidates) {
+    const key = u.id === id ? 'self' : u.id === data.manager_id ? 'up'
+      : selected.get(u.id) || (u.can_down ? 'down' : u.can_peer ? 'peer' : u.org_relation) || 'other'
+    sections.get(key)[1].push(u)
+  }
+  const ordered = [...sections.values()].flatMap(([, people]) => people)
+  const roster = people => grid(['评价人','部门','关系'],people.map(u => rows.get(u.id)))
+  const groupedRows = editable && live ? [...sections.values()].filter(([,people]) => people.length)
+    .map(([label,people]) => `<section class="relation-group"><h4>${label}</h4>${roster(people)}</section>`).join('')
+    : roster(ordered)
   const read = () => [...main.querySelectorAll('[data-rater]')].filter(el => el.value)
     .map(el => ({ rater_id: el.dataset.rater, relation: el.value }))
   function summary(relations) {
@@ -278,16 +300,22 @@ async function relationships({ id, project, staff, main, grid, action, status, l
     const short = Math.max(0,data.rule.min_other - relations.length + 1)
     return counts.join(' · ') + `　已选 ${relations.length}/${data.max_raters} 人${short ? '，他评还差 ' + short + ' 人' : ''}`
   }
-  main.addEventListener('input', event => {
-    if (event.target.matches('[data-rater]')) main.querySelector('#bShort').textContent = summary(read().map(a => a.relation))
-    if (event.target.id === 'bCandidate') {
+  let picker
+  if (live && editable) {
+    const { candidatePicker } = await import('./candidatePicker.js')
+    picker = candidatePicker(main, ordered, data.max_raters, action, summary)
+    ctx.mounted = picker.mount
+  } else {
+    main.addEventListener('input', event => {
+      if (event.target.matches('[data-rater]')) main.querySelector('#bShort').textContent = summary(read().map(a => a.relation))
+      if (event.target.id !== 'bCandidate') return
       const query = event.target.value.trim().toLowerCase()
       main.querySelectorAll('#bCandidates tbody tr').forEach((el,i) => {
-        const u = candidates[i]
-        if (u) el.hidden = !(u.name + u.department + u.id).toLowerCase().includes(query)
+        const u = ordered[i]
+        if (u) el.hidden = ![u.name,u.department,u.id,u.employee_no,u.level].join(' ').toLowerCase().includes(query)
       })
-    }
-  })
+    })
+  }
   const empty = ['peer','down'].filter(k => data.rule.groups[k]?.required > 0 && data.rule.groups[k].selected === 0)
   const adjust = central && staff && data.review === 'review' && empty.length
   const reasons = {peer:'平级缺额',down:'下属缺额',other:'他评总数不足'}
@@ -331,16 +359,20 @@ async function relationships({ id, project, staff, main, grid, action, status, l
     location.reload()
   })
   const subject = data.candidates.find(u => u.id === id)
-  return `<div class="card b-panel">${staff ? link('返回进度','projects','',pid) : link('返回任务','tasks')}
+  return `<div class="card b-panel">${staff ? link(live ? '返回评价关系审核' : '返回进度',live ? 'relations' : 'projects','',pid) : link('返回任务','tasks')}
     <h3>${esc(subject?.name || id)} · ${data.review === "ready" ? "待统一发卷" : status(data.review)}</h3>
     ${data.feedback ? `<p class="alert warn">补正要求 · ${esc(data.feedback)}</p>` : ''}
     ${data.unavailable_count ? '<p class="alert warn">名单中有人员不在当前可选范围，请核对组织变动。</p>' : ''}
     ${editable && central ? `<p>平级限同部门，下属限直接下属。各组按最低人数检查，可在总人数上限内多选。${data.allow_exemption ? '缺额须逐组书面说明' : '本项目禁止豁免'}。</p>` : editable ? '<p>请手选熟悉被评人工作的同事。平级优先选择同一直属上级的同事，下属优先选择直接下属。以下仅为选人提示。</p>' : ''}
+    ${staff && data.weights ? '<p class="relation-weights">'+(['approved','ready'].includes(data.review) ? '核准评价权重' : '当前评价权重')+' · '+
+      Object.entries(relationName).map(([k,v])=>esc(v)+' '+esc(data.weights[k])+'%').join(' · ')+'</p>' : ''}
     <p id="bShort">${summary(candidates.map(u => selected.get(u.id)).filter(Boolean))}</p>
+    <div class="tools"><input id="bCandidate" type="search" aria-label="搜索评价人" placeholder="搜索姓名、工号、部门或编号"></div>
+    ${picker?.html || ''}
+    <div id="bCandidates">${groupedRows}</div>
+    ${editable || data.exemption || Object.keys(data.reasons || {}).length ? '<h4>缺额与豁免原因</h4>' : ''}
     ${fields}${weights}
     <div class="tools">${editable ? btn('保存草稿','assign','draft') + btn('提交关系','assign','submit','primary') : ''}
     ${active && staff && data.review === 'review' ? btn('退回','review','reject') + btn(central ? '核准名单' : '通过并发放','review','approve','primary') : ''}
-    ${central && active && staff && data.review === 'ready' ? btn('退回补正','review','reopen/list') : ''}
-    <input id="bCandidate" type="search" placeholder="搜索姓名、部门或编号"></div>
-    <div id="bCandidates">${grid(['评价人','部门','关系'],rows)}</div></div>`
+    ${central && active && staff && data.review === 'ready' ? btn('退回补正','review','reopen/list') : ''}</div></div>`
 }

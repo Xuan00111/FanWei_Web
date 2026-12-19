@@ -108,12 +108,15 @@ test('HR 看板区分当前待办和已交，退回仍能催答', async ({page})
 test('只在本人退回任务显示原因与管理员意见，说明页不启动计时', async ({page}) => {
   const calls = await mock(page,'employee',{'/tasks/t':{
     project:'模拟',subject:'对象',relation:'peer',status:'pending',writable:true,attempt:2,
+    subject_department:'运营部',subject_position:'主管',return_reason:'核对后再提交 <b>原始内容</b>',
     return_flags:['重复分值'],return_comment:'请检查说明 <b>第二项</b>',
     items:[{id:'q2',prompt:'第二项',kind:'scale',options:{1:'几乎从不',5:'几乎总是'}}]
   }})
   await page.goto('/mobile.html?page=survey&id=t')
   await expect(page.locator('main')).toContainText('仅显示指定重填')
   await expect(page.locator('main')).toContainText('重复分值')
+  await expect(page.locator('main')).toContainText('运营部 · 主管')
+  await expect(page.locator('main')).toContainText('退回原因 · 核对后再提交 <b>原始内容</b>')
   await expect(page.locator('main')).toContainText('5 · 几乎总是')
   await expect(page.locator('main b')).toHaveCount(0)
   await expect(page.getByText('开始作答')).toBeVisible()
