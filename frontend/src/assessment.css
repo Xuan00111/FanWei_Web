@@ -44,7 +44,23 @@
 }
 .connected .phone #bProject .tools :is(input[type=search],select) { width: 100% }
 
-.connected .b-selected { max-height: 200px; overflow: auto }
-.connected .b-selected > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line) }
-.connected .b-selected button { flex: 0 0 auto }
+.connected .b-picker { display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr); gap: 12px; margin: 12px 0; align-items: start }
+.connected .b-org-tree { max-height: 225px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13.5px; background: #fff }
+.connected .b-org-tree .hint, .connected .b-roster .hint { color: var(--sub); font-size: 13px; margin: 4px 0 }
+.connected .b-org-node { display: flex; align-items: center; gap: 2px; padding: 2px 0 2px calc(var(--depth, 0) * 16px) }
+.connected .b-org-node label { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer }
+.connected .b-org-toggle { flex: none; width: 20px; height: 22px; padding: 0; border: 0; background: none; color: var(--sub); font-size: 12px; line-height: 1; cursor: pointer }
+.connected .b-org-tree .b-roster { margin: 0 }
+.connected .b-picker .b-roster { margin: 0; max-height: 225px }
+.connected .b-picker .b-roster label { cursor: pointer }
+.connected .b-fields.b-four { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.connected .b-selected { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 }
+.connected .b-chip { position: relative; display: inline-flex; align-items: center; max-width: 100%; padding: 4px 16px 4px 10px; border: 1px solid var(--line); border-radius: 12px; background: #f6f8fb; font-size: 13px; line-height: 1.4 }
+.connected .b-chip-remove { position: absolute; top: -5px; right: -5px; display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 1px solid #c9cfd8; border-radius: 50%; background: #fff; color: #64707d; font-size: 10px; line-height: 1; cursor: pointer }
+.connected .b-chip-remove:hover, .connected .b-chip-remove:focus-visible { border-color: #d9534f; color: #d9534f; outline: none }
+.connected .b-none { color: var(--sub); font-size: 13px }
+@media (max-width: 760px) {
+  .connected .b-picker { grid-template-columns: 1fr }
+  .connected .b-fields.b-four { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
 .connected .phone .b-panel .tools > input[type=search] { width: 100% }

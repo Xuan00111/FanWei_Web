@@ -1,7 +1,8 @@
 import {request,e,b,enc,tools,field,area,check,date,card,reload,toast} from './ui.js'
 import {noticeKey,noticeNames} from './admin.js'
 
-const steps=['项目与题本','被评人','人数与权重','异常规则','通知','报告读者','核对发布']
+const steps=['项目与题本','被评人','人数与权重','异常规则','通知','报告读者']
+const lastStep=steps.length
 const toggles={check_speed:'作答过快',check_uniform:'同分比例过高',check_missing:'无法评价比例过高'}
 const inputs=el=>Array.from(el.querySelectorAll('input[name],select[name],textarea[name]'))
 function snapshot(el){
@@ -26,13 +27,13 @@ export async function wizard(ctx){
   const dirty=()=>!!form() && baseline!==version()
   guards.register(()=>!pending&&!dirty())
   function show(n){
-    step=Math.min(7,Math.max(1,Number(n)))
+    step=Math.min(lastStep,Math.max(1,Number(n)))
     current.querySelectorAll('[data-phase]').forEach(el=>el.hidden=Number(el.dataset.phase)!==step)
     current.querySelectorAll('.step-nav button').forEach((el,i)=>el.classList.toggle('primary',i+1===step))
     current.querySelector('[data-act=prevStep]').hidden=step===1
-    current.querySelector('[data-act=nextStep]').hidden=step===7
+    current.querySelector('[data-act=nextStep]').hidden=step===lastStep
     current.querySelector('[data-act=storePartial]').hidden=locked
-    if(step===7){
+    if(step===lastStep){
       const node=form(), f=new FormData(node)
       const bank=node.querySelector('[name=bank]').selectedOptions[0]?.textContent
       current.querySelector('#finalReview').innerHTML=window.App.kv([
@@ -75,7 +76,7 @@ export async function wizard(ctx){
   })
   function list(){
     return drafts.length?card('未完成的向导',ctx.grid(['名称','进度','暂存时间','操作'],drafts.map(d=>[
-      e(d.fields.name||'未命名项目'),e(steps[d.step-1]),date(d.updated),b('继续填写','resumeDraft',d.id)+b('删除草稿','removeDraft',d.id)]))):''
+      e(d.fields.name||'未命名项目'),e(steps[Math.min(d.step,lastStep)-1]),date(d.updated),b('继续填写','resumeDraft',d.id)+b('删除草稿','removeDraft',d.id)]))):''
   }
   function open(container,mode,source){
     current=container
@@ -105,8 +106,8 @@ export async function wizard(ctx){
     headings.forEach((h,i)=>h.textContent=steps[i])
     reader.querySelector('summary').textContent='报告读者预设（可选）'
     reader.open=true
-    controls.dataset.phase='7'
-    el.insertAdjacentHTML('beforeend','<section data-phase="7" id="finalReview"></section>')
+    controls.dataset.phase=String(lastStep)
+    el.insertAdjacentHTML('beforeend','<section data-phase="'+lastStep+'" id="finalReview"></section>')
     el.insertAdjacentHTML('beforebegin','<div class="step-nav">'+steps.map((title,i)=>b((i+1)+' '+title,'stepTo',i+1)).join('')+'</div>')
     el.insertAdjacentHTML('afterend',tools(b('上一步','prevStep'),b('下一步','nextStep',null,'primary'),b('暂存并继续','storePartial')))
     if(!source)el.elements.namedItem('max').value=params.data.max_raters
