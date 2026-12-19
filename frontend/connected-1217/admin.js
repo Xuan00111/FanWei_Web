@@ -54,9 +54,11 @@ export async function settings(ctx){
   const services=admin?card('渠道配置检查','<p>检查本机是否填写了所需配置。此操作不会向外部服务发送请求。</p>'+
     [['sso','单点登录'],['roster','组织同步'],['delivery','OA 待办'],['email','邮件'],['ai','报告模型']].map(([k,v])=>
       tools(b('检查'+v,'checkService',k),'<span aria-live="polite"></span>')).join('')):''
+  const mode=(key,label,data)=>select(key,label,[['optional','显示 · 可选'],['required','显示 · 必填'],['hidden','隐藏 · 使用预设值']],data[key]||'optional')
   return tools(link('报告模板','templates','','','btn'),link('消息投递','deliveries','','','btn'),link('用户与权限','users','','','btn'))+
-    controls+services+'<h2>默认通知模板</h2><div class="live-columns">'+codes.map((k,i)=>card(noticeNames[k]+' <small>V'+defaults[i].revision+'</small>',
-      field('title','标题',defaults[i].data.title,'maxlength="80"')+area('message','正文',defaults[i].data.message,500)+
+    controls+services+'<h2>默认通知模板</h2><p>这些设置用于新建项目。保存后，已有项目仍沿用原来的通知内容。</p><div class="live-columns">'+codes.map((k,i)=>card(noticeNames[k]+' <small>V'+defaults[i].revision+'</small>',
+      field('title','标题',defaults[i].data.title,'maxlength="80"')+mode('title_mode','新建项目时的标题',defaults[i].data)+
+      area('message','正文',defaults[i].data.message,500)+mode('message_mode','新建项目时的正文',defaults[i].data)+
       tools(b('保存模板','saveNotice',k,'primary')))).join('')+'</div>'
 }
 
@@ -83,6 +85,58 @@ export async function users({id,user,roles,action,grid}){
     card('人员权限',grid(['姓名','部门','角色','操作'],rows.map(u=>[e(u.name),e(u.department),e(roles[u.role]),user.role==='admin'?link('导出限制','users',u.id):'只读'])))
 }
 
+export function reminderDays(text) {
+  const days=[...new Set(text.split(/[,，\s]+/).filter(Boolean).map(Number))]
+  if(days.length>10||days.some(day=>!Number.isInteger(day)||day<1||day>30))
+    throw new Error('每类最多填 10 个天数，请输入 1 到 30 之间的整数')
+  return days
+}
+
+async function autoNotices(ctx, base, project) {
+  const url=base+'/reminder-schedule'
+  const config=await request(url)
+  const channels=[['off','停用'],['inbox','仅站内'],['oa',ctx.flags.demo?'站内 + OA（模拟）':'站内 + OA']]
+  const events={launch:'项目启动 · 待指定主管',release:'发卷 · 各评价人',anomaly:'异常答卷 · 项目 HR',
+    assignment:'催指定 · 未完成指定的主管',answer:'催作答 · 未交卷评价人'}
+  const scope={up:'上级',peer:'平级',down:'下属',self:'自评'}
+  const keys=Object.keys(events).map(k=>k+'_channel')
+  const timingHint=project.status==='closed'?'项目已关闭，自动催办暂停。':
+    !project.end_at?'当前项目没有截止时间。设置截止时间后，才能启用每日催办或提前提醒。':''
+  ctx.main.addEventListener('input',ev=>{
+    if(ev.target.closest('#autoNotices'))ctx.main.querySelector('[data-saved]').textContent='有未保存的修改'
+  })
+  ctx.action('saveAutoNotices',async(_,el)=>{
+    const form=dataFor(el)
+    const values={...Object.fromEntries(keys.map(k=>[k,form.get(k)])),
+      assignment_daily:form.has('assignment_daily'),answers_daily:form.has('answers_daily'),
+      days_before:reminderDays(form.get('days_before')),assignment_days_before:reminderDays(form.get('assignment_days_before')),
+      local_hour:form.get('local_hour')===''?null:Number(form.get('local_hour')),
+      cooldown_hours:Number(form.get('cooldown_hours')),answer_relations:form.getAll('answer_relations')}
+    if(!values.answer_relations.length)throw new Error('请至少选择一种催作答关系')
+    const panel=el.closest('.live-form')
+    const invalid=panel.querySelector(':invalid')
+    if(invalid)return invalid.reportValidity()
+    panel.inert=true
+    try{
+      const saved=await request(url,'PUT',values)
+      for(const key of ['days_before','assignment_days_before'])
+        panel.querySelector('[name="'+key+'"]').value=saved[key].join(',')
+      panel.querySelector('[data-saved]').textContent='策略已保存，后续触发时生效'
+    }finally{panel.inert=false}
+  })
+  return card('自动通知策略','<p>每类通知可单独设置渠道。停用通知后，待办任务仍会保留。</p>'+
+    '<div class="live-columns">'+Object.entries(events).map(([k,title])=>select(k+'_channel',title,channels,config[k+'_channel']||'oa')).join('')+'</div>'+
+    '<h4>自动催办时间与范围</h4>'+(timingHint?'<p class="live-note">'+timingHint+'</p>':'')+
+    '<p>提前天数用逗号分隔，每类最多 10 个，范围为 1 至 30 天。留空且不勾选每日催办时，不自动催办。手动和自动催办共用同一间隔。</p>'+
+    '<div class="live-columns">'+field('assignment_days_before','催指定 · 提前天数',(config.assignment_days_before||[]).join(','))+
+    field('days_before','催作答 · 提前天数',config.days_before.join(','))+
+    field('local_hour','北京时间（0–23 时，留空不限）',config.local_hour??'','type="number" min="0" max="23"')+
+    field('cooldown_hours','催办间隔（24–168 小时）',config.cooldown_hours??24,'type="number" min="24" max="168" required')+'</div>'+
+    tools(check('assignment_daily','每日催指定',config.assignment_daily),check('answers_daily','每日催作答',config.answers_daily))+
+    tools('自动催作答对象',...Object.entries(scope).map(([k,label])=>check('answer_relations',label,!config.answer_relations||config.answer_relations.includes(k),k)))+
+    tools(b('保存自动策略','saveAutoNotices',null,'primary'),'<span role="status" data-saved></span>'),'autoNotices')
+}
+
 export async function notify(ctx){
   const {project:p,menu}=scoped(ctx,await request('/projects'))
   const {action,flags}=ctx
@@ -90,6 +144,10 @@ export async function notify(ctx){
   if(!p)return nav+menu
   const base='/projects/'+enc(p.id)
   const t=p.notice_templates
+  const defaults=p.task_message_defaults||{}
+  const relations={task_down:'下属评价上级',task_peer:'同级互评',task_up:'上级评价下属',task_self:'本人自评'}
+  const relationFields=Object.entries(relations).map(([key,label])=>
+    area(key,label,t[key]||defaults[key],500)).join('')
   let preview
   const payload=el=>{
     const f=dataFor(el)
@@ -109,23 +167,36 @@ export async function notify(ctx){
     el.closest('[data-preview]').textContent='已发送 '+sent.sent+' 人，批次 '+sent.batch_id
   })
   action('saveProjectNotice',async(_,el)=>{
-    await request(base+'/templates','PUT',Object.fromEntries(dataFor(el)))
-    toast('已更新项目模板')
+    const values=Object.fromEntries(dataFor(el))
+    for(const key of Object.keys(relations)){
+      values[key]=values[key].trim()
+      if(values[key]===defaults[key])values[key]=''
+    }
+    const saved=await request(base+'/templates','PUT',values)
+    for(const key of Object.keys(relations)){
+      el.closest('.live-form').querySelector('[name="'+key+'"]').value=saved[key]||defaults[key]||''
+    }
+    toast('项目模板已保存，后续发送时生效')
   })
   action('remindAll',async(_,el)=>{
     const f=dataFor(el)
-    if(!confirm('确认催办该项目仍未提交的答卷？24 小时内已催办的将跳过。'))return
+    if(!f.has('channel'))throw new Error('请至少选择一个催办渠道')
+    if(!confirm('确认催办该项目仍未提交的答卷？项目催办间隔内已提醒的将跳过。'))return
     const result=await request(base+'/remind','POST',{note:f.get('note'),channels:f.getAll('channel')},{idempotencyKey:operationKey()})
     el.closest('.card').querySelector('[data-result]').textContent='已排队 '+result.queued+' 项，跳过 '+result.skipped+' 项'
   })
-  return nav+menu+card('手工站内通知',
+  return nav+menu+await autoNotices(ctx,base,p)+card('手工站内通知',
     select('target','发送范围',[['pending','未交卷评价人'],['managers','待指定的上级'],['subjects','所有被评人'],['selected','勾选的被评人']])+
     '<details><summary>勾选被评人</summary><div class="live-list">'+p.participants.map(u=>check('person',u.name+' · '+u.department,false,u.id)).join('')+'</div></details>'+
     field('title','标题',t.reminder_title||'测评提醒','maxlength="80"')+area('message','正文',t.reminder||'请在截止时间前处理待办。')+
     tools(b('预览收件人','previewNotice',null,'primary'))+'<div data-preview aria-live="polite"></div>')+
     card('答卷催办',tools(check('channel','OA',true,'oa'),flags.demo?check('channel','邮件（仅演练）',false,'email'):'')+
       area('note','补充说明','',500)+tools(b('催办未交答卷','remindAll'),link('按人催办','progress','',p.id),'<span data-result></span>'))+
-    card('当前项目通知模板','<div class="live-columns">'+Object.entries(noticeNames).map(([k,label])=>
-      '<div>'+field(k+'_title',label+'标题',t[k+'_title'],'maxlength="80"')+area(noticeKey(k),'正文',t[noticeKey(k)],500)+'</div>').join('')+
+    card('当前项目通知模板','<h4>发卷与催答卷 · 按评价关系设置正文</h4>'+
+      '<p>可插入 {被评价人}、{项目名}、{截止时间}。系统自动附上轮次。清空后保存可恢复默认正文，已发消息保持不变。</p>'+
+      '<div class="live-columns">'+relationFields+'</div><h4>标题与通用内容</h4>'+
+      '<div class="live-columns">'+Object.entries(noticeNames).map(([k,label])=>
+      '<div>'+field(k+'_title',label+'标题',t[k+'_title'],'maxlength="80"')+area(noticeKey(k),
+        k==='task'||k==='reminder'?'附加说明（接在关系正文后）':'正文',t[noticeKey(k)],500)+'</div>').join('')+
       '</div>'+tools(b('保存项目模板','saveProjectNotice',null,'primary')))
 }

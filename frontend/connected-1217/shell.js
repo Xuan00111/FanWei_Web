@@ -9,7 +9,7 @@ import { request, e, b, toast, link, date, options, stat, card, table, tools, pa
 import { settings, users, notify } from './admin.js'
 import { plans, archives, changes } from './development.js'
 import { compare, templates, detail, jobs, listing } from './results.js'
-import { catalog, overview, progress, rules, scores, inventory } from './projects.js'
+import { catalog, overview, progress, reviewRelations, rules, scores, inventory } from './projects.js'
 import {tasks} from './overview.js'
 
 const roles={employee:'员工', manager:'上级', hr:'测评管理员', admin:'超级管理员'}
@@ -119,7 +119,7 @@ export async function start(env){
   const views={inbox:home,tasks:assessment,todo:assessment,survey:assessment,me:mine,reports:listing,
     'my-report':detail,idp:plans,history:compare,compare,team:compare}
   if(user.role==='manager'){views.talent=talent;labels.talent='团队九宫格'}
-  if(staff)Object.assign(views,{projects:overview,relations:progress,progress,model:catalog,qbank:catalog,
+  if(staff)Object.assign(views,{projects:overview,relations:reviewRelations,progress,model:catalog,qbank:catalog,
     'rel-hr':assessment,scores,people:organization,deliveries:organization,audit:organization,users,
     notify,settings,rules,changes,talent,templates,archives,jobs,import:inventory,export:compare})
   const guards=createLeaveGuards()

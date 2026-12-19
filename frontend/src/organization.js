@@ -4,6 +4,31 @@ import { readRoster, rosterHint } from './roster.js'
 
 const clock = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'medium'})
 const localTime = value => value ? clock.format(new Date(value)) : '—'
+const channelNames = {oa:'OA',email:'邮件',inbox:'站内',off:'已停用'}
+const eventNames = {task_create:'发卷',task_reminder:'催作答',task_complete:'答卷提交',task_cancel:'撤回问卷',
+  relation_assignment:'指定评价人',relation_exemption_review:'名单审核',anomaly_review:'异常答卷',report_release:'报告开放',notice:'项目通知'}
+
+function deliveryName(row) {
+  if (row.kind === 'task_reminder' && row.id.startsWith('extension:')) return '延期通知'
+  if (row.kind === 'relation_assignment' && row.id.startsWith('relation-remind:')) return '催指定'
+  return eventNames[row.kind] || row.kind
+}
+
+function reminderLinks(page, filters) {
+  const project = page === 'deliveries' ? filters.get('project')
+    : ['催办','每日'].includes(filters.get('action')) && filters.get('reference')?.split('/')[0]
+  if (!project) return ''
+  const links = [
+    ['返回进度看板', {page:'progress',project}],
+    ['项目催办记录', {page:'audit',action:'催办',reference:project}],
+    ['每日提醒记录', {page:'audit',action:'每日',reference:project}],
+    ['催作答与延期投递', {page:'deliveries',event:'task_reminder',project}],
+    ['指定与催指定投递', {page:'deliveries',event:'relation_assignment',project}],
+    ['本项目全部投递记录', {page:'deliveries',project}],
+  ]
+  return '<div class="tools">'+links.map(([label,params])=>
+    `<a class="btn" href="?${window.App.esc(new URLSearchParams(params).toString())}">${label}</a>`).join('')+'</div>'
+}
 
 export async function organization({ page, user, roles, action, grid, status, main, live }) {
   const { esc, btn, toast } = window.App
@@ -24,10 +49,11 @@ export async function organization({ page, user, roles, action, grid, status, ma
   const params = new URLSearchParams(filters)
   if (back) params.set('before', back)
   const rows = await request('/' + page + (params.size ? '?' + params : ''))
+  const shortcuts = live ? reminderLinks(page, filters) : ''
   if (page === 'audit') {
     const more = rows.length === 150 ? auditLink(filters, rows.at(-1).id, '更早记录') : ''
     const download = live ? `<a class="btn" href="/api/audit/export.csv?${esc(params)}" download>导出当前页</a>` : ''
-    return search + download + '<p>日志时间均为北京时间（UTC+8）</p>' + grid(['时间', '操作人', '操作', '对象', '详情'], rows.map(r =>
+    return shortcuts + search + download + '<p>日志时间均为北京时间（UTC+8）</p>' + grid(['时间', '操作人', '操作', '对象', '详情'], rows.map(r =>
       [localTime(r.created_at), r.actor, r.action, r.reference, r.detail].map(esc))) + (back ? auditLink(filters, null, '最新记录') : '') + more
   }
   if (page === 'deliveries') {
@@ -39,8 +65,9 @@ export async function organization({ page, user, roles, action, grid, status, ma
     const info = await request('/integrations/status')
     const readiness = `<div class="card">报告模型 · ${info.ai_enabled && info.ai_configured ? '已配置，待验证' : '模板模式'}
      　 OA 投递 · ${info.delivery_configured ? '已配置，待验证' : info.demo ? '模拟' : '未配置'}</div>`
-    return readiness + search + grid(['创建时间', '通知', '接收人', '任务 / 作答轮次', '状态', '投递尝试次数', '报告 / 批次', '操作'], rows.map(r =>
-      [esc(localTime(r.created_at)), esc(r.kind) + (live ? '<br>' + (r.channels || []).map(c=>esc(({oa:'OA',email:'邮件',inbox:'站内'})[c]||c)).join(' / ') : ''), esc(r.recipient_id),
+    return shortcuts + readiness + search + grid(['创建时间', '通知', ...(live ? ['渠道'] : []), '接收人', '任务 / 作答轮次', '状态', '投递尝试次数', '报告 / 批次', '操作'], rows.map(r =>
+      [esc(localTime(r.created_at)), live ? esc(deliveryName(r)) : esc(r.kind),
+        ...(live ? [(r.channels || []).map(c=>esc(channelNames[c]||c)).join(' / ') || '—'] : []), esc(r.recipient_id),
         esc([r.task_id, r.attempt ? '第 ' + r.attempt + ' 轮' : ''].filter(Boolean).join(' / ') || '—'),
         status(r.status), esc(r.attempts),
         esc([r.report_id, r.batch_id].filter(Boolean).join(' / ') || '—'),

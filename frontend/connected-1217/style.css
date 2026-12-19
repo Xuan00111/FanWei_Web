@@ -58,3 +58,32 @@ body[data-device=mobile] #app.platform .login-wrap{align-items:flex-start}
 body[data-device=mobile] .live .live-columns{grid-template-columns:minmax(0,1fr)}
 body[data-device=mobile] .live .phone{max-width:100%;box-shadow:none}
 @media(max-width:900px){.live .topbar .demo-flag,.live .topbar .avatar{display:none}.live .live-stats{grid-template-columns:1fr 1fr}}
+.live .relation-group{margin:12px 0 16px;padding:12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.live .relation-group h4{margin:0 0 8px}
+.live .b-panel #bCandidate{width:min(100%,22rem)}
+.live .b-panel :is(#bScopeDept,#bState){width:auto;max-width:min(100%,18rem)}
+.live .relation-weights,.live #pickFilters{background:var(--bg);border-radius:8px;padding:12px 16px}
+.live #pickFilters .pick-tree{max-height:180px;overflow:auto;margin:8px 0;padding:8px 12px;background:white;border:1px solid var(--line);border-radius:6px}
+.live .pick-tree details>div{padding-left:18px}
+.live .pick-tree label{display:block;padding:4px 0;cursor:pointer}
+.live .pick-tree summary label{display:inline-block}
+.live #pickFilters label{font-weight:400}
+.live #pickFilters .tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.live #pickFilters input:is([type=checkbox],[type=radio]){accent-color:var(--brand);padding:0;width:auto}
+.live #pickCount,.live [data-saved]{color:var(--text-2);font-size:13px}
+.live #pickPreview>span{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;background:white;border:1px solid var(--line);padding:5px 9px;border-radius:6px;overflow-wrap:anywhere}
+.live #pickPreview .btn{color:var(--brand);padding:3px 6px}
+.live .return-reason,.live .appeal-record{white-space:pre-wrap;overflow-wrap:anywhere}
+.live #autoNotices h4{margin:6px 0 0}
+.live #autoNotices .live-columns{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.live #autoNotices .tools{margin:0}
+.live #autoNotices .tools label{display:flex;align-items:center;gap:4px}
+.live #autoNotices .live-note{padding:8px 10px;background:var(--bg);border-radius:6px}
+.live #reopenProject input{display:block;margin:6px 0;width:100%}
+
+#bProject :is(#bDept,#bPosition,#bSearch) {
+  flex: 0 1 auto; width: auto; max-width: min(100%, 18rem); min-width: 9rem;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#bProject #bSearch { width: 14rem; }
+#bProject label[hidden] { display: none; }
