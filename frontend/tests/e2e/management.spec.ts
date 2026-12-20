@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test'
+import {test,expect,type Locator,type Page} from '@playwright/test'
 
 const btn=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
 async function view(page:Page,route:string){
@@ -37,6 +37,28 @@ test('郑HR从消息和评价关系名单进入同一份豁免申请，返回时
   await crumb.click()
   await expect(page.getByLabel('切换测评项目')).toHaveValue('P2026-T')
 })
+test('从侧栏进入评价关系，刷新后名单和批量核对里的审核豁免按钮仍显示白字',async({page})=>{
+  await view(page,'inbox')
+  await page.locator('.s-nav').getByRole('link',{name:'评价关系',exact:true}).click()
+  await expect(page).toHaveURL(/\/app\/\?page=relations$/)
+  const reviews=page.locator('.mx-rels [data-act=reviewList]')
+  const brand=await btn(page,'批量催办').evaluate(el=>getComputedStyle(el).backgroundColor)
+  async function checkReviews(buttons:Locator){
+    await expect(buttons).toHaveText(['审核豁免','审核豁免'])
+    for(const button of await buttons.all()){
+      await expect(button).toHaveCSS('background-color',brand)
+      await expect(button).toHaveCSS('color','rgb(255, 255, 255)')
+      await button.hover()
+      await expect(button).toHaveCSS('color','rgb(255, 255, 255)')
+    }
+  }
+  await checkReviews(reviews)
+  await page.mouse.move(0,0)
+  await page.reload()
+  await checkReviews(reviews)
+  await btn(page,'批量核对').click()
+  await checkReviews(page.locator('dialog [data-act=reviewList]'))
+})
 test('电脑端评价关系可核对豁免、组织范围及指定催办',async({page})=>{
   await view(page,'relations')
   await expect(page.locator('.mx-rels tbody tr')).toHaveCount(10)
@@ -45,8 +67,6 @@ test('电脑端评价关系可核对豁免、组织范围及指定催办',async(
   await expect(listLinks.first()).toHaveText('查看名单')
   await expect(page.locator('.mx-rels td:last-child a + svg')).toHaveCount(0)
   const review=page.locator('[data-act=reviewList][data-arg=u6]')
-  await expect(review).toHaveText('审核豁免')
-  await expect(review).toHaveCSS('color','rgb(255, 255, 255)')
   await page.locator('[data-act=relationMore][data-arg=u6]').click()
   await expect(page.locator('.mx-extra')).toContainText('平级')
   await review.click()

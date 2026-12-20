@@ -23,9 +23,12 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False, stdin:
             del os.environ[key]
     data.mkdir(exist_ok=True, parents=True)
     url = f"http://127.0.0.1:{port}"
+    # The launcher and links generated for new review tasks must use the same
+    # entry. A cached /?page=... can load without ever reaching our redirect.
+    ui_root = "/app/"
     # Keep any previous local trial intact. This comparison dataset has its own database.
     os.environ.update(DATABASE_URL="sqlite:///" + (data / "demo.sqlite3").resolve().as_posix(),
-                      DEMO_MODE="true", COOKIE_SECURE="false", PUBLIC_URL=url)
+                      DEMO_MODE="true", COOKIE_SECURE="false", PUBLIC_URL=url + ui_root)
     sys.path.insert(0, str(ROOT / "backend"))
     import uvicorn
     from fastapi.responses import FileResponse, RedirectResponse
@@ -53,8 +56,6 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False, stdin:
     # A previous ZIP can have the same HTML size and timestamp, hence the same
     # static-file ETag. Start outside the old browser cache and keep query links
     # there. Serve the two small documents unconditionally, even on a reload.
-    ui_root = "/app/"
-
     async def entry(request):
         mobile = request.url.path.endswith("/mobile.html")
         target = ui_root + ("mobile.html" if mobile else "")
