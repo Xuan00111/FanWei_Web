@@ -120,7 +120,7 @@ async function workspace(ctx,teamView){
     const cmp=new URLSearchParams({page:'compare',project:p.id})
     if(ids.length)visibleReports().slice(0,6).forEach(r=>cmp.append('person',r.subject_id))
     main.innerHTML=`<div class="s-row"><h2>筛选条件</h2><small>${staff?'项目范围':'本人管理范围'} · ${people.length} 人</small>
-    <div class="s-tools s-right">${staff?link('导出匿名统计','export','',p.id,'btn'):''}<a class="btn primary" href="?${e(cmp)}">进入对比分析</a></div></div>
+    <div class="s-tools s-right">${staff?`<a class="btn" href="?page=compare&amp;group=project&amp;project=${enc(p.id)}">导出匿名统计</a>`:''}<a class="btn primary" href="?${e(cmp)}">进入对比分析</a></div></div>
     ${filterPanel()}<div class="s-row"><b>符合条件 ${matched().length} 人</b>${matched().slice(0,6).map(r=>badge(r.subject,'gray')).join(' ')}
     <small>${day(p.start_at)} 至 ${day(p.end_at)}　·　${e(p.bank_id)}</small>${staff?link('项目详情','projects','',p.id,'s-right'):''}</div>
     ${tabGroup(modes.map(k=>[k,k]),mode,'mode')}

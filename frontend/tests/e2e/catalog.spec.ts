@@ -160,7 +160,7 @@ test('题本操作直接显示，侧栏展开及窄屏均可操作，取消停�
   const list=page.locator('#bankVersions')
   const row=list.getByRole('row').filter({has:page.locator('[data-act=viewBank][data-arg=QB-LEAD-V10]')})
   await expect(list.locator('summary')).toHaveCount(0)
-  await expect(row.getByRole('group').getByRole('button')).toHaveText(['查看题目','预览','复制为新版本','停用','删除'])
+  await expect(row.getByRole('group').getByRole('button')).toHaveText(['预览','复制为新版本','停用','删除'])
   for(const width of [1440,1240,1161,1024,900]){
     await page.setViewportSize({width,height:900})
     const clipped=await list.evaluate(el=>Array.from(el.querySelectorAll('.s-scroll, .ct-bank-actions, .ct-bank-actions button'))
@@ -173,4 +173,7 @@ test('题本操作直接显示，侧栏展开及窄屏均可操作，取消停�
   await row.getByRole('button',{name:'停用',exact:true}).click()
   await expect(row).toContainText('已启用')
   expect(updates).toEqual([])
+  await row.getByRole('link',{name:'通用领导力360题本'}).click()
+  await expect(page.locator('[name=bank]')).toHaveValue('QB-LEAD-V10')
+  await expect(page.locator('.ct-items')).toBeVisible()
 })

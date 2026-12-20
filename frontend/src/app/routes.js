@@ -33,6 +33,7 @@ export function sectionFor(page, role, mobile) {
   if ((staff || role === 'manager') && ['team', 'compare'].includes(page)) return 'shared'
   if (!staff) return null
   if (page === 'projects') return 'shared'
+  if (page === 'export') return 'operations'
   if (!Object.hasOwn(staffPages, page)) return null
   return mobile ? 'mobile' : staffPages[page]
 }

@@ -1,8 +1,6 @@
-import * as dom from '../shared/dom.js'
 import {reports} from './reports.js'
-import {answerExport} from '../management/answerExport.js'
 import {readerControls,readPreset,readerInput} from './readerRules.js'
-import {request,enc,e,b,date,field,check,area,select,card,tools,link,reload,dataFor,scoped,empty,toast} from '../shared/forms.js'
+import {request,enc,e,b,date,field,check,area,card,tools,link,reload,dataFor,scoped,empty,toast} from '../shared/forms.js'
 
 function heading(t){
   return t?`<section class="card live-hero" style="border-color:${e(t.color)}"><h3 style="color:${e(t.color)}">${e(t.title)}</h3><p class="narrative">${e(t.intro)}</p></section>`:''
@@ -122,54 +120,4 @@ export async function detail(ctx){
       (rule.editable?readerControls(rule.rule,roster,u=>u.name+' · '+u.department).replace('5　','').replace('发布后锁定可选范围。','变更不会自动授予权限。')+
         tools(b('设为独立预设','setLocalRule','set'),rule.override?b('恢复继承','setLocalRule','inherit'):''):
         '<p>已存在授权记录或报告已开放。如需变更，请核对授权名单。</p>'))+card('生成记录',events(ctx,logs))
-}
-
-export async function compare(ctx){
-  const {query,page,staff,user,action,grid}=ctx
-  const history=page==='history', exporting=page==='export'
-  const [all,managed]=await Promise.all([request('/reports'),exporting?request('/projects'):[]])
-  const published=all.filter(r=>r.status==='published'&&(!history||r.subject_id===user.id))
-  const names=new Map(published.map(r=>[r.project_id,r.project]))
-  const subjects=new Map(published.map(r=>[r.subject_id,r.subject]))
-  const chosen=query.getAll('project').filter(Boolean)
-  const included=chosen.length?chosen:[...names.keys()]
-  const group=history?'person':query.get('group')||(page==='team'?'department':'project')
-  const people=history?[user.id]:query.getAll('person')
-  const payload={group,people,projects:included,dimensions:query.getAll('dimension')}
-  const data=await request('/analytics/comparisons','POST',payload)
-  const title={project:'项目',department:'部门',position:'岗位',person:'人员'}
-  if(exporting)delete title.person
-  const filter=history?'':`<form class="card live-form"><input type="hidden" name="page" value="${e(page)}">
-    <div class="tools">${select('group','统计分组',Object.entries(title),group)}
-    <button class="btn primary" type="submit">更新对比</button>${link('重置筛选',page)}</div>
-    <details><summary>选择项目、人员及能力项</summary><div class="live-columns">
-    ${[['project','项目',names,chosen],['person','被评人',subjects,people],
-      ['dimension','能力项',new Map(published.flatMap(r=>Object.keys(r.score.dimensions).map(k=>[k,k]))),payload.dimensions]]
-      .map(([key,label,list,current])=>'<div><h4>'+label+'</h4><div class="live-list">'+
-        [...list].map(([v,text])=>check(key,text,current.includes(v),v)).join('')+'</div></div>').join('')}</div></details></form>`
-  action('exportStats',async(kind,el)=>{
-    const summary=kind&&kind!=='scores'
-    const body=summary?{kind,projects:[dataFor(el).get('summaryPid')]}:payload
-    const row=await request(summary?'/exports':'/analytics/exports','POST',body)
-    const result=await request('/exports/'+enc(row.id))
-    el.closest('.tools').querySelector('span').innerHTML=`<a href="/api/exports/${enc(row.id)}?download=true" download>下载 CSV</a> · ${e(result.watermark)}`
-  })
-  const format=value=>value==null?'—':Number(value).toFixed(2)
-  const summary=exporting&&managed.length?card('项目统计',select('summaryPid','选择项目',managed.map(p=>[p.id,p.name]),ctx.project)+
-    tools(answerExport(action,el=>dataFor(el).get('summaryPid'),'primary'),'<small>已提交答卷的逐题明细，含被评人编号，不含评价人身份。</small>')+
-    tools(b('报告状态汇总','exportStats','reports'),'<span aria-live="polite"></span>')+
-    '<p class="live-note">报告状态按整个项目汇总，仅列人数和数量。下载时会重新校验经办权限与样本量。</p>'):''
-  const nav=staff&&group!=='person'?tools(b('生成匿名统计文件','exportStats','scores','primary'),'<span aria-live="polite"></span>'):''
-  if(!data.items.length)return summary+filter+empty('当前范围没有已开放且有权查看的报告。')
-  const bands=[...new Set(data.items.map(i=>i.bank))]
-  return summary+(group==='person'?'':heading(data.template))+filter+nav+
-    `<p class="live-note">按题本版本分别展示。${group==='person'?'仅显示已获授权的个人报告。':'有效样本少于 '+data.minimum+' 人或缺少数据的项目显示为 —。'}</p>`+
-    bands.map((bank,index)=>{
-      const items=data.items.filter(r=>r.bank===bank)
-      const labels=items.map(item=>item.project+(group==='project'?'':' · '+item.label))
-      return card('题本 '+(index+1)+' · '+e(bank),items.map((r,i)=>`<div class="live-chart"><b>${e(labels[i])}</b>
-        ${dom.progress((r.overall||0)*20)}<span>${format(r.overall)}</span></div>`).join('')+
-        grid(['项目 / 分组','样本数','综合分',...data.columns.map(e)],items.map((r,i)=>[
-          r.report?link(labels[i],'my-report',r.report):e(labels[i]),r.count,format(r.overall),...data.columns.map(k=>format(r.dimensions[k]))])))
-    }).join('')
 }

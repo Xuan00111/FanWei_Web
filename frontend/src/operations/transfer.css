@@ -11,32 +11,51 @@
 .op .op-card[aria-pressed=true] i{color:white;background:var(--brand);border-color:var(--brand)}
 .op .op-card[data-arg=reports] .s-symbol{background:#ebeff7;color:#536d94}
 .op .op-two .op-card:nth-child(2) .s-symbol{background:#ffede4;color:#a34830}
-.op .op-scopes,.op .op-export-options{display:grid;grid-template-columns:1.35fr 1fr 1fr auto;align-items:end;gap:18px;margin:17px 0 24px}
+.op .op-scopes{display:grid;grid-template-columns:1.5fr 1fr 1fr auto;align-items:end;gap:18px;margin:17px 0 24px}
 .op .op-scopes:has(>small){grid-template-columns:1fr 1.6fr auto;align-items:center}
 .op .op-scopes .subtle{align-self:end;min-height:36px}
-.op .op-export-options{grid-template-columns:1.35fr 1fr 1fr}
-.op .op-segments{display:flex}
-.op .op-segments button{flex:1;padding:6px 12px;border:1px solid #cbd7e5;margin-right:-1px;min-height:36px}
-.op .op-segments button:first-child{border-radius:6px 0 0 6px}
-.op .op-segments button:last-child{border-radius:0 6px 6px 0}
-.op .op-segments button[aria-pressed=true]{position:relative;background:#edf5ff;border-color:#94b8e3;color:var(--brand);font-weight:600}
-.op .op-format{display:flex;align-items:center;gap:8px;min-height:36px;padding:6px 11px;border-radius:6px;background:#f5f7fa;border:1px solid var(--line)}
-.op .op-picker.btn{width:100%;justify-content:space-between;padding-inline:12px;text-align:left}
-.op .op-picker .sx-icon{color:var(--muted)}
+.op .op-picker.btn{width:100%;justify-content:space-between;padding-inline:12px;text-align:left;min-width:0}
+.op .op-picker .sx-icon{color:var(--muted);flex:none}
 .op .op-scopes select{width:100%}
-.op .op-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:54dvh;overflow:auto}
-.op .op-options label{background:#f5f8fc;padding:10px;cursor:pointer;border-radius:5px}
-.op .op-options small{display:inline;margin-left:6px}
-.op .op-out-table :is(th,td){white-space:nowrap;padding:11px 14px}
-.op .op-out-table td:first-child{white-space:normal;min-width:170px}
-.op .op-mean{display:flex;gap:8px;align-items:center;font-variant-numeric:tabular-nums}
-.op .op-mean .s-bar{width:68px;height:5px}
+.op .op-periods{min-width:0;position:relative}
+.op .op-periods summary::-webkit-details-marker{display:none}
+.op .op-periods summary span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.op .op-periods[open] summary{border-color:var(--brand)}
+.op .op-periods[open] summary svg{transform:rotate(180deg)}
+.op .op-period-panel{position:absolute;z-index:12;top:calc(100% + 5px);left:0;width:max(100%,390px);max-width:calc(100vw - 54px);background:#fff;border:1px solid #cbd7e5;border-radius:8px;box-shadow:0 6px 24px #1e446329;padding:10px}
+.op .op-period-panel input[type=search]{width:100%;font-size:13px}
+.op .op-period-list{display:grid;gap:3px;max-height:min(250px,35dvh);overflow:auto;overscroll-behavior:contain;margin:9px 0}
+.op .op-period-list label{position:relative;padding:9px 11px;display:flex;gap:8px;align-items:center;justify-content:space-between;border-radius:5px;cursor:pointer;line-height:1.5}
+.op .op-period-list input{position:absolute;opacity:0;width:1px;height:1px}
+.op .op-period-list label:hover{background:var(--paper)}
+.op .op-period-list label:has(:focus-visible){outline:2px solid #67a0ea;outline-offset:-2px}
+.op .op-period-list .sx-icon{visibility:hidden;flex:none}
+.op .op-period-list label:has(:checked){background:var(--brand);color:white}
+.op .op-period-list :checked~.sx-icon{visibility:visible}
+.op .op-period-panel .s-tools{padding-top:9px;border-top:1px solid var(--line)}
+.op .op-period-panel button:not(.btn){color:var(--brand)}
+.op .op-out-table :is(th,td){padding:12px 14px}
+.op .op-out-table td:first-child{width:40%}
 .op .op-generate{margin:14px 0 24px;border-block:1px solid var(--line);padding:13px 0;color:var(--muted)}
-.op .op-original{padding:16px 0}
-.op main .op-original select{max-width:43%}
+.op .op-generate .sx-icon{vertical-align:middle}
+@media(max-width:800px){
+ #app.sx.op:has(main[data-view=export]){--rail:0px}
+ .sx.op main[data-view=export]{padding:16px 14px 96px}
+ .op .op-scopes,.op .op-scopes:has(>small){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .op .op-scopes>:first-child,.op .op-scopes>small{grid-column:1/-1}
+ .op .op-scopes .subtle{justify-self:start;min-height:24px}
+ .op main[data-view=export] .s-table td{padding:6px 0}
+ .op .op-out-table td:first-child{width:auto}
+ .op .op-generate .s-right,.op .op-generate button{width:100%}
+}
+@media(max-width:540px){
+ .op main[data-view=export] .op-cards{grid-template-columns:1fr}
+ .op main[data-view=export] button.op-card{min-height:65px}
+ .op .op-period-panel{width:100%;max-width:100%}
+ .op .op-period-panel .s-tools{font-size:12px}
+ .op .op-picker.btn{padding-inline:7px;font-size:13px}
+}
 #app.op main .s-heading .op-project select[name=project]{font-size:14px;font-weight:500;color:#334f6f;max-width:365px;line-height:1.6}
-.op .op-preview-more{display:flex;justify-content:flex-end;padding:9px 0 0}
-.op .op-preview-more+.op-note{margin-top:2px}
 .op .op-other summary{display:flex;align-items:center;border:1px solid #cbd7e5;border-radius:6px;padding:4px 10px}
 .op .op-other>div{padding:13px 16px;gap:12px}
 .op .op-drop{border:1px dashed #97b4d4;border-radius:7px;padding:35px 48px;background:#f9fbfe;display:flex;align-items:center;gap:20px;margin:15px 0 12px}
@@ -57,6 +76,6 @@
  .op .op-card .s-symbol{width:33px;height:33px;border-radius:8px}
  .op .op-card .s-symbol svg{width:18px}
  .op .op-card small{font-size:12px}
- .op .op-scopes,.op .op-export-options{gap:13px}
+ .op .op-scopes{gap:13px}
  .op .op-drop{padding:30px}
 }

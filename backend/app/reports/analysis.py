@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import Field
-from sqlalchemy import JSON, select
+from sqlalchemy import JSON, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.platform.auth import admin, current_user, staff
@@ -16,7 +16,7 @@ from app.core.db import Base, database, identifier, timestamp
 from app.reports.development import Material
 from app.platform.directory import DirectoryEntry, identity
 from app.reports.grants import can_read
-from app.core.models import Participant, Project, Report, Score, Task, User
+from app.core.models import EmployeeProfile, Participant, Project, QuestionBank, Report, Score, Task, User
 from app.core.receipts import digest
 from app.reports.templates import active_template
 from app.platform.workspace import Input, Name, Note, config, save_config
@@ -170,6 +170,70 @@ def export_data(db, actor, payload):
 
 def job_info(job):
     return {"id": job.id, "created_at": job.created_at, "watermark": job.watermark, "status": "ready"}
+
+
+class EvaluationScope(Input):
+    projects: list[Name] = Field(min_length=1, max_length=100)
+    department: str = Field(default="", max_length=256)
+    people: list[Name] = Field(default_factory=list, max_length=500)
+
+
+@router.post("/exports/evaluations")
+def evaluations(payload: EvaluationScope, response: Response, preview: bool = True,
+                db: Session = Depends(database), actor: User = Depends(staff)):
+    """Current submissions for manual scoring, independent of report publication."""
+    response.headers["Cache-Control"] = "no-store"
+    if permissions(db, actor)["data"]["export_disabled"]:
+        raise HTTPException(403, "当前账号不能导出测评数据")
+    ids = list(dict.fromkeys(payload.projects))
+    for pid in ids:
+        require_project_staff(db, actor, pid)
+
+    # Only the subject is joined. Neither the rater nor potentially identifying task IDs
+    # are part of the response. Preview never reads answer text.
+    scope = [Task.project_id.in_(ids), Task.status == "submitted"]
+    if payload.people:
+        scope.append(Task.subject_id.in_(payload.people))
+    if payload.department:
+        scope.append(User.department == payload.department)
+    if preview:
+        counts = {pid: {"project_id": pid, "submitted": 0, "valid": 0, "pending": 0, "excluded": 0} for pid in ids}
+        query = (select(Task.project_id, Task.disposition, func.count()).join(User, User.id == Task.subject_id)
+                 .where(*scope).group_by(Task.project_id, Task.disposition))
+        for pid, state, n in db.execute(query):
+            counts[pid]["submitted"] += n
+            counts[pid][state if state in ("valid", "excluded") else "pending"] += n
+        return {"items": list(counts.values())}
+
+    projects = {p.id: p for p in db.scalars(select(Project).where(Project.id.in_(ids)))}
+    banks = {b.id: b for b in db.scalars(select(QuestionBank).where(
+        QuestionBank.id.in_({p.bank_id for p in projects.values()})))}
+    rows = defaultdict(list)
+    query = (select(Task.project_id, Task.subject_id, User.name, User.department, EmployeeProfile.employee_no,
+                    Task.relation, Task.disposition, Task.answers)
+             .join(User, User.id == Task.subject_id).outerjoin(EmployeeProfile, EmployeeProfile.user_id == User.id)
+             .where(*scope).order_by(Task.project_id, Task.subject_id, Task.relation, Task.id))
+    for pid, uid, name, department, number, relation, state, answers in db.execute(query):
+        rows[pid].append({"subject_id": uid, "subject": name, "department": department, "employee_no": number,
+                          "relation": relation, "disposition": state, "answers": answers})
+    if not rows:
+        raise HTTPException(409, "当前范围暂无已提交的答卷")
+    items = []
+    for pid in ids:
+        if not rows[pid]:
+            continue
+        project = projects[pid]
+        bank = banks[project.bank_id]
+        questions = [{k: q.get(k) for k in ("id", "dimension", "kind", "prompt", "role_prompts")} for q in bank.items]
+        items.append({"project_id": pid, "project": project.name, "bank_id": bank.id,
+                      "questions": questions, "responses": rows[pid]})
+        audit(db, actor.id, "导出原始评价数据", pid, f"已提交答卷 {len(rows[pid])} 份")
+    profile = db.get(EmployeeProfile, actor.id)
+    number = (profile.employee_no if profile else None) or actor.id
+    mark = config(db, "watermark")["data"].get("text", "内部资料")
+    result = {"items": items, "watermark": f"{mark} · {actor.name} · {number} · {timestamp()}"}
+    db.commit()
+    return result
 
 
 @router.post("/analytics/exports", status_code=201)

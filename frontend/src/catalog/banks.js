@@ -48,11 +48,11 @@ export function renderPage(ctx,catalog){
   function bankRow(v){
     const refs=references(v),n=v.items.length,scale=v.items.filter(q=>q.kind==='scale').length
     return [
-      `<b>${e(v.name)}</b>${refs.length?b(ico('project')+' '+refs.length+' 个项目引用','bankProjects',v.id,'subtle ct-refs'):''}`,
+      `<a class="ct-bank-title" href="?page=qbank&amp;id=${enc(v.id)}" data-act="viewBank" data-arg="${e(v.id)}" title="查看题目 · ${e(label(v))}">${e(v.name)}</a>${refs.length?b(ico('project')+' '+refs.length+' 个项目引用','bankProjects',v.id,'subtle ct-refs'):''}`,
       ver(v),`<div class="s-tools">${state(v)}${v.draft?'':v.published?'<small>已发布</small>':badge('待发布','warn')}</div>`,
       `<b>${n}</b> <small title="量表题 + 开放题">${scale} + ${n-scale}</small>`,e(v.audience||'通用'),day(v.created_at),
       `<div class="ct-bank-actions" role="group" aria-label="${e(label(v))} 操作">
-        <span>${b('查看题目','viewBank',v.id,'sm')}${n?b('预览','previewBank',v.id,'sm'):''}
+        <span>${n?b('预览','previewBank',v.id,'sm'):''}
           ${b(v.draft?'继续编辑':'复制为新版本','copyBank',v.id,'sm')}</span>
         <span>${publish(v)}${availabilityButton(v,'bank')}
           ${b('删除','deleteBank',v.id,'sm ct-danger',' title="删除题本版本 · '+e(label(v))+'"')}</span>

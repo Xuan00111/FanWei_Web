@@ -122,24 +122,25 @@
 .ct .ct-group .s-heading small{font-size:13px}
 .ct .ct-versions{table-layout:fixed}
 .ct .ct-versions :is(th,td){padding:12px 8px}
-.ct .ct-versions th:first-child{width:17%}
+.ct .ct-versions th:first-child{width:19%}
 .ct .ct-versions th:nth-child(2){width:6%}
-.ct .ct-versions th:nth-child(3){width:13%}
-.ct .ct-versions th:nth-child(4){width:9%}
-.ct .ct-versions th:nth-child(5){width:11.5%}
-.ct .ct-versions th:nth-child(6){width:10.5%}
+.ct .ct-versions th:nth-child(3){width:14%}
+.ct .ct-versions th:nth-child(4){width:10%}
+.ct .ct-versions th:nth-child(5){width:12.5%}
+.ct .ct-versions th:nth-child(6){width:11.5%}
 .ct .ct-versions .s-tools{gap:6px}
 .ct .ct-versions small{white-space:nowrap}
-.ct .ct-versions td:first-child b{display:block;font-weight:500}
+.ct .ct-bank-title{font-weight:500;color:var(--brand);text-decoration:underline;text-underline-offset:3px;text-decoration-color:#b6cce6}
+.ct .ct-bank-title:hover{text-decoration-color:currentColor}
 .ct .ct-versions .ct-refs{display:flex;font-size:12px;color:var(--muted)}
 .ct .ct-versions .ct-refs .sx-icon{width:14px;height:14px}
 .ct .ct-versions .ct-updated td{background:#f1f7fe}
 .ct .ct-bank-actions,.ct .ct-bank-actions>span{display:flex;flex-wrap:wrap;gap:6px}
 .ct .ct-bank-actions .btn{white-space:nowrap;padding:4px 9px}
-.ct .ct-bank-actions [data-act=viewBank]{color:var(--brand);background:#f2f7ff;border-color:#b5cdea}
+.ct .ct-bank-actions [data-act=previewBank]{color:var(--brand);background:#f2f7ff;border-color:#b5cdea}
 .ct .ct-bank-actions .ct-danger{border-color:#edc7c3}
 .ct .ct-bank-actions .ct-danger:hover{border-color:#c45c50;background:#fff3f1}
-.ct .ct-bank-actions [data-act=viewBank]:hover{background:#e2efff;border-color:#87b0e4}
+.ct .ct-bank-actions [data-act=previewBank]:hover{background:#e2efff;border-color:#87b0e4}
 .ct .ct-operations{flex-wrap:nowrap;white-space:nowrap;gap:6px}
 .ct .ct-items td:not(:nth-child(4)){width:12%}
 .ct .ct-items td:nth-child(3){width:19%}
@@ -213,11 +214,9 @@
  .ct .ct-bank-actions .btn{padding-inline:6px}
 }
 @container (max-width:939px){
- .ct .ct-versions th:first-child{width:19%}
  .ct .ct-versions th:nth-child(3){width:10%}
  .ct .ct-versions th:nth-child(5){width:13%}
  .ct .ct-versions th:nth-child(6){width:12%}
- .ct .ct-bank-actions>span{width:100%}
 }
 @container (max-width:799px){
  .ct .ct-versions,.ct .ct-versions tbody{display:block}
@@ -227,5 +226,4 @@
  .ct .ct-versions td:first-child{flex:1 1 60%}
  .ct .ct-versions td:nth-child(n+4):nth-child(-n+6):before{content:attr(data-label) ' ';color:var(--muted)}
  .ct .ct-versions td:last-child{max-width:100%;margin-left:auto;padding-top:2px}
- .ct .ct-bank-actions>span{width:auto}
 }

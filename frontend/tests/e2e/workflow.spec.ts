@@ -360,9 +360,11 @@ test('五个选项在桌面和窄屏等宽等高，分值和文字对齐',async(
 
 test('Excel 回读核对授权 CSV 的每个单元格，拒绝、空表或错误响应不下载',async({page})=>{
   await login(page,'u13')
-  await visit(page,'export&project=P2026-T')
+  await visit(page,'progress&project=P2026-T')
   const path='/api/projects/P2026-T/answers.csv'
   const csv=await (await page.request.get(path)).text()
+  const menu=page.locator('summary[aria-label=导出]')
+  await menu.click()
   const xlsx=page.locator('[data-act=exportAnswerExcel]')
   const pending=page.waitForEvent('download')
   await xlsx.click()
@@ -386,6 +388,7 @@ test('Excel 回读核对授权 CSV 的每个单元格，拒绝、空表或错误
     [{status:200,contentType:'text/html',body:'登录'},'未收到答卷明细'],
   ] as const){
     await page.route('**'+path,route=>route.fulfill(response),{times:1})
+    if(!await xlsx.isVisible())await menu.click()
     await xlsx.click()
     await expect(page.getByText(error,{exact:false})).toBeVisible()
   }

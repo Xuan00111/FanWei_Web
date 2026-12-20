@@ -1,4 +1,5 @@
 import {test,expect,type Page} from '@playwright/test'
+import {readFile} from 'node:fs/promises'
 
 const btn=(page:Page,name:string)=>page.getByRole('button',{name,exact:true})
 async function open(page:Page,view:string){
@@ -42,24 +43,16 @@ test('电脑端导入预览核对员工与不匹配行，修改指标需重新�
   await expect(page.locator('.op-import-table tr').filter({hasText:'本地归档.pdf'})).toContainText('查看报告')
 })
 
-test('电脑端导出切换统计分组与字段，汇总文件只传授权项目范围',async({page})=>{
+test('数据导出只保留原始评价数据和报告状态汇总，汇总文件只传授权项目范围',async({page})=>{
   await open(page,'export&project=P2025')
-  await expect(page.locator('[data-export-preview]')).toContainText('可导出')
-  await expect(page.locator('[data-kinds] button b')).toHaveText(['匿名统计','报告状态汇总'])
-  await expect(btn(page,'匿名统计')).toHaveAttribute('aria-pressed','true')
+  await expect(page.locator('[data-kinds] button b')).toHaveText(['原始评价数据','报告状态汇总'])
+  await expect(btn(page,'原始评价数据')).toHaveAttribute('aria-pressed','true')
   await btn(page,'导出规则').click()
-  await expect(page.getByRole('dialog')).toContainText('人数按被评价者计算')
+  await expect(page.getByRole('dialog')).toContainText('不受报告开放时间')
   await expect(page.getByRole('dialog')).not.toContainText(/关系汇总|进度汇总/)
   await page.locator('dialog header [data-dismiss]').click()
-  await btn(page,'按部门').click()
-  await expect(page.locator('button[data-arg=department]')).toHaveAttribute('aria-pressed','true')
-  await page.locator('[data-act=selectFields]').click()
-  await btn(page,'清空').click()
-  await page.locator('.op-options input').first().check()
-  await btn(page,'确认选择').click()
-  await expect(page.locator('[data-act=selectFields]')).toContainText('已选 1 项')
   await btn(page,'报告状态汇总').click()
-  await expect(btn(page,'按部门')).toBeHidden()
+  await expect(page.getByLabel('部门范围')).toBeHidden()
   const generated=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/api/exports'))
   await btn(page,'生成汇总文件').click()
   expect((await generated).postDataJSON()).toEqual({kind:'reports',projects:['P2025']})
@@ -67,11 +60,62 @@ test('电脑端导出切换统计分组与字段，汇总文件只传授权项�
   await expect(file).toBeVisible()
   const csv=await page.request.get((await file.getAttribute('href'))!)
   expect(await csv.text()).toContain('"未生成","草稿","待审核","待确认","待发送","已开放"')
-  await page.goto('/mobile.html?page=export&project=P2025')
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/mobile.html?page=export&project=P2026')
   await expect(btn(page,'报告状态汇总')).toBeVisible()
-  await expect(btn(page,'生成匿名统计文件')).toBeVisible()
-  await expect(page.getByRole('button',{name:/关系汇总|进度汇总/})).toHaveCount(0)
+  await expect(btn(page,'导出原始评价数据（Excel）')).toBeEnabled()
+  await expect(page.getByRole('button',{name:/关系汇总|进度汇总|生成匿名统计文件/})).toHaveCount(0)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.goto('/?page=export&project=missing')
   await expect(page.locator('main')).toContainText('没有项目权限')
   await expect(page.locator('[data-act=makeExport]')).toHaveCount(0)
+})
+
+test('多选项目按答卷导出实分和开放题，预览不依赖已开放报告',async({page})=>{
+  const calls:string[]=[]
+  page.on('request',r=>{if(r.url().includes('/api/'))calls.push(r.url())})
+  await open(page,'export&project=P2026')
+  await expect(page.locator('[data-export-preview]')).toContainText('可导出')
+  const picker=page.locator('.op-periods')
+  await picker.locator('summary').click()
+  await picker.getByRole('searchbox').fill('P2026-T')
+  const option=picker.locator('label:visible')
+  await expect(option).toHaveCount(1)
+  await option.click()
+  await expect(option).toHaveCSS('background-color','rgb(1, 71, 157)')
+  await btn(page,'确认选择').click()
+  await expect(picker.locator('summary')).toHaveText('已选 2 个项目')
+  await expect(page.locator('[data-export-preview] tbody tr')).toHaveCount(2)
+  expect(calls.some(url=>/\/reports\?|analytics\/comparisons|preview=false/.test(url))).toBe(false)
+  const data=page.waitForResponse(r=>r.url().endsWith('/api/exports/evaluations?preview=false'))
+  const dl=page.waitForEvent('download')
+  await btn(page,'导出原始评价数据（Excel）').click()
+  const result=await (await data).json()
+  const download=await dl
+  expect(download.suggestedFilename()).toBe('原始评价数据-2个项目.xlsx')
+  const bytes=await readFile(await download.path())
+  await page.route('**/verify-workbook.js',route=>route.fulfill({path:'src/shared/workbook.js',contentType:'text/javascript'}))
+  const sheets=await page.evaluate(async raw=>{
+    const {readSheets}=await import('/verify-workbook.js')
+    return (await readSheets(new File([Uint8Array.from(atob(raw),ch=>ch.charCodeAt(0))],'评价.xlsx'))).map(s=>s.rows)
+  },bytes.toString('base64'))
+  expect(sheets).toHaveLength(3)
+  for(const [index,project] of result.items.entries()){
+    const [header,...rows]=sheets[index]
+    expect(header.slice(0,8)).toEqual(['测评项目','项目编号','被评价者','被评价者工号','部门','评价关系','答卷序号','有效状态'])
+    expect(rows).toHaveLength(project.responses.length)
+    for(const [i,r] of project.responses.entries()){
+      expect(rows[i].slice(0,5)).toEqual([project.project,project.project_id,r.subject,r.employee_no||r.subject_id,r.department])
+      expect(rows[i].slice(8,-1)).toEqual(project.questions.map(q=>r.answers[q.id]??''))
+      expect(rows[i].at(-1)).toEqual(result.watermark)
+    }
+  }
+  expect(sheets[2][0]).toContain('自评题干')
+  await page.locator('[data-act=selectMembers]').click()
+  await btn(page,'清空已选').click()
+  await page.locator('[data-person]').first().check()
+  await btn(page,'确认选择').click()
+  await expect(page.locator('[data-act=selectMembers]')).toContainText('已选 1 人')
+  await btn(page,'重置筛选').click()
+  await expect(picker.locator('summary')).not.toHaveText('已选 2 个项目')
 })
