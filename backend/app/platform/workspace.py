@@ -86,6 +86,23 @@ class NoticeTemplate(Input):
     message: str = Field(default="", max_length=500)
 
 
+# The delivery workflow adds the relationship, deadline and any staffing shortfalls.
+DEFAULT_NOTICES = {
+    "task": NoticeTemplate(
+        title="【360测评】邀请您参与《{{项目名称}}》",
+        message="请根据日常工作中的实际表现作答，填完后点击“提交答卷”并确认交卷。\n感谢您的参与和支持！\n{{作答链接}}"),
+    "assignment": NoticeTemplate(
+        title="【360测评】请为下属指定评价人",
+        message="请在 {{截止日期}} 前核对各组人数并提交名单。\n如需申请人数豁免，请说明原因，交 HR 审核。\n{{指定链接}}"),
+    "reminder": NoticeTemplate(
+        title="【360测评】《{{项目名称}}》作答提醒",
+        message="您的问卷尚未提交。请在截止前完成作答并确认交卷。感谢您的支持！\n{{作答链接}}"),
+    "report": NoticeTemplate(
+        title="【360测评】测评报告已开放",
+        message="您好，{{被评价者}}在《{{项目名称}}》中的测评报告已开放，请登录系统查看。\n{{报告链接}}"),
+}
+
+
 def checked(schema, data):
     try:
         return TypeAdapter(schema).validate_python(data).model_dump()
@@ -136,7 +153,7 @@ def save_settings(section: Section, payload: Update, db: Session = Depends(datab
 
 @router.get("/notification-templates/{code}")
 def read_template(code: Code, db: Session = Depends(database), _: User = Depends(staff)):
-    return config(db, "notice:" + code, NoticeTemplate().model_dump())
+    return config(db, "notice:" + code, DEFAULT_NOTICES[code].model_dump())
 
 
 @router.put("/notification-templates/{code}")

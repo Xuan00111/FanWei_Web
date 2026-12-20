@@ -171,12 +171,14 @@ export async function wizard(ctx){
     ctx.root.classList.add('s-editing')
     window.scrollTo(0,0)
     if(!source)el.elements.namedItem('max').value=params.data.max_raters
+    const presets=new Map()
     Object.keys(noticeNames).forEach((k,i)=>{
       for(const [key,value] of [[k+'_title',notices[i].data.title],[noticeKey(k),notices[i].data.message]]){
         const input=el.elements.namedItem(key)
         const mode=locked?'optional':notices[i].data[key.endsWith('_title')?'title_mode':'message_mode']
-        input.value=source&&mode!=='hidden'?source.notice_templates[key]||'':value
+        input.value=source&&mode!=='hidden'?source.notice_templates?.[key]||'':value??''
         if(mode==='hidden')input.closest('label').hidden=true
+        else if(value)presets.set(input,value)
         if(mode==='required'){
           input.required=true
           input.before('（必填）')
@@ -197,16 +199,34 @@ export async function wizard(ctx){
       el.querySelector('[name=bank]').dispatchEvent(new Event('input',{bubbles:true}))
     }
     for(const node of noticesBox.querySelectorAll('[required]'))node.dispatchEvent(new Event('input'))
-    if(!noticesBox.querySelector('label:not([hidden])'))noticesBox.insertAdjacentHTML('afterbegin','<p>本项目使用预设通知，无需填写。</p>')
+    if(!noticesBox.querySelector('label:not([hidden])')){
+      noticesBox.insertAdjacentHTML('afterbegin','<p>本项目使用预设通知，无需填写。</p>')
+    }else{
+      noticesBox.classList.add('b-notices')
+      noticesBox.insertAdjacentHTML('beforebegin',`<div class="b-notice-help">
+        <span>标题和正文可直接修改。系统会在发送时替换双花括号中的字段，发卷和催答卷时还会注明评价对象和截止时间。</span>
+        <button type="button" class="btn subtle sm" hidden>补全空白项</button></div>`)
+      const fill=noticesBox.previousElementSibling.querySelector('button')
+      const blanks=()=>[...presets.keys()].filter(input=>!input.value.trim())
+      const refresh=()=>{fill.hidden=!blanks().length}
+      fill.onclick=()=>{
+        for(const input of blanks()){
+          input.value=presets.get(input)
+          input.dispatchEvent(new Event('input',{bubbles:true}))
+        }
+      }
+      noticesBox.addEventListener('input',refresh)
+      refresh()
+    }
     total()
     baseline=version()
     show(selected?.step||1)
   }
   return {open,html:'<div id="savedDrafts">'+list()+'</div>',
-    pickSubjects(roster,tree,chosen,commit){
+    pickSubjects(roster,tree,chosen,scope,commit){
       const rows=roster.map(u=>{
         const path=[], seen=new Set()
-        let unit=tree.get(u.department_id)
+        let unit=tree.get(scope.deptKey(u))
         while(unit&&!seen.has(unit.id)){
           seen.add(unit.id)
           path.unshift(unit)
@@ -214,7 +234,7 @@ export async function wizard(ctx){
         }
         return {...u,subject_id:u.id,subject:u.name,org_path:path}
       })
-      personPicker(ctx,rows,chosen,commit,500)
+      personPicker(ctx,rows,chosen,commit,500,scope)
     },
     showInvalid(el){show(el.querySelector(':invalid')?.closest('[data-phase]')?.dataset.phase||1)},
     complete(body,values){

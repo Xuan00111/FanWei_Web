@@ -11,6 +11,7 @@ from app.reports import grants
 from app.reports import reader_plans
 from app.core.db import SessionLocal, timestamp, identifier
 from app.platform.integrations import deliver, link_to
+from app.platform.notice_text import notice_text
 from app.core.models import Delivery, Participant, Project, Report, Task, User
 
 def _enqueue_once(db, key, kind, recipient, payload):
@@ -63,10 +64,12 @@ def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
 def notify_report(db, project, report, grant, batch, mode):
     # Each activation has a distinct identity. A retry reuses the stored job.
     grant.notification_id = f"report:{report.id}:{identifier()}"
+    url = link_to("my-report", report.id)
+    title, message = notice_text(project, "report", project.notice_templates.get("report", ""),
+        subject=db.get(User, report.subject_id).name, end=project.end_at, 报告链接=url)
     enqueue(db, grant.notification_id, "report_release", grant.recipient_id, {
         "batch_id": batch, "project_id": project.id, "report_id": report.id, "version": report.version,
-        **({"title": project.notice_templates["report_title"]} if project.notice_templates.get("report_title") else {}),
-        "mode": mode, "message": project.notice_templates.get("report", ""), "url": link_to("my-report", report.id)})
+        **({"title": title} if title else {}), "mode": mode, "message": message, "url": url})
 
 
 def release(db, project, report, actor, mode, batch_id=None, expected_grants=None):

@@ -50,6 +50,30 @@ test('离线包换版后保留双端待办参数，入口不复用旧版 HTML',a
     expect(await again.text()).toContain(path==='/mobile.html'?'data-device="mobile"':'data-device="pc"')
   }
 })
+test('启动时只刷新页面缓存，保留登录、浏览器数据和目标菜单',async({page})=>{
+  await login(page,'u13')
+  const query='?page=talent&project=P2026'
+  const refresh='/app/refresh-cache'+query
+  const first=await page.request.get(refresh,{maxRedirects:0})
+  expect(first.status()).toBe(307)
+  expect(first.headers()['clear-site-data']).toBe('"cache"')
+  expect(first.headers()['cache-control']).toBe('no-store')
+  expect(first.headers().location).toBe('/app/'+query)
+  await page.goto('/app/?page=model')
+  await page.evaluate(()=>{
+    localStorage.setItem('qa.local','kept')
+    sessionStorage.setItem('qa.session','kept')
+  })
+  const target=await page.goto(refresh)
+  expect(target?.headers()['clear-site-data']).toBeUndefined()
+  await expect(page.locator('[data-crumb]')).toHaveText('九宫格配置')
+  await expect(page.locator('.ev-box-list')).toBeVisible()
+  expect(await page.evaluate(()=>[localStorage.getItem('qa.local'),sessionStorage.getItem('qa.session')])).toEqual(['kept','kept'])
+  for(const path of ['/?page=model','/app/','/app/mobile.html','/api/health']){
+    const ordinary=await page.request.get(path,{maxRedirects:0})
+    expect(ordinary.headers()['clear-site-data']).toBeUndefined()
+  }
+})
 test('PC 登录、业务菜单与管理权限均从 FastAPI 读取',async({page})=>{
   const errors:string[]=[]
   page.on('pageerror',e=>errors.push(e.message))

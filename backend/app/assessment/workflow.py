@@ -1,8 +1,6 @@
 """Assessment-owned metadata, staffing rules and task issuance."""
 
 from collections import Counter
-from datetime import datetime, timedelta, timezone
-import re
 
 from fastapi import HTTPException
 from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON, UniqueConstraint, func, select
@@ -11,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.db import Base, identifier, timestamp
 from app.platform.delivery import enqueue
 from app.platform.integrations import link_to
+from app.platform.notice_text import notice_text
 from app.core.models import AnswerArchive, Project, QuestionBank, Task, User
 
 GROUPS = ("up", "peer", "down", "self")
@@ -124,25 +123,24 @@ TASK_MESSAGES = {
     "task_self": "《{项目名}》【{被评价人}】，请完成您的 360 行为自评。截止时间：{截止时间}。",
 }
 
-def task_message(project, task, subject_name, end, *, reminder=False):
+def task_notice(project, task, subject_name, end, *, reminder=False):
     templates = project.notice_templates or {}
     key = "task_" + task.relation
     body = templates.get(key, "").strip() or TASK_MESSAGES[key]
-    extra = templates.get("reminder" if reminder else "task", "").strip()
-    until = (datetime.fromisoformat(end).astimezone(timezone(timedelta(hours=8)))
-             .strftime("%Y-%m-%d %H:%M（北京时间）") if end else "未设置")
-    values = {"被评价人": subject_name, "项目名": project.name, "截止时间": until}
+    code = "reminder" if reminder else "task"
+    extra = templates.get(code, "").strip()
     text = f"第 {task.attempt} 轮 · {body}" + (f"\n{extra}" if extra else "")
     # A shortened custom template must still identify the task in a stand-alone notification.
-    if "{项目名}" not in text:
+    if "{项目名}" not in text and "{{项目名称}}" not in text:
         text += " 项目：《{项目名}》。"
     relation = {"up": "下属", "down": "上级", "peer": "同级", "self": "自评"}[task.relation]
-    if "{被评价人}" not in text or relation not in text:
+    if ("{被评价人}" not in text and "{{被评价者}}" not in text) or relation not in text:
         text += f" 评价对象：{relation}【{{被评价人}}】。"
-    if "{截止时间}" not in text:
+    if "{截止时间}" not in text and "{{截止日期}}" not in text:
         text += " 截止时间：{截止时间}。"
-    # One pass: names and project titles may themselves contain braces.
-    return re.sub(r"\{(被评价人|项目名|截止时间)\}", lambda m: values[m[1]], text)
+    url = link_to("survey", task.id)
+    title, message = notice_text(project, code, text, subject=subject_name, end=end, 作答链接=url)
+    return {"message": message, "url": url, **({"title": title} if title or reminder else {})}
 
 def issue_tasks(db, project: Project, tasks: list[Task]):
     from app.assessment.policy import expiry_map
@@ -157,9 +155,8 @@ def issue_tasks(db, project: Project, tasks: list[Task]):
         end = max(project.end_at or "", extensions.get(task.id, ""))
         enqueue(db, f"task:{task.id}:{task.attempt}", "task_create", task.rater_id, {
             "task_id": task.id, "project_id": project.id, "attempt": task.attempt,
-            **({"title": project.notice_templates["task_title"]} if project.notice_templates.get("task_title") else {}),
             **({"channel": channel} if channel != "oa" else {}),
-            "message": task_message(project, task, names[task.subject_id], end), "url": link_to("survey", task.id),
+            **task_notice(project, task, names[task.subject_id], end),
         })
 
 def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str, title: str = "", *, channel="oa"):

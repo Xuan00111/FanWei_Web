@@ -51,10 +51,19 @@ export async function projects(ctx) {
     if (parent) parent.children.push(node.id)
     else treeRoots.push(node.id)
   }
-  function checkBranch(id, on) {
-    if (on) checkedOrgs.add(id)
-    else checkedOrgs.delete(id)
-    for (const child of treeNodes.get(id).children) checkBranch(child, on)
+  function checkBranch(id, on, selection = checkedOrgs) {
+    if (on) selection.add(id)
+    else selection.delete(id)
+    for (const child of treeNodes.get(id).children) checkBranch(child, on, selection)
+  }
+  function revealDepartment(id) {
+    let parent = treeNodes.get(id)?.parent_id
+    const seen = new Set()
+    while (treeNodes.has(parent) && !seen.has(parent)) {
+      seen.add(parent)
+      expandedOrgs.add(parent)
+      parent = treeNodes.get(parent).parent_id
+    }
   }
   function nodeState(id) {
     const { children } = treeNodes.get(id)
@@ -64,6 +73,23 @@ export async function projects(ctx) {
     if (self && states.every(state => state === 'on')) return 'on'
     if (!self && states.every(state => state === 'off')) return 'off'
     return 'ind'
+  }
+  function syncDepartmentFilters() {
+    const dept = find('#bDept')
+    const roots = [...checkedOrgs].filter(id => !checkedOrgs.has(treeNodes.get(id).parent_id))
+    if (!roots.length) dept.value = ''
+    else if (roots.length === 1 && nodeState(roots[0]) === 'on') dept.value = roots[0]
+    else dept.querySelector('[data-partial]').selected = true
+    dept.title = dept.selectedOptions[0].text
+
+    const position = find('#bPosition')
+    const previous = position.value
+    const available = new Set(roster.filter(u => checkedOrgs.has(deptKey(u))).map(u => u.position))
+    const jobs = checkedOrgs.size ? positions.filter(job => available.has(job)) : positions
+    position.replaceChildren(new Option('全部岗位', ''), ...jobs.map(job => new Option(job, job)))
+    if (jobs.includes(previous)) position.value = previous
+    renderTree()
+    renderList()
   }
   function renderTree() {
     const box = find('#bOrgTree')
@@ -145,7 +171,10 @@ export async function projects(ctx) {
       <p id="bBankBreakdown">${esc(dimensionSummary(version(p.bank_id)?.items || []))}</p>
       <label>测评目的<textarea maxlength="1500" name="purpose">${esc(p.purpose)}</textarea></label>
       <h3>2　被评人</h3><div class="tools"><input type="search" aria-label="搜索人员" placeholder="姓名、岗位、职级或编号" id="bSearch">
-      <select id="bPosition" aria-label="筛选岗位"><option value="">全部岗位</option>${positions.map(d => `<option>${esc(d)}</option>`).join('')}</select>
+      <select id="bDept" aria-label="筛选部门"><option value="">全部部门</option>
+        <option data-partial disabled hidden>按组织树筛选</option>
+        ${[...treeNodes.values()].map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>
+      <select id="bPosition" aria-label="筛选岗位"><option value="">全部岗位</option>${positions.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}</select>
       ${ctx.wizard ? btn('按组织选择','chooseSubjects',null,'primary',' type="button"') : ''}
       ${btn('选中筛选结果','selectPeople','yes','', ' type="button"')}${btn('移除筛选结果','selectPeople','no','', ' type="button"')}</div>
       <div class="b-picker">
@@ -195,10 +224,25 @@ export async function projects(ctx) {
   })
   action('chooseSubjects', () => {
     const el = find('#bProject')
-    ctx.wizard.pickSubjects(roster, treeNodes, chosen, ids => {
+    // Keep the dialog's filter separate until the user confirms the selection.
+    const departments = new Set(checkedOrgs)
+    const scope = {
+      departments, deptKey,
+      toggle: (id, on) => checkBranch(id, on, departments)
+    }
+    ctx.wizard.pickSubjects(roster, treeNodes, chosen, scope, ids => {
       if (el !== find('#bProject')) return
       resetPreview()
-      setSubjects(ids)
+      chosen = new Set(ids)
+      if (checkedOrgs.size !== departments.size || [...departments].some(id => !checkedOrgs.has(id))) {
+        checkedOrgs.clear()
+        for (const id of departments) {
+          checkedOrgs.add(id)
+          revealDepartment(id)
+        }
+        find('#bSearch').value = ''
+      }
+      syncDepartmentFilters()
     })
   })
   action('removePerson', id => {
@@ -217,11 +261,19 @@ export async function projects(ctx) {
   })
   main.addEventListener('change', event => {
     const target = event.target
+    if (target.id === 'bDept') {
+      checkedOrgs.clear()
+      if (target.value) {
+        checkBranch(target.value, true)
+        revealDepartment(target.value)
+      }
+      syncDepartmentFilters()
+      return
+    }
     const org = target.closest?.('#bOrgTree input[data-org]')
     if (org) {
       checkBranch(org.dataset.org, org.checked)
-      renderTree()
-      renderList()
+      syncDepartmentFilters()
       return
     }
     if (target.matches?.('#bOptions input[name=person]')) {

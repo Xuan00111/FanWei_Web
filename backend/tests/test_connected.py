@@ -64,6 +64,64 @@ class Connected(TestCase):
         self.assertEqual(self.call("PUT", "/messages/read-all", batch), {"updated": 1, "unread": 0})
         self.assertEqual(self.call("PUT", "/messages/read-all", batch)["updated"], 0)
 
+    def test_project_publication_follows_the_snapshot_not_the_survey_dates(self):
+        self.staff()
+        draft = self.call("POST", "/projects", dict(name="按发布时间排序", bank_id="demo-bank",
+            participants=[SUBJECT], start_at="2035-01-01T00:00:00Z", end_at="2035-02-01T00:00:00Z"), 201)
+        self.assertIsNone(draft["published_at"])
+        path = "/projects/" + draft["id"]
+        self.call("POST", path + "/publish")
+        captured = self.call("GET", path + "/organization-changes")["captured_at"]
+        row = next(p for p in self.call("GET", "/projects") if p["id"] == draft["id"])
+        self.assertEqual(row["published_at"], captured)
+        self.assertNotEqual(row["published_at"], row["start_at"])
+        self.login(SUBJECT)
+        self.assertNotIn("published_at", self.call("GET", path))
+
+    def test_project_notice_defaults_follow_the_current_task(self):
+        self.staff()
+        templates = {}
+        for code in ("task", "assignment", "reminder"):
+            preset = self.call("GET", "/notification-templates/" + code)["data"]
+            templates[code + "_title"] = preset["title"]
+            templates["assignment_reminder" if code == "assignment" else code] = preset["message"]
+        name = "年度测评 {被评价人}"
+        project = self.call("POST", "/projects", dict(name=name, bank_id="demo-bank", participants=[SUBJECT],
+            automatic_relationships=True, end_at="2099-06-30T04:00:00Z", templates=templates), 201)
+        path = "/projects/" + project["id"]
+        self.call("POST", path + "/publish")
+        rel = path + "/relations/" + SUBJECT
+        self.call("POST", rel + "/reminders/queue")
+        self.login("manager-demo")
+        assignment = next(m for m in self.call("GET", "/messages")["items"] if m["id"].startswith("relation-remind:"))
+        self.assertIn("周明", assignment["message"])
+        self.assertIn("2099-06-30 12:00", assignment["message"])
+        self.assertIn("?page=todo&id=subject-one&project=" + project["id"], assignment["message"])
+        self.call("PUT", rel, {"assignments": self.call("GET", rel)["assignments"]})
+        self.staff()
+        self.call("POST", path + "/remind")
+        self.login("manager-demo")
+        messages = [m for m in self.call("GET", "/messages")["items"] if m["project_id"] == project["id"]]
+        self.assertEqual(len(messages), 2)
+        for message in messages:
+            self.assertIn(name, message["title"])
+            self.assertIn("下属【周明】", message["message"])
+            self.assertEqual(message["message"].count("2099-06-30 12:00"), 1)
+            self.assertIn("?page=survey&id=" + message["target"], message["message"])
+            self.assertNotIn("{{", message["message"])
+
+    def test_report_notice_uses_the_authorized_report_link(self):
+        self.staff()
+        preset = self.call("GET", "/notification-templates/report")["data"]
+        self.call("PUT", PROJECT + "/templates", {"report_title": preset["title"], "report": preset["message"]})
+        self.scored()
+        report = self.publish(self.report())
+        self.login(SUBJECT)
+        released = next(m for m in self.call("GET", "/messages")["items"] if m["page"] == "my-report")
+        self.assertIn("周明", released["message"])
+        self.assertIn("?page=my-report&id=" + report["id"], released["message"])
+        self.assertNotIn("{{", released["message"])
+
     def test_wizard_owner_and_revision(self):
         self.staff()
         body = {"fields": {"name": "未完成"}, "step": 2}

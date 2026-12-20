@@ -81,9 +81,17 @@ body[data-device=mobile] .live .phone{max-width:100%;box-shadow:none}
 .live #autoNotices .live-note{padding:8px 10px;background:var(--bg);border-radius:6px}
 .live #reopenProject input{display:block;margin:6px 0;width:100%}
 
-#bProject :is(#bPosition,#bSearch) {
+#bProject :is(#bDept,#bPosition,#bSearch) {
   flex: 0 1 auto; width: auto; max-width: min(100%, 18rem); min-width: 9rem;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 #bProject #bSearch { width: 14rem; }
+#bProject .b-notice-help {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  color: var(--muted); font-size: 13px; line-height: 1.6;
+}
+#bProject .b-notices textarea { min-height: 8em; line-height: 1.6; }
+@supports (field-sizing: content) {
+  #bProject .b-notices textarea { field-sizing: content; min-height: 6.25em; max-height: 16em; }
+}
 #bProject label[hidden] { display: none; }

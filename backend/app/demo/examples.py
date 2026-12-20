@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 import re
 
-from app.assessment.workflow import task_message
+from app.assessment.workflow import task_notice
 from app.reports.development import Plan
 from app.reports.grants import Audience, Grant, candidates
 from app.platform.integrations import link_to
@@ -66,7 +66,7 @@ def seed_surveys(db, data, current, surveys):
             name = db.get(User, task.subject_id).name
             db.add(Delivery(id=f"task:{task.id}:1", kind="task_create", recipient_id=task.rater_id,
                 status="simulated", payload={"task_id": task.id, "project_id": pid, "attempt": 1,
-                    "message": task_message(project, task, name, project.end_at), "url": link_to("survey", task.id)}))
+                    **task_notice(project, task, name, project.end_at)}))
     for spec in data["anomalies"]:
         seed_anomaly(db, db.get(Project, surveys), bank, spec)
 

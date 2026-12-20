@@ -6,9 +6,13 @@ import {setBadge} from '../app/frame.js'
 import {canRelease} from './projectRelease.js'
 const rowState=p=>p.status==='active'&&p.participants.length&&!p.summary.assigned&&p.summary.relations_ready<p.participants.length?'assign':p.status
 const stages={draft:'草稿',assign:'评价关系指定中',active:'作答中',closed:'已关闭'}
+const published=p=>Date.parse(p.published_at)||0
 const meter=(n,total,color)=>`<div class="s-ratio"><span>${n} / ${total}</span><b>${pct(n,total)}</b></div>${total?bar(n,total,color):''}`
-export function projectRows(ctx,rows,banks){
+export function projectRows(ctx,projects,banks){
   const {main,user,action}=ctx,launch=user.role==='hr'
+  // The editor updates its own array on draft saves. Sort a copy before finding the page.
+  const ordered=()=>[...projects].sort((a,b)=>published(b)-published(a))
+  let rows=ordered()
   const books=new Map(banks.map(v=>[v.id,v.name+' · '+catalogVersion(v)]))
   const stateKey='sendex.projects.'+user.id
   let saved={}
@@ -33,7 +37,8 @@ export function projectRows(ctx,rows,banks){
   const config=p=>`<div class="s-config"><div><small>题本版本</small>${e(books.get(p.bank_id)||p.bank_id)}</div>
     <div><small>计分权重</small>${Object.entries(p.rules.weights||{}).map(([k,v])=>e(relationName[k])+' '+v+'%').join('　')}</div>
     <div><small>报告读者预设</small>${e(describePreset(p.reader_rule,p.participants))}</div>
-    <div><small>报告开放</small>${p.send_mode==='auto'?'自动开放':'手动开放'}</div></div>`
+    <div><small>报告开放</small>${p.send_mode==='auto'?'自动开放':'手动开放'}
+      <small>发布时间</small>${p.status==='draft'?'未发布':day(p.published_at,false,true)}</div></div>`
   function row(p){
     const {assigned,submitted,relations_ready,staff}=p.summary
     const status=rowState(p),draft=status==='draft'
@@ -69,7 +74,7 @@ export function projectRows(ctx,rows,banks){
     const labels=['项目名称 / 题本','状态','测评周期','被评价者','关系完成率','答卷回收率','负责人','操作']
     const controls=`<button type="button" data-expand-all>${expanded.size?'收起配置':'展开配置'}</button>
       <button type="button" data-refresh>刷新</button>`
-    return sec('项目列表'+count(list.length),controls)+(list.length?`<table class="s-table s-projects"><thead><tr>${labels.map(x=>'<th>'+x+'</th>').join('')}</tr></thead>
+    return sec('项目列表'+count(list.length),controls,'<small>按发布时间从新到旧</small>')+(list.length?`<table class="s-table s-projects"><thead><tr>${labels.map(x=>'<th>'+x+'</th>').join('')}</tr></thead>
       <tbody>${list.slice((page-1)*size,page*size).map(row).join('')}</tbody></table>`:empty('没有符合条件的项目。'))+
       `<div class="s-row s-pager"><div class="s-tools">${link('能力模型','model')}${link('题本管理','qbank')}${link('读者与提醒设置','rules')}${link('待确认事项','changes')}</div>
       <div class="s-right s-tools">共 ${list.length} 个项目 ${select('size','每页项目数',[5,10,20,50].map(n=>[n,n+' 条/页']),size)}
@@ -114,10 +119,11 @@ export function projectRows(ctx,rows,banks){
     if(focus)Array.from(main.querySelectorAll('[data-expand]')).find(el=>el.dataset.expand===focus)?.closest('tr').scrollIntoView({block:'center'})
     else if(saved.top)requestAnimationFrame(()=>window.scrollTo(0,saved.top))
   }
-  ctx.refreshProjects=()=>`<div class="s-row s-project-filters"><input type="search" name="projectQuery" value="${e(keyword)}" aria-label="搜索项目" placeholder="搜索项目、题本或负责人">
+  const render=()=>`<div class="s-row s-project-filters"><input type="search" name="projectQuery" value="${e(keyword)}" aria-label="搜索项目" placeholder="搜索项目、题本或负责人">
     ${select('projectStatus','项目状态',[['','全部状态'],...Object.entries(stages)],stage)}
     ${select('projectYear','测评周期',[['','全部周期'],...[...new Set(rows.map(yearOf))].map(x=>[x,x])],year)}
     <button data-clear-project type="button">重置</button><div class="s-right s-tools">${launch?b(ico('plus')+' 新建项目','newProject',null,'primary'):''}</div></div>
     <div data-project-list>${draw()}</div>`
-  return ctx.refreshProjects()
+  ctx.refreshProjects=()=>{rows=ordered();return render()}
+  return render()
 }

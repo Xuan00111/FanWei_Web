@@ -1,7 +1,7 @@
 import {e,dialog,uniq} from '../shared/ui.js'
 
 // A single person may have reports under different departments in different periods.
-export function personPicker(ctx,rows,current,commit,limit=Infinity){
+export function personPicker(ctx,rows,current,commit,limit=Infinity,scope=null){
   const people=new Map(),tree=new Map(),branches=new Map()
   for(const r of rows){
     people.set(r.subject_id,r)
@@ -22,11 +22,12 @@ export function personPicker(ctx,rows,current,commit,limit=Infinity){
   }).join('')
   const d=dialog(ctx,'选择部门与人员',`<div class="s-row"><input type="search" placeholder="搜索姓名、部门、岗位" aria-label="搜索姓名、部门、岗位">
     <button class="btn subtle" data-all>全选匹配人员</button><button class="btn subtle" data-clear>清空已选</button><strong data-caption></strong></div>
-    <div class="s-picker"><div>${branch(tree)}</div><div data-choices></div></div><p role="alert"></p>`,'<button class="btn primary" data-apply>确认选择</button>')
+    <div class="s-picker"><div>${scope?'<button type="button" class="btn subtle sm" data-show-all>显示全部部门</button>':''}${branch(tree)}</div><div data-choices></div></div><p role="alert"></p>`,'<button class="btn primary" data-apply>确认选择</button>')
   const search=d.querySelector('input[type=search]'),caption=d.querySelector('[data-caption]')
   function matches(){
     const key=search.value.trim().toLowerCase()
-    return uniq(rows.filter(r=>[r.subject,r.employee_no,r.department,r.position,r.level,...(r.org_path||[]).map(o=>o.name)].filter(Boolean).join(' ').toLowerCase().includes(key)).map(r=>r.subject_id))
+    const visible=scope?.departments.size?rows.filter(r=>scope.departments.has(scope.deptKey(r))):rows
+    return uniq(visible.filter(r=>[r.subject,r.employee_no,r.department,r.position,r.level,...(r.org_path||[]).map(o=>o.name)].filter(Boolean).join(' ').toLowerCase().includes(key)).map(r=>r.subject_id))
   }
   function draw(){
     const options=matches()
@@ -37,6 +38,7 @@ export function personPicker(ctx,rows,current,commit,limit=Infinity){
       el.checked=n===ids.size
     }
     caption.textContent='已选 '+chosen.size+(Number.isFinite(limit)?' / '+limit:'')+' 人'
+    if(scope)caption.textContent+=' · 当前显示 '+options.length+' 人'
     const list=d.querySelector('[data-choices]')
     const scroll=list.scrollTop
     list.innerHTML=options.map(id=>{
@@ -49,11 +51,13 @@ export function personPicker(ctx,rows,current,commit,limit=Infinity){
   }
   d.addEventListener('change',({target:t})=>{
     if(!t.matches('[data-person],[data-dept]'))return
+    if(scope&&t.hasAttribute('data-dept'))scope.toggle(t.dataset.dept,t.checked)
     const ids=t.hasAttribute('data-dept')?branches.get(t.dataset.dept).ids:[t.dataset.person]
     for(const id of ids)t.checked?chosen.add(id):chosen.delete(id)
     draw()
   })
   search.oninput=draw
+  if(scope)d.querySelector('[data-show-all]').onclick=()=>{scope.departments.clear();draw()}
   d.querySelector('[data-clear]').onclick=()=>{chosen.clear();draw()}
   d.querySelector('[data-all]').onclick=()=>{matches().forEach(id=>chosen.add(id));draw()}
   d.querySelector('[data-apply]').onclick=()=>{commit([...chosen]);d.close()}

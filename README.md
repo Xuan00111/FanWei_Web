@@ -20,9 +20,15 @@ Set-Location ..
 .\backend\.venv\Scripts\python.exe tools/run_connected.py --temporary --open
 ```
 
-本机启动程序默认打开[电脑端](http://127.0.0.1:18019/app/)，也可以在同一浏览器中查看[手机端](http://127.0.0.1:18019/app/mobile.html)。换包后请使用新打开的页面，避免旧标签页继续显示缓存的界面。如果默认端口已被占用，以终端打印的地址为准。去掉 `--temporary` 可保留进度。
+本机启动程序默认打开[电脑端](http://127.0.0.1:18019/app/)，也可以在同一浏览器中查看[手机端](http://127.0.0.1:18019/app/mobile.html)。如果默认端口已被占用，以终端打印的地址为准。去掉 `--temporary` 可保留进度。
+
+Windows 和 Mac 的 `start`、`compare` 都会通过 `--open` 打开[刷新缓存入口](http://127.0.0.1:18019/app/refresh-cache)。这个入口只请求浏览器刷新本站缓存，随后跳转到 `/app/`。普通菜单跳转不会重复清理缓存。换包后请使用新打开的页面，已打开的标签页不会自动重载。其他浏览器可使用终端打印的 `Refresh cache` 地址。
 
 需要前端热更新和模拟 OA 时，执行 `.\backend\.venv\Scripts\python.exe tools/run_demo.py`。网页、API 和模拟 OA 分别使用 5173、8000、8765 端口，见 [OA 联调步骤](docs/功能与验收/A组OA联调与验收.md)。
+
+### 项目总览的排序
+
+项目经办人读取 `GET /api/projects` 和 `GET /api/projects/{id}` 时，返回值包含 `published_at`，例如 `"2026-12-20T12:00:00+00:00"`。该字段取自发布时保存的组织快照，未发布或缺少快照时为 `null`。无需迁移数据库。项目总览按发布时间从新到旧排列，同一时间的项目保留原顺序，没有发布时间的项目排在后面。调整作答周期不会改变发布时间，其他页面的默认项目不受影响。
 
 ### 测试数据范围
 

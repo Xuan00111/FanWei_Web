@@ -12,6 +12,29 @@ async function view(page:Page,route:string,core=true){
   await expect(main).not.toContainText(/undefined|NaN|\[object Object\]|<svg/)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy()
 }
+test('项目总览先按发布时间倒序再分页，草稿没有发布时间',async({page})=>{
+  await signIn(page,'u13')
+  await page.route('**/api/projects',async route=>{
+    const response=await route.fetch()
+    const projects=await response.json()
+    const [a,b,...others]=projects
+    const draft={...a,id:'draft-order',name:'待发布样例',status:'draft',published_at:null}
+    await route.fulfill({response,json:[draft,...others,
+      {...a,name:'先发布后开始',published_at:'2035-01-01T00:00:00Z',start_at:'2035-02-01T00:00:00Z'},
+      {...b,name:'后发布先开始',published_at:'2035-01-02T00:00:00Z',start_at:'2035-01-03T00:00:00Z'}]})
+  })
+  await view(page,'projects')
+  await page.locator('[name=size]').selectOption('5')
+  const names=page.locator('tr.s-project td:first-child a')
+  await expect(names.nth(0)).toHaveText('后发布先开始')
+  await expect(names.nth(1)).toHaveText('先发布后开始')
+  await page.getByLabel('展开项目配置').first().click()
+  await expect(page.locator('.s-project-info')).toContainText('2035-01-02 08:00')
+  await page.getByLabel('下一页').click()
+  await expect(names.last()).toHaveText('待发布样例')
+  await page.getByLabel('搜索项目').fill('发布')
+  await expect(names).toHaveText(['后发布先开始','先发布后开始','待发布样例'])
+})
 test('电脑端项目列表、详情与向导按已有路由跳转，管理配置保留原入口',async({page})=>{
   await signIn(page,'u13')
   await view(page,'projects')

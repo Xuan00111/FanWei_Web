@@ -26,6 +26,7 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False, stdin:
     # The launcher and links generated for new review tasks must use the same
     # entry. A cached /?page=... can load without ever reaching our redirect.
     ui_root = "/app/"
+    refresh_path = ui_root + "refresh-cache"
     # Keep any previous local trial intact. This comparison dataset has its own database.
     os.environ.update(DATABASE_URL="sqlite:///" + (data / "demo.sqlite3").resolve().as_posix(),
                       DEMO_MODE="true", COOKIE_SECURE="false", PUBLIC_URL=url + ui_root)
@@ -60,19 +61,24 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False, stdin:
         mobile = request.url.path.endswith("/mobile.html")
         target = ui_root + ("mobile.html" if mobile else "")
         headers = {"Cache-Control": "no-store"}
+        # Clear only the HTTP cache on launch, never cookies, storage or open tabs.
+        # Browsers that ignore this header still follow the redirect to /app/.
+        if request.url.path == refresh_path:
+            headers["Clear-Site-Data"] = '"cache"'
         if request.url.path != target:
             query = "?" + request.url.query if request.url.query else ""
             return RedirectResponse(target + query, headers=headers)
         return FileResponse(dist / ("mobile.html" if mobile else "index.html"), headers=headers)
 
-    for path in ("/", "/index.html", "/mobile.html", ui_root, ui_root + "mobile.html"):
+    for path in ("/", "/index.html", "/mobile.html", ui_root, ui_root + "mobile.html", refresh_path):
         app.add_route(path, entry, methods=["GET", "HEAD"], include_in_schema=False)
     app.mount("/", StaticFiles(directory=dist), name="connected")
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False,
                                            log_level="warning", proxy_headers=False))
     # Bind before opening a browser or telling a test runner the server is ready.
     listener = server.config.bind_socket()
-    print(f"Sendex 360 {VERSION}   {url}{ui_root}\nMobile          {url}{ui_root}mobile.html", flush=True)
+    print(f"Sendex 360 {VERSION}   {url}{ui_root}\nMobile          {url}{ui_root}mobile.html"
+          f"\nRefresh cache   {url}{refresh_path}", flush=True)
     if stdin:
         def stop_on_eof():
             sys.stdin.buffer.read()
@@ -87,7 +93,7 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False, stdin:
                 try:
                     with opener.open(url + "/api/health", timeout=.5) as response:
                         if response.status == 200:
-                            webbrowser.open(url + ui_root)
+                            webbrowser.open(url + refresh_path)
                             return
                 except OSError:
                     time.sleep(.3)
@@ -101,7 +107,7 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int)
     parser.add_argument("--stdin", action="store_true", help="Stop a test server on stdin EOF")
     parser.add_argument("--temporary", action="store_true")
-    parser.add_argument("--open", action="store_true")
+    parser.add_argument("--open", action="store_true", help="Open the app and refresh this site's browser cache")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     if args.port is None:

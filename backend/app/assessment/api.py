@@ -22,9 +22,10 @@ from app.core.common import audit, get_or_404, is_staff, locked_project, manages
 from app.core.db import SessionLocal, database, timestamp, identifier
 from app.platform.delivery import cancel_pending_tasks, enqueue, finish_relations
 from app.platform.integrations import link_to
+from app.platform.notice_text import notice_text
 from app.core.models import AnswerArchive, EmployeeProfile, Score, Delivery, Participant, Project, QuestionBank, Task, User
 from app.assessment.workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, AssignmentSchedule, direct_manager, issue_tasks,
-    notify_assignment, rule_summary, TASK_MESSAGES, task_message)
+    notify_assignment, rule_summary, TASK_MESSAGES, task_notice)
 from app.assessment.policy import (ActiveClock, BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
     central, check_pilot, deadline, expiry_map, tick, validate_candidates, validate_weights)
 from app.scoring.review import assess_submission, correction_for
@@ -352,6 +353,9 @@ def project_view(db, row, actor):
         alerts["pending_anomalies"] = db.scalar(select(func.count()).select_from(Task).where(
             Task.project_id == row.id, Task.status == "submitted", Task.disposition == "pending"))
     publication = db.get(Publication, row.id)
+    if is_staff(actor):
+        # The roster snapshot is created at publication. The survey start can be rescheduled.
+        alerts["published_at"] = publication.captured_at if publication else None
     return {**alerts, "bank_version_id": row.bank_id, "org_snapshot_id": publication.snapshot_id if publication else None, **{key: getattr(row, key) for key in ("id", "name", "bank_id", "status", "start_at", "end_at", "open_at", "send_mode", "rules", "notice_templates")},
         "purpose": setup.purpose if setup else "",
         "automatic_relationships": setup.automatic_relationships if setup else False,
@@ -1096,13 +1100,13 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
         if recent_reminder(db, prefix, policy) or db.get(Delivery, key):
             skipped += 1
             continue
+        notice = task_notice(row, task, subject_name, end, reminder=True)
+        if note := (delivery or {}).get("note"):
+            notice["message"] += "\n" + note
         enqueue(db, key, "task_reminder", task.rater_id, {
             "batch_id": batch, "task_id": task.id, "task_ids": [task.id], "attempt": task.attempt,
             "attempts": {task.id: task.attempt}, "project_id": row.id,
-            "title": row.notice_templates.get("reminder_title", "").strip(),
-            **(delivery or {}),
-            "message": "\n".join(filter(None, (task_message(row, task, subject_name, end, reminder=True),
-                        (delivery or {}).get("note")))), "url": link_to("survey", task.id)})
+            **(delivery or {}), **notice})
         queued += 1
     return queued, skipped
 
@@ -1190,10 +1194,12 @@ def assignment_job(db, row, person, expected=None, day=None):
     gaps = rule_summary(row, editable_assignments(db, row.id, subject.id))["shortages"]
     group_name = {"up": "上级", "peer": "平级", "down": "下属", "self": "自评"}
     missing = "、".join(f"{group_name[k]}还差 {count} 人" for k, count in gaps.items())
-    template = row.notice_templates.get("assignment_reminder", "").strip()
+    title, template = notice_text(row, "assignment", row.notice_templates.get("assignment_reminder", "").strip(),
+        subject=subject.name, end=row.end_at, 上级姓名=manager.name, 下属姓名=subject.name,
+        指定链接=link_to("todo", subject.id, project=row.id))
     notify_assignment(db, row, subject.id, manager, key,
-        f"请完成对{subject.name}的评价人指定。" + " ".join(v for v in (missing, template) if v),
-        title=row.notice_templates.get("assignment_title", "").strip(), channel=channel)
+        "\n".join(filter(None, (f"请为{subject.name}指定评价人。", missing, template))),
+        title=title, channel=channel)
     return "queued"
 
 
