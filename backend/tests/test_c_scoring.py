@@ -7,12 +7,12 @@ from unittest.mock import patch
 from sqlalchemy import func, select, update
 
 from test_c_contracts import CProjectCase, PROJECT
-from app.integrations import write_report
-from app.models import Participant, Project, Report, Score, Task
-from app.schemas import Rules
-from app.score_calculator import calculated
-from app.score_rules import RuleChange
-from app.score_runs import ReportSource, ScoreRun
+from app.platform.integrations import write_report
+from app.core.models import Participant, Project, Report, Score, Task
+from app.core.schemas import Rules
+from app.scoring.calculator import score_items, scoring_settings
+from app.scoring.rules import RuleChange
+from app.scoring.runs import ReportSource, ScoreRun
 
 HISTORY = PROJECT + "/score-runs?subject_id=subject-one"
 REPORT = PROJECT + "/reports/subject-one"
@@ -25,7 +25,7 @@ class Calculator(TestCase):
         tasks = [SimpleNamespace(relation=g, answers={str(i): v for i in range(7)})
                  for g, values in {"up": [3], "self": [4], "peer": [4, 5, 3], "down": [2, 3, 4]}.items()
                  for v in values]
-        score = calculated(items, tasks, Rules().model_dump())
+        score = score_items(items, tasks, scoring_settings(Rules().model_dump()))[0]
         dimension = score["dimensions"]["系统化思考"]
         self.assertEqual((dimension["weighted"], dimension["other"]), (3.45, 3.33))
         self.assertAlmostEqual(dimension["self"] - dimension["other"], .67)
@@ -36,14 +36,14 @@ class Calculator(TestCase):
         tasks = [SimpleNamespace(relation=g, answers=dict(zip("abc", v))) for g, v in (
             ("self", [3, 4, 4]), ("up", [2, 4, 4]), ("peer", [5, 1, 2]), ("peer", [None, 3, 4]))]
         rules = Rules(group_min={"peer": 2}).model_dump()
-        result = calculated(items, tasks, rules)
+        result = score_items(items, tasks, scoring_settings(rules))[0]
         self.assertEqual((result["overall"], result["other_overall"], result["items"]["a"]), (None, None, None))
         a, b = result["dimensions"]["A"], result["dimensions"]["B"]
         self.assertEqual((a["groups"]["peer"], a["weighted"], a["other"], a["self"]), (None, None, None, 3.5))
         self.assertEqual(b["groups"]["peer"], 3)
         self.assertIsNotNone(result["items"]["b"])
         tasks[2].answers["a"] = 1
-        self.assertEqual(result, calculated(items, tasks, rules))
+        self.assertEqual(result, score_items(items, tasks, scoring_settings(rules))[0])
 
 
 class RunFlow(CProjectCase):
@@ -99,7 +99,7 @@ class RunFlow(CProjectCase):
             project = db.get(Project, "demo-project")
             project.rules = {**project.rules, "group_min": {"peer": 2}}
         self.calculate()
-        with patch("app.results.write_report", wraps=write_report) as writer:
+        with patch("app.reports.api.write_report", wraps=write_report) as writer:
             report = self.api("POST", REPORT, status=201)
         score = report["score"]
         self.assertEqual(writer.call_args.args[0], score)
@@ -114,14 +114,14 @@ class RunFlow(CProjectCase):
 
     def test_changed_input_during_scoring_rolls_back(self):
         # Mutate the transaction between the two reads, without relying on scheduler timing.
-        from app.score_runs import load_inputs
+        from app.scoring.runs import load_inputs
 
         def change_after_read(db, project):
             data = load_inputs(db, project)
             db.execute(update(Task).where(Task.id == self.task).values(attempt=5))
             return data
 
-        with patch("app.score_runs.load_inputs", side_effect=change_after_read):
+        with patch("app.scoring.runs.load_inputs", side_effect=change_after_read):
             self.api("POST", PROJECT + "/score", status=409)
         with self.sessions() as db:
             self.assertIsNone(db.scalar(select(ScoreRun)))
@@ -135,7 +135,7 @@ class RunFlow(CProjectCase):
             self.api("PUT", PROJECT + "/weights", SELF_ONLY)
             return write_report(snapshot)
 
-        with patch("app.results.write_report", side_effect=reweight):
+        with patch("app.reports.api.write_report", side_effect=reweight):
             self.api("POST", REPORT, status=409)
         with self.sessions() as db:
             self.assertIsNone(db.scalar(select(Report)))

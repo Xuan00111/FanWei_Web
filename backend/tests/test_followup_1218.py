@@ -5,9 +5,9 @@ from unittest.mock import patch
 from sqlalchemy import select
 
 from test_c_contracts import CProjectCase, PROJECT
-from app.assessment import apply_scheduled_reminders
-from app.delivery import cycle_once
-from app.models import Audit, Delivery, Project, Report, Score, Task
+from app.assessment.api import apply_scheduled_reminders
+from app.platform.delivery import cycle_once
+from app.core.models import Audit, Delivery, Project, Report, Score, Task
 
 
 class Followup(CProjectCase):
@@ -59,7 +59,7 @@ class Followup(CProjectCase):
         self.api("PUT", route, {"answer_relations": ["peer"], "answer_channel": "inbox",
                                 "answers_daily": True, "cooldown_hours": 48})
         self.api("PUT", route, {"days_before": [1]})
-        with patch("app.assessment.SessionLocal", self.sessions):
+        with patch("app.assessment.api.SessionLocal", self.sessions):
             apply_scheduled_reminders()
             self.api("PUT", route, {"answer_relations": ["down"], "answer_channel": "off"})
             apply_scheduled_reminders()
@@ -68,7 +68,7 @@ class Followup(CProjectCase):
             self.api("PUT", route, {"answer_channel": "inbox"})
             apply_scheduled_reminders()
             apply_scheduled_reminders()
-        with patch("app.delivery.SessionLocal", self.sessions), patch("app.delivery.deliver", return_value="simulated") as send:
+        with patch("app.platform.delivery.SessionLocal", self.sessions), patch("app.platform.delivery.deliver", return_value="simulated") as send:
             cycle_once()
             self.assertFalse(any(call.args[0] == "task_reminder" for call in send.call_args_list))
         with self.sessions.begin() as db:

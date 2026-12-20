@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 # Reuse the original isolated database and sample roster.
 from test_workflow import workflow_client
-from app.assessment import apply_scheduled_reminders
+from app.assessment.api import apply_scheduled_reminders
 
 class AssessmentBWorkflow(unittest.TestCase):
     def test_project_publication_assignment_exemption_and_private_progress(self):
@@ -79,9 +79,9 @@ class AssessmentBWorkflow(unittest.TestCase):
                 "submit": True})["status"], "submitted")
 
     def test_automatic_answer_reminders_use_the_existing_queue_once(self):
-        from app.common import get_or_404
-        from app.db import SessionLocal
-        from app.models import Project
+        from app.core.common import get_or_404
+        from app.core.db import SessionLocal
+        from app.core.models import Project
         with workflow_client() as client:
             client.post("/api/auth/demo/hr-demo").raise_for_status()
             with SessionLocal.begin() as db:

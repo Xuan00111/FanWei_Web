@@ -4,7 +4,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import test_platform as fixture
-from app.models import User
+from app.core.models import User
 
 PROJECT = "/projects/demo-project"
 SUBJECT = "subject-one"
@@ -224,7 +224,7 @@ class Connected(TestCase):
 
     def test_failure_log_is_sanitized_and_retry_does_not_overwrite(self):
         self.scored()
-        with patch("app.results.write_report", side_effect=RuntimeError("SECRET_FROM_PROVIDER")):
+        with patch("app.reports.api.write_report", side_effect=RuntimeError("SECRET_FROM_PROVIDER")):
             self.call("POST", PROJECT + "/reports/subject-one?template_only=true", status=503)
         jobs = self.call("GET", PROJECT + "/report-jobs")
         self.assertEqual(jobs["events"][0]["source"], "failed")

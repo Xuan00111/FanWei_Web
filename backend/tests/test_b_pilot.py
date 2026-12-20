@@ -4,8 +4,8 @@ import unittest
 from sqlalchemy import select
 
 from test_workflow import workflow_client
-from app.db import SessionLocal
-from app.models import Task, User, Delivery
+from app.core.db import SessionLocal
+from app.core.models import Task, User, Delivery
 
 SUBJECTS = ["subject-one", "subject-two", "subject-three"]
 ITEMS = [{"id": f"C-{group:02d}-{i:02d}", "dimension": f"模拟维度{group}",
@@ -116,9 +116,9 @@ class PilotTest(unittest.TestCase):
 
     def test_central_release_personal_weights_and_scoped_deadline(self):
         from datetime import datetime, timedelta, timezone
-        from app.delivery import pending_reminder
-        from app.models import Project
-        from app.score_runs import ReportSource, ScoreRun
+        from app.platform.delivery import pending_reminder
+        from app.core.models import Project
+        from app.scoring.runs import ReportSource, ScoreRun
         now = datetime.now(timezone.utc)
         subject = SUBJECTS[0]
         bank = self.call("POST", "/banks", {"name": "暂存题本", "items": ITEMS,
@@ -178,7 +178,7 @@ class PilotTest(unittest.TestCase):
             self.assertEqual(db.get(ScoreRun, source.run_id).rules["weights"], weights)
 
     def test_from_assignment_to_grant_revocation(self):
-        from app.score_runs import ReportSource, ScoreRun
+        from app.scoring.runs import ReportSource, ScoreRun
         subject = SUBJECTS[0]
         tasks = self.prepare([subject])
         for (_, uid), task in tasks.items():
@@ -285,7 +285,7 @@ class PilotTest(unittest.TestCase):
     def test_anomaly_boundaries(self):
         from datetime import datetime, timedelta, timezone
         from unittest.mock import patch
-        from app.models import Project
+        from app.core.models import Project
         tasks = self.prepare(SUBJECTS[:1])
         now = datetime.now(timezone.utc).replace(microsecond=0)
         for uid, seconds, same, expected in (("pilot-0",254,80,["作答过快"]),
@@ -299,7 +299,7 @@ class PilotTest(unittest.TestCase):
                 task.started_at = (now-timedelta(seconds=seconds)).isoformat()
             self.login(uid)
             answers = {q["id"]: 5 if i < same else 3 for i,q in enumerate(ITEMS)}
-            with patch("app.assessment.timestamp",return_value=now.isoformat()):
+            with patch("app.assessment.api.timestamp",return_value=now.isoformat()):
                 self.call("PUT","/tasks/"+task_id+"/answers",{"answers":answers, "submit":True})
             with SessionLocal() as db:
                 self.assertEqual(db.get(Task,task_id).flags,expected)

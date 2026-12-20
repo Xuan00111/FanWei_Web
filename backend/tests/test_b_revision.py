@@ -5,10 +5,10 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from test_workflow import workflow_client
-from app.assessment import apply_scheduled_reminders
-from app.assessment_workflow import ReplacedAttempt
-from app.db import SessionLocal
-from app.models import Delivery, Project, Task
+from app.assessment.api import apply_scheduled_reminders
+from app.assessment.workflow import ReplacedAttempt
+from app.core.db import SessionLocal
+from app.core.models import Delivery, Project, Task
 
 def date(days):
     return (datetime.now(timezone.utc) + timedelta(days=days)).isoformat(timespec="seconds")
@@ -84,6 +84,16 @@ class AssessmentRevision(unittest.TestCase):
         self.assertEqual(self.call("PUT", self.rel, {"assignments": self.assignments})["review"], "review")
         self.login("hr-demo")
         self.assertEqual(self.call("POST", self.rel + "/reject")["review"], "returned")
+
+    def test_roster_counts_exclude_current_subject_and_self_ratings(self):
+        self.publish()
+        first = {p["id"]: p for p in self.call("GET", self.rel)["candidates"]}
+        self.assertIn("position", first["peer-demo"])
+        self.assertEqual(first["peer-demo"]["other_subject_count"], 0)
+        next_rel = self.base + "/relations/subject-two"
+        second = {p["id"]: p for p in self.call("GET", next_rel)["candidates"]}
+        self.assertEqual(second["peer-demo"]["other_subject_count"], 1)
+        self.assertEqual(second["subject-one"]["other_subject_count"], 0)
 
     def test_item_reminders_expiry_and_extension(self):
         self.publish()

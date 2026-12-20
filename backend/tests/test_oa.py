@@ -12,13 +12,13 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import dev_oa
-from test_workflow import app  # Set up the suite's temporary SQLite database before importing app.db.
-from app.assessment import apply_scheduled_reminders
-from app.assessment_workflow import issue_tasks
-from app.config import settings
-from app.db import Base
-from app.delivery import cycle_once, enqueue
-from app.models import Delivery, Project, Task, User
+from test_workflow import app  # Set up the suite's temporary SQLite database before importing app.core.db.
+from app.assessment.api import apply_scheduled_reminders
+from app.assessment.workflow import issue_tasks
+from app.core.config import settings
+from app.core.db import Base
+from app.platform.delivery import cycle_once, enqueue
+from app.core.models import Delivery, Project, Task, User
 from workflow_fixture import seed
 
 
@@ -31,12 +31,12 @@ class OASetup:
         self.sessions = sessionmaker(engine, expire_on_commit=False)
         with self.sessions.begin() as db:
             self.populate(db)
-        for module in ("db", "delivery", "assessment"):
+        for module in ("core.db", "platform.delivery", "assessment.api"):
             self.enterContext(patch(f"app.{module}.SessionLocal", self.sessions))
         local = replace(settings, demo=True, secure_cookie=False, oa_token="",
                         oa_delivery_url="http://oa/events", oa_roster_url="http://oa/people",
                         sso_identity_claim="sub", sso_client_id="test", sso_client_secret="")
-        for module in ("auth", "integrations"):
+        for module in ("platform.auth", "platform.integrations"):
             self.enterContext(patch(f"app.{module}.settings", local))
         self.client = TestClient(app, follow_redirects=False)
         self.addCleanup(self.client.close)
@@ -44,8 +44,8 @@ class OASetup:
         self.addCleanup(self.oa.close)
         for store in (dev_oa.events, dev_oa.pending, dev_oa.closed):
             store.clear()
-        self.enterContext(patch("app.integrations.httpx.post", self.post_to_oa))
-        self.enterContext(patch("app.integrations.httpx.get", self.get_from_oa))
+        self.enterContext(patch("app.platform.integrations.httpx.post", self.post_to_oa))
+        self.enterContext(patch("app.platform.integrations.httpx.get", self.get_from_oa))
 
     def post_to_oa(self, url, *, headers, json, timeout):
         return self.oa.post(url, json=json, headers=headers)
@@ -59,7 +59,7 @@ class OASetup:
 
 class PrototypeRoster(OASetup, unittest.TestCase):
     def populate(self, db):
-        from app.seed import seed as seed_prototype
+        from app.demo.seed import seed as seed_prototype
         seed_prototype(db)
 
     def test_roster_preserves_roles_and_rejects_cycles(self):
@@ -88,7 +88,7 @@ class OAIntegration(OASetup, unittest.TestCase):
         metadata = {"authorization_endpoint": "https://oa.example/authorize",
                     "token_endpoint": "https://oa.example/token",
                     "userinfo_endpoint": "https://oa.example/userinfo"}
-        with patch("app.auth.discovery", return_value=metadata), patch("app.auth.httpx.Client") as factory:
+        with patch("app.platform.auth.discovery", return_value=metadata), patch("app.platform.auth.httpx.Client") as factory:
             provider = factory.return_value.__enter__.return_value
             provider.post.return_value.json.return_value = {"access_token": "local-test"}
             provider.get.return_value.json.return_value = {"sub": "manager-demo"}
@@ -173,7 +173,7 @@ class OAIntegration(OASetup, unittest.TestCase):
         with self.sessions.begin() as db:
             db.add_all([User(id="second-hr", role="hr", name="模拟复核", department="模拟"),
                         User(id="inactive-hr", role="hr", name="停用", department="模拟", active=False)])
-            from app.models import ProjectOfficer
+            from app.core.models import ProjectOfficer
             db.flush()
             db.add(ProjectOfficer(project_id="demo-project", user_id="second-hr", granted_by="admin-demo"))
             row = db.scalar(select(Task).where(Task.status == "pending"))
@@ -295,7 +295,7 @@ class OAIntegration(OASetup, unittest.TestCase):
     def test_network_backoff_and_business_rejection(self):
         with self.sessions.begin() as db:
             enqueue(db, "test", "task_cancel", "subject-one", {"project_id": "demo-project", "task_id": "t1", "attempt": 1})
-        with patch("app.integrations.httpx.post", side_effect=httpx.ReadTimeout("timeout")) as send:
+        with patch("app.platform.integrations.httpx.post", side_effect=httpx.ReadTimeout("timeout")) as send:
             cycle_once()
             cycle_once()
             self.assertEqual(send.call_count, 1)
@@ -305,7 +305,7 @@ class OAIntegration(OASetup, unittest.TestCase):
             self.assertIsNotNone(job.lease_until)
             job.lease_until = None
         refusal = httpx.Response(200, json={"code": "NO_PERMISSION"}, request=httpx.Request("POST", "http://oa"))
-        with patch("app.integrations.httpx.post", return_value=refusal):
+        with patch("app.platform.integrations.httpx.post", return_value=refusal):
             cycle_once()
         with self.sessions() as db:
             self.assertEqual(db.get(Delivery, "test").status, "failed")

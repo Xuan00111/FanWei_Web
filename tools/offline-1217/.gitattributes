@@ -1,3 +1,0 @@
-*.cmd text eol=crlf
-*.command text eol=lf
-README.txt text eol=lf

@@ -132,7 +132,7 @@ flowchart TD
     n19 --> done(["当前轮 valid"])
 ```
 
-**对应测试**　[test_text_only_preserves_ratings_and_other_text_even_on_draft_and_retry](<../../backend/tests/test_c_review.py#L115>)、[主观题退回只传轮次和理由](<../../frontend/tests/e2e/scoring.spec.ts#L43>)、[无标记的重交卷进入待审，操作绑定轮次且不能再次退回](<../../frontend/tests/e2e/scoring.spec.ts#L29>)
+**对应测试**　[test_text_only_preserves_ratings_and_other_text_even_on_draft_and_retry](<../../backend/tests/test_c_review.py#L115>)、[主观题退回只传轮次和理由](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/tests/e2e/scoring.spec.ts#L43>)、[无标记的重交卷进入待审，操作绑定轮次且不能再次退回](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/tests/e2e/scoring.spec.ts#L29>)
 
 <a id="uc02"></a>
 ### UC02　用时过短或同分，整卷再填
@@ -284,7 +284,7 @@ flowchart TD
     n12 --> done(["重新统计有效与待审"])
 ```
 
-**对应测试**　[test_repeated_return_clean_resubmission_and_stale_hr](<../../backend/tests/test_c_review.py#L63>)、[test_text_only_preserves_ratings_and_other_text_even_on_draft_and_retry](<../../backend/tests/test_c_review.py#L115>)、[无标记的重交卷进入待审，操作绑定轮次且不能再次退回](<../../frontend/tests/e2e/scoring.spec.ts#L29>)
+**对应测试**　[test_repeated_return_clean_resubmission_and_stale_hr](<../../backend/tests/test_c_review.py#L63>)、[test_text_only_preserves_ratings_and_other_text_even_on_draft_and_retry](<../../backend/tests/test_c_review.py#L115>)、[无标记的重交卷进入待审，操作绑定轮次且不能再次退回](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/tests/e2e/scoring.spec.ts#L29>)
 
 <a id="uc06"></a>
 ### UC06　过期页面与重复处置
@@ -420,7 +420,7 @@ flowchart TD
     n13 --> done(["冻结规则版本"])
 ```
 
-**对应测试**　[test_draft_rules_reject_invalid_scope_stale_writes_and_cross_project_actions](<../../backend/tests/test_c_review.py#L202>)、[草稿规则按题号保存，换算百分数并携带版本](<../../frontend/tests/e2e/scoring.spec.ts#L50>)、[test_required_text_only_bypasses_validation_when_selected](<../../backend/tests/test_c_review.py#L155>)
+**对应测试**　[test_draft_rules_reject_invalid_scope_stale_writes_and_cross_project_actions](<../../backend/tests/test_c_review.py#L202>)、[草稿规则按题号保存，换算百分数并携带版本](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/tests/e2e/scoring.spec.ts#L50>)、[test_required_text_only_bypasses_validation_when_selected](<../../backend/tests/test_c_review.py#L155>)
 
 <a id="uc10"></a>
 ### UC10　异常检测边界
@@ -538,7 +538,7 @@ flowchart TD
     n11 --> done(["展示历史与样本数"])
 ```
 
-**对应测试**　[test_reuse_and_report_source_survive_reweighting](<../../backend/tests/test_c_scoring.py#L57>)、[test_reweighting_cannot_skip_review_or_persist_on_failure](<../../backend/tests/test_c_scoring.py#L144>)、[显示空值与批次，保存前提示四组权重合计](<../../frontend/tests/e2e/scoring.spec.ts#L62>)
+**对应测试**　[test_reuse_and_report_source_survive_reweighting](<../../backend/tests/test_c_scoring.py#L57>)、[test_reweighting_cannot_skip_review_or_persist_on_failure](<../../backend/tests/test_c_scoring.py#L144>)、[显示空值与批次，保存前提示四组权重合计](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/tests/e2e/scoring.spec.ts#L62>)
 
 <a id="uc14"></a>
 ### UC14　生成报告和追溯旧版本
@@ -633,124 +633,124 @@ flowchart TD
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`Correction.mode` L51](<../../backend/app/review.py#L51>)|本轮匹配到的归档与范围|没有归档返回空值，有范围为 SUBJECTIVE_ONLY，其余归档为 FULL_RETAKE。|UC04|
-|[`Correction.form` L56](<../../backend/app/review.py#L56>)|题本、本轮草稿|整卷只读本轮草稿。补填时仅下发范围内的文字题及其草稿。|UC01、UC02、UC04|
-|[`Correction.merge` L63](<../../backend/app/review.py#L63>)|本次提交的键值、归档原文|补填出现范围外键就返回 400。锁定内容取自原归档，再合并新文字，生成完整答案。|UC01、UC03、UC04|
-|[`correction_for` L73](<../../backend/app/review.py#L73>)|会话、任务、题本|找同一人最近一次退回，核对归档、评价人、方式与题号。缺失或矛盾时阻止继续。|UC01、UC04|
-|[`detect_flags` L101](<../../backend/app/review.py#L101>)|题本、答案、秒数、规则、方式|检查用时、同分比例、缺评比例及指定文字题空白，返回全部标记和证据。只补文字时跳过整卷检测。|UC01、UC02、UC03、UC10|
-|[`assess_submission` L123](<../../backend/app/review.py#L123>)|项目、已交任务、题本、退回上下文|按任务与轮次查重，冻结规则和证据，写 SubmissionReview 并同步 Task。首次无标记自动有效，重交一律待审。|UC01、UC02、UC03、UC07、UC10|
-|[`rework_mode` L140](<../../backend/app/review.py#L140>)|本轮异常标记|无异常不提供退回，只有主观题空白才补文字，其余有标记情况整卷重填。|UC02、UC05、UC10|
-|[`reopen_task` L146](<../../backend/app/review.py#L146>)|项目、待审任务、复核单|检查回收期和异常依据，归档旧卷、标记 returned，清空答案与计时，轮次加一。需要时记补填范围，再排队发卷。|UC01、UC02|
-|[`decision_result` L164](<../../backend/app/review.py#L164>)|已处理的复核单|退回返回 pending 和下一轮次，其他决定返回本轮结论和原轮次。|UC05、UC06|
-|[`decide_review` L170](<../../backend/app/review.py#L170>)|项目、任务、操作者、决定、轮次和说明|校验归属、关系、轮次、待审状态及未计分条件。记录处理人和理由，执行有效、无效或退回。旧库待审卷首次处置时补建记录。|UC01、UC02、UC05、UC06、UC16|
+|[`Correction.mode` L51](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/review.py#L51>)|本轮匹配到的归档与范围|没有归档返回空值，有范围为 SUBJECTIVE_ONLY，其余归档为 FULL_RETAKE。|UC04|
+|[`Correction.form` L56](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/review.py#L56>)|题本、本轮草稿|整卷只读本轮草稿。补填时仅下发范围内的文字题及其草稿。|UC01、UC02、UC04|
+|[`Correction.merge` L63](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/review.py#L63>)|本次提交的键值、归档原文|补填出现范围外键就返回 400。锁定内容取自原归档，再合并新文字，生成完整答案。|UC01、UC03、UC04|
+|[`correction_for` L73](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/review.py#L73>)|会话、任务、题本|找同一人最近一次退回，核对归档、评价人、方式与题号。缺失或矛盾时阻止继续。|UC01、UC04|
+|[`detect_flags` L101](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/review.py#L101>)|题本、答案、秒数、规则、方式|检查用时、同分比例、缺评比例及指定文字题空白，返回全部标记和证据。只补文字时跳过整卷检测。|UC01、UC02、UC03、UC10|
+|[`assess_submission` L123](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/review.py#L123>)|项目、已交任务、题本、退回上下文|按任务与轮次查重，冻结规则和证据，写 SubmissionReview 并同步 Task。首次无标记自动有效，重交一律待审。|UC01、UC02、UC03、UC07、UC10|
+|[`rework_mode` L140](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/review.py#L140>)|本轮异常标记|无异常不提供退回，只有主观题空白才补文字，其余有标记情况整卷重填。|UC02、UC05、UC10|
+|[`reopen_task` L146](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/review.py#L146>)|项目、待审任务、复核单|检查回收期和异常依据，归档旧卷、标记 returned，清空答案与计时，轮次加一。需要时记补填范围，再排队发卷。|UC01、UC02|
+|[`decision_result` L164](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/review.py#L164>)|已处理的复核单|退回返回 pending 和下一轮次，其他决定返回本轮结论和原轮次。|UC05、UC06|
+|[`decide_review` L170](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/review.py#L170>)|项目、任务、操作者、决定、轮次和说明|校验归属、关系、轮次、待审状态及未计分条件。记录处理人和理由，执行有效、无效或退回。旧库待审卷首次处置时补建记录。|UC01、UC02、UC05、UC06、UC16|
 
 ### `backend/app/score_rules.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`fingerprint` L32](<../../backend/app/score_rules.py#L32>)|可序列化的规则或计分输入|按键排序后对 UTF-8 JSON 求 SHA-256，用于比较内容版本。|UC09、UC11|
-|[`review_settings` L37](<../../backend/app/score_rules.py#L37>)|项目规则字典|按 ReviewRules 提取检测字段并补齐默认值，排除无关配置。|UC09、UC10|
-|[`check_review_items` L41](<../../backend/app/score_rules.py#L41>)|所选题本和空白检测题号|只允许不重复的文字题号。未知、重复或量表题号返回 422。|UC09|
-|[`review_config` L47](<../../backend/app/score_rules.py#L47>)|项目、锁定题本|返回复核参数、内容版本、草稿可编辑性及可供选择的文字题。|UC09|
-|[`change_rules` L55](<../../backend/app/score_rules.py#L55>)|操作者、项目、变更类型、前后值|内容相同不写变更记录。不同则合并 Project.rules 并追加 RuleChange，事务由调用者提交。|UC09、UC13|
+|[`fingerprint` L32](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_rules.py#L32>)|可序列化的规则或计分输入|按键排序后对 UTF-8 JSON 求 SHA-256，用于比较内容版本。|UC09、UC11|
+|[`review_settings` L37](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_rules.py#L37>)|项目规则字典|按 ReviewRules 提取检测字段并补齐默认值，排除无关配置。|UC09、UC10|
+|[`check_review_items` L41](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_rules.py#L41>)|所选题本和空白检测题号|只允许不重复的文字题号。未知、重复或量表题号返回 422。|UC09|
+|[`review_config` L47](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_rules.py#L47>)|项目、锁定题本|返回复核参数、内容版本、草稿可编辑性及可供选择的文字题。|UC09|
+|[`change_rules` L55](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_rules.py#L55>)|操作者、项目、变更类型、前后值|内容相同不写变更记录。不同则合并 Project.rules 并追加 RuleChange，事务由调用者提交。|UC09、UC13|
 
 ### `backend/app/score_calculator.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`rounded` L12](<../../backend/app/score_calculator.py#L12>)|数值、保留位数|使用十进制 ROUND_HALF_UP 取舍，默认两位。|UC12|
-|[`average` L16](<../../backend/app/score_calculator.py#L16>)|含空值的数列|跳过 None，求均值后取舍。全部缺失返回 None。|UC12|
-|[`scoring_settings` L21](<../../backend/app/score_calculator.py#L21>)|项目权重与匿名门槛|规范四组权重、每组及他评总门槛，声明缺组归一和派生值隐藏策略。历史三组配置重算使用默认四组。|UC12|
-|[`item_result` L31](<../../backend/app/score_calculator.py#L31>)|一道量表题的分组评分、计分规则|检查实际样本，求各组均分和他评。无样本组不占权重，有样本但受保护时隐藏有关派生值。返回题目结果及受限组。|UC12|
-|[`score_items` L48](<../../backend/app/score_calculator.py#L48>)|题本、有效任务、规范化计分规则|只汇总整数评分。按题、维度和全卷形成匿名结果及受限题目表，不输出逐卷明细。|UC11、UC12|
-|[`calculated` L85](<../../backend/app/score_calculator.py#L85>)|题本、任务、原始配置|保留主线纯函数调用方式，规范规则再调用 score_items，只返回成绩。批次保存直接调用 score_items。|UC12|
+|[`rounded` L12](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_calculator.py#L12>)|数值、保留位数|使用十进制 ROUND_HALF_UP 取舍，默认两位。|UC12|
+|[`average` L16](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_calculator.py#L16>)|含空值的数列|跳过 None，求均值后取舍。全部缺失返回 None。|UC12|
+|[`scoring_settings` L21](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_calculator.py#L21>)|项目权重与匿名门槛|规范四组权重、每组及他评总门槛，声明缺组归一和派生值隐藏策略。历史三组配置重算使用默认四组。|UC12|
+|[`item_result` L31](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_calculator.py#L31>)|一道量表题的分组评分、计分规则|检查实际样本，求各组均分和他评。无样本组不占权重，有样本但受保护时隐藏有关派生值。返回题目结果及受限组。|UC12|
+|[`score_items` L48](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_calculator.py#L48>)|题本、有效任务、规范化计分规则|只汇总整数评分。按题、维度和全卷形成匿名结果及受限题目表，不输出逐卷明细。|UC11、UC12|
+|[`calculated` L85](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_calculator.py#L85>)|题本、任务、原始配置|保留主线纯函数调用方式，规范规则再调用 score_items，只返回成绩。批次保存直接调用 score_items。|UC12|
 
 ### `backend/app/score_runs.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`sample_status` L49](<../../backend/app/score_runs.py#L49>)|当前任务和同轮复核记录|区分未交、待审、有效、无效和记录冲突。没有独立复核单的旧卷沿用 Task.disposition。|UC11|
-|[`load_inputs` L60](<../../backend/app/score_runs.py#L60>)|项目、可选被评人|只查获批关系的当前任务，按人筛选有效卷，生成样本依据与输入版本。评价人和答案参与摘要计算，不写进批次样本表。|UC11|
-|[`check_readiness` L91](<../../backend/app/score_runs.py#L91>)|项目及各任务状态|未关卷或有已交待审卷时返回 409，阻止计分或生成报告。|UC08、UC11|
-|[`refresh_scores` L100](<../../backend/app/score_runs.py#L100>)|锁内项目、操作者|逐人复用相同输入的批次或计算新批次，更新 Score，移除失效当前成绩，保留历史。刷新后再比输入，变化则整笔回滚。|UC11、UC13|
-|[`current_scores` L137](<../../backend/app/score_runs.py#L137>)|项目或指定被评人|按当前输入和成绩内容匹配 ScoreRun，剔除过期结果。未建立过批次的旧成绩保留原结果，来源为空。|UC12、UC14|
-|[`get_report_snapshot` L160](<../../backend/app/score_runs.py#L160>)|项目号、被评人号|检查成绩和出报告条件，返回允许展示的分数与内部批次号。存在过期成绩时返回 409。|UC14|
-|[`run_history` L170](<../../backend/app/score_runs.py#L170>)|项目、被评人|核对成员归属，按时间列出批次、版本、权重、纳入排除统计和受保护题数，不传评价人或原答卷。|UC13|
+|[`sample_status` L49](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_runs.py#L49>)|当前任务和同轮复核记录|区分未交、待审、有效、无效和记录冲突。没有独立复核单的旧卷沿用 Task.disposition。|UC11|
+|[`load_inputs` L60](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_runs.py#L60>)|项目、可选被评人|只查获批关系的当前任务，按人筛选有效卷，生成样本依据与输入版本。评价人和答案参与摘要计算，不写进批次样本表。|UC11|
+|[`check_readiness` L91](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_runs.py#L91>)|项目及各任务状态|未关卷或有已交待审卷时返回 409，阻止计分或生成报告。|UC08、UC11|
+|[`refresh_scores` L100](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_runs.py#L100>)|锁内项目、操作者|逐人复用相同输入的批次或计算新批次，更新 Score，移除失效当前成绩，保留历史。刷新后再比输入，变化则整笔回滚。|UC11、UC13|
+|[`current_scores` L137](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_runs.py#L137>)|项目或指定被评人|按当前输入和成绩内容匹配 ScoreRun，剔除过期结果。未建立过批次的旧成绩保留原结果，来源为空。|UC12、UC14|
+|[`get_report_snapshot` L160](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_runs.py#L160>)|项目号、被评人号|检查成绩和出报告条件，返回允许展示的分数与内部批次号。存在过期成绩时返回 409。|UC14|
+|[`run_history` L170](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/score_runs.py#L170>)|项目、被评人|核对成员归属，按时间列出批次、版本、权重、纳入排除统计和受保护题数，不传评价人或原答卷。|UC13|
 
 ### `backend/app/scoring.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`get_review_rules` L25](<../../backend/app/scoring.py#L25>)|GET /review-rules|校验管理身份和项目，返回本项目的复核配置。|UC09|
-|[`update_review_rules` L30](<../../backend/app/scoring.py#L30>)|PUT /review-rules、expected_version、完整配置|核对草稿与旧版本、题号和参数，保存规则与审计，返回新配置。冲突返回 409。|UC09|
-|[`anomalies` L45](<../../backend/app/scoring.py#L45>)|GET /anomalies|按任务和当前轮关联复核单，列出带标记、已交待审或退回后重交的当前卷，含 HR 需要的答案和证据。|UC01、UC05|
-|[`review_anomaly` L59](<../../backend/app/scoring.py#L59>)|POST /anomalies/{task}/{decision}、轮次、理由、可选幂等键|锁项目，合并查询与请求体轮次，核查指纹。重试读回执，首次处理落审计和回执。|UC01、UC02、UC05、UC06|
-|[`calculate` L79](<../../backend/app/scoring.py#L79>)|POST /score|项目锁内调用正式计分，审计并提交，返回 calculated 被评人数。|UC11|
-|[`update_weights` L88](<../../backend/app/scoring.py#L88>)|PUT /weights、四组百分比|检查四组参数，保存改动。有既有成绩才重算，失败连同权重一起回滚。|UC13|
-|[`scores` L102](<../../backend/app/scoring.py#L102>)|GET /scores|为可用的成绩附上被评人编号和姓名，按编号排序，返回原有数组结构。|UC12|
-|[`score_runs` L109](<../../backend/app/scoring.py#L109>)|GET /score-runs、subject_id|按项目与被评人核对归属，沿用主线 staff 权限，向 HR 或管理员返回历史批次摘要。|UC13|
-|[`safe_csv` L113](<../../backend/app/scoring.py#L113>)|单元格的值|转文本，若首个非空白字符为 =、+、-、@，加单引号防止按公式解读。|UC15|
-|[`export_answers` L118](<../../backend/app/scoring.py#L118>)|GET /answers.csv|只取本项目当前已交答卷，每项答案一行。空值留空，记录审计，返回带 UTF-8 BOM 的六列文件。|UC15|
+|[`get_review_rules` L25](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/scoring.py#L25>)|GET /review-rules|校验管理身份和项目，返回本项目的复核配置。|UC09|
+|[`update_review_rules` L30](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/scoring.py#L30>)|PUT /review-rules、expected_version、完整配置|核对草稿与旧版本、题号和参数，保存规则与审计，返回新配置。冲突返回 409。|UC09|
+|[`anomalies` L45](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/scoring.py#L45>)|GET /anomalies|按任务和当前轮关联复核单，列出带标记、已交待审或退回后重交的当前卷，含 HR 需要的答案和证据。|UC01、UC05|
+|[`review_anomaly` L59](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/scoring.py#L59>)|POST /anomalies/{task}/{decision}、轮次、理由、可选幂等键|锁项目，合并查询与请求体轮次，核查指纹。重试读回执，首次处理落审计和回执。|UC01、UC02、UC05、UC06|
+|[`calculate` L79](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/scoring.py#L79>)|POST /score|项目锁内调用正式计分，审计并提交，返回 calculated 被评人数。|UC11|
+|[`update_weights` L88](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/scoring.py#L88>)|PUT /weights、四组百分比|检查四组参数，保存改动。有既有成绩才重算，失败连同权重一起回滚。|UC13|
+|[`scores` L102](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/scoring.py#L102>)|GET /scores|为可用的成绩附上被评人编号和姓名，按编号排序，返回原有数组结构。|UC12|
+|[`score_runs` L109](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/scoring.py#L109>)|GET /score-runs、subject_id|按项目与被评人核对归属，沿用主线 staff 权限，向 HR 或管理员返回历史批次摘要。|UC13|
+|[`safe_csv` L113](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/scoring.py#L113>)|单元格的值|转文本，若首个非空白字符为 =、+、-、@，加单引号防止按公式解读。|UC15|
+|[`export_answers` L118](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/scoring.py#L118>)|GET /answers.csv|只取本项目当前已交答卷，每项答案一行。空值留空，记录审计，返回带 UTF-8 BOM 的六列文件。|UC15|
 
 ### `backend/app/assessment.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`create_project` L113](<../../backend/app/assessment.py#L113>)|项目配置、题本、参评人|创建前检验空白检测题号，使用主线的建项目、建成员和保存题本版本流程。|UC09|
-|[`progress_summary` L329](<../../backend/app/assessment.py#L329>)|个人参评记录、当前任务|统计已发、已交、作答中、曾交、待重填、已交待审与有效数。退回后当前已交数可下降。|UC05、UC08|
-|[`queue_answer_reminders` L394](<../../backend/app/assessment.py#L394>)|项目、获批集合、可选任务或计划日期|按收件人去重聚合并记各任务轮次。投递时可过滤过期催办。|UC08|
-|[`close_collection` L467](<../../backend/app/assessment.py#L467>)|POST /close|B 将 active 改为 closed，撤回未交邀请并审计。关卷不等同于答卷全有效。|UC08|
-|[`own_task` L487](<../../backend/app/assessment.py#L487>)|任务号、登录人|核对当前评价人及获批关系。无权访问时按记录不存在处理。|UC04|
-|[`check_window` L493](<../../backend/app/assessment.py#L493>)|项目及当前时间|限制在 active 和起止时间范围内作答，否则返回 409。|UC04|
-|[`task_detail` L499](<../../backend/app/assessment.py#L499>)|GET /tasks/{task}|套用关系题干，计算可写状态，返回本轮题目、草稿、版本及重填方式。显式允许空白复核的题目不标必填。|UC01、UC02、UC04|
-|[`start_task` L522](<../../backend/app/assessment.py#L522>)|POST /tasks/{task}/start|仅在待填且未开始时记录本轮起始时间，返回时间与修订号。|UC02|
-|[`validate_answers` L530](<../../backend/app/assessment.py#L530>)|题本、合并后的答案、提交标志、NA 与文字题配置|检查合法题号、量表值、必答与文字长度。仅放行配置为可空白送审的必答文字题。|UC01、UC03、UC04、UC10|
-|[`record_answers` L548](<../../backend/app/assessment.py#L548>)|PUT /tasks/{task}/answers、answers、attempt、revision、submit|核身份、项目锁、幂等、轮次和修订，保存草稿或正式提交。正式提交先判有效性，再记录办结及审计，同事务交回执。|UC01、UC02、UC03、UC04|
-|[`answer_result` L584](<../../backend/app/assessment.py#L584>)|刷新过的 Task|序列化任务、轮次、修订、状态、提交时间、答案键数和办结编号，不向评价人回传复核详情。|UC03|
+|[`create_project` L113](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L113>)|项目配置、题本、参评人|创建前检验空白检测题号，使用主线的建项目、建成员和保存题本版本流程。|UC09|
+|[`progress_summary` L329](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L329>)|个人参评记录、当前任务|统计已发、已交、作答中、曾交、待重填、已交待审与有效数。退回后当前已交数可下降。|UC05、UC08|
+|[`queue_answer_reminders` L394](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L394>)|项目、获批集合、可选任务或计划日期|按收件人去重聚合并记各任务轮次。投递时可过滤过期催办。|UC08|
+|[`close_collection` L467](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L467>)|POST /close|B 将 active 改为 closed，撤回未交邀请并审计。关卷不等同于答卷全有效。|UC08|
+|[`own_task` L487](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L487>)|任务号、登录人|核对当前评价人及获批关系。无权访问时按记录不存在处理。|UC04|
+|[`check_window` L493](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L493>)|项目及当前时间|限制在 active 和起止时间范围内作答，否则返回 409。|UC04|
+|[`task_detail` L499](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L499>)|GET /tasks/{task}|套用关系题干，计算可写状态，返回本轮题目、草稿、版本及重填方式。显式允许空白复核的题目不标必填。|UC01、UC02、UC04|
+|[`start_task` L522](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L522>)|POST /tasks/{task}/start|仅在待填且未开始时记录本轮起始时间，返回时间与修订号。|UC02|
+|[`validate_answers` L530](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L530>)|题本、合并后的答案、提交标志、NA 与文字题配置|检查合法题号、量表值、必答与文字长度。仅放行配置为可空白送审的必答文字题。|UC01、UC03、UC04、UC10|
+|[`record_answers` L548](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L548>)|PUT /tasks/{task}/answers、answers、attempt、revision、submit|核身份、项目锁、幂等、轮次和修订，保存草稿或正式提交。正式提交先判有效性，再记录办结及审计，同事务交回执。|UC01、UC02、UC03、UC04|
+|[`answer_result` L584](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment.py#L584>)|刷新过的 Task|序列化任务、轮次、修订、状态、提交时间、答案键数和办结编号，不向评价人回传复核详情。|UC03|
 
 ### `backend/app/assessment_workflow.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`issue_tasks` L57](<../../backend/app/assessment_workflow.py#L57>)|项目、任务列表|按任务和轮次排队 task_create，复用首发路径、入口和项目模板。|UC02|
-|[`record_return_scope` L92](<../../backend/app/assessment_workflow.py#L92>)|已重开的任务、待补题号、说明|在归档之后校验题号与说明，把 ReturnScope 绑定到原提交轮次。|UC01|
-|[`previous_return` L108](<../../backend/app/assessment_workflow.py#L108>)|任务、是否允许查已交状态|从最近换人之后、当前轮之前查最新答卷归档。兼容延期导致的轮次跳跃。|UC04、UC08|
+|[`issue_tasks` L57](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment_workflow.py#L57>)|项目、任务列表|按任务和轮次排队 task_create，复用首发路径、入口和项目模板。|UC02|
+|[`record_return_scope` L92](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment_workflow.py#L92>)|已重开的任务、待补题号、说明|在归档之后校验题号与说明，把 ReturnScope 绑定到原提交轮次。|UC01|
+|[`previous_return` L108](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/assessment_workflow.py#L108>)|任务、是否允许查已交状态|从最近换人之后、当前轮之前查最新答卷归档。兼容延期导致的轮次跳跃。|UC04、UC08|
 
 ### `backend/app/delivery.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`_enqueue_once` L13](<../../backend/app/delivery.py#L13>)|事件键、类型、收件人、载荷|按 Delivery 主键在保存点内写入，已存在则返回 False，其他完整性错误抛出。|UC07|
-|[`review_pending` L27](<../../backend/app/delivery.py#L27>)|任务|同时检查已提交和待审，不依赖异常标记或轮次大小。|UC07|
-|[`enqueue` L32](<../../backend/app/delivery.py#L32>)|待发事件|首次登记本轮作答办结时核对评价人及轮次。若待审，按在职 HR 分别入队一条复核提醒。|UC03、UC07|
-|[`cancel_pending_tasks` L72](<../../backend/app/delivery.py#L72>)|项目号|为本项目已发而未交的有效邀请排队撤销事件，键包含原轮次。|UC08|
-|[`pending_reminder` L84](<../../backend/app/delivery.py#L84>)|收件人、聚合催办|核对回收期、评价人、当前轮次和任务状态，仅保留仍可处理的任务。|UC08|
-|[`current_payload` L102](<../../backend/app/delivery.py#L102>)|出队消息|检查邀请、催办和复核提醒是否仍有效。复核提醒只放行四个定位字段，过期返回 None。|UC07、UC08|
-|[`cycle_once` L133](<../../backend/app/delivery.py#L133>)|待投递队列|领取事件、复查载荷、跳过旧消息并更新状态。临时故障按现有间隔重试，不撤销已提交的复核结论。|UC07|
+|[`_enqueue_once` L13](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/delivery.py#L13>)|事件键、类型、收件人、载荷|按 Delivery 主键在保存点内写入，已存在则返回 False，其他完整性错误抛出。|UC07|
+|[`review_pending` L27](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/delivery.py#L27>)|任务|同时检查已提交和待审，不依赖异常标记或轮次大小。|UC07|
+|[`enqueue` L32](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/delivery.py#L32>)|待发事件|首次登记本轮作答办结时核对评价人及轮次。若待审，按在职 HR 分别入队一条复核提醒。|UC03、UC07|
+|[`cancel_pending_tasks` L72](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/delivery.py#L72>)|项目号|为本项目已发而未交的有效邀请排队撤销事件，键包含原轮次。|UC08|
+|[`pending_reminder` L84](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/delivery.py#L84>)|收件人、聚合催办|核对回收期、评价人、当前轮次和任务状态，仅保留仍可处理的任务。|UC08|
+|[`current_payload` L102](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/delivery.py#L102>)|出队消息|检查邀请、催办和复核提醒是否仍有效。复核提醒只放行四个定位字段，过期返回 None。|UC07、UC08|
+|[`cycle_once` L133](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/delivery.py#L133>)|待投递队列|领取事件、复查载荷、跳过旧消息并更新状态。临时故障按现有间隔重试，不撤销已提交的复核结论。|UC07|
 
 ### `backend/app/receipts.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`digest` L23](<../../backend/app/receipts.py#L23>)|操作者和键，或操作参数|稳定序列化并取哈希，区分相同请求和同键不同参数。|UC06|
-|[`Operation.__init__` L28](<../../backend/app/receipts.py#L28>)|数据库会话、操作者、键、操作参数|按操作者加键查去重凭据，指纹不符返回 409，相同则置 previous。未传键时不建凭据。|UC03、UC06|
-|[`Operation.commit` L41](<../../backend/app/receipts.py#L41>)|业务返回对象|有键时写入 Receipt，随业务更新一同提交并返回原响应。|UC03、UC05、UC06、UC07、UC16|
+|[`digest` L23](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/receipts.py#L23>)|操作者和键，或操作参数|稳定序列化并取哈希，区分相同请求和同键不同参数。|UC06|
+|[`Operation.__init__` L28](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/receipts.py#L28>)|数据库会话、操作者、键、操作参数|按操作者加键查去重凭据，指纹不符返回 409，相同则置 previous。未传键时不建凭据。|UC03、UC06|
+|[`Operation.commit` L41](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/receipts.py#L41>)|业务返回对象|有键时写入 Receipt，随业务更新一同提交并返回原响应。|UC03、UC05、UC06、UC07、UC16|
 
 ### `backend/app/results.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`report_view` L16](<../../backend/app/results.py#L16>)|已存报告|把 Report.score 和报告状态、版本等拼为响应，读取历史时不重算。|UC14|
-|[`report_detail` L40](<../../backend/app/results.py#L40>)|GET /reports/{report}|校验可读范围，记录查看审计，再返回已存版本。|UC14|
-|[`generate_report` L49](<../../backend/app/results.py#L49>)|POST /reports/{subject}|读取分数及批次，防止重复草稿，释放事务生成文字，再锁项目复核。写入新 Report，若有来源则一并写 ReportSource。|UC14|
+|[`report_view` L16](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/results.py#L16>)|已存报告|把 Report.score 和报告状态、版本等拼为响应，读取历史时不重算。|UC14|
+|[`report_detail` L40](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/results.py#L40>)|GET /reports/{report}|校验可读范围，记录查看审计，再返回已存版本。|UC14|
+|[`generate_report` L49](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/results.py#L49>)|POST /reports/{subject}|读取分数及批次，防止重复草稿，释放事务生成文字，再锁项目复核。写入新 Report，若有来源则一并写 ReportSource。|UC14|
 
 ### `backend/app/schemas.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`ScoreWeights.check_weights` L46](<../../backend/app/schemas.py#L46>)|四种关系的百分数|校验键集合、各项 0 至 100 和合计 100，非法值由 FastAPI 返回 422。|UC13|
-|[`Rules.legacy_weights` L67](<../../backend/app/schemas.py#L67>)|创建项目时的旧权重|空对象换为默认值，旧三组补自评 0。此兼容只在创建时生效。|UC09|
-|[`Rules.positive_values` L84](<../../backend/app/schemas.py#L84>)|规则中的人数、维度权重|校验匿名人数、关系人数及维度权重范围，不参与正式计分公式。|UC09|
+|[`ScoreWeights.check_weights` L46](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/schemas.py#L46>)|四种关系的百分数|校验键集合、各项 0 至 100 和合计 100，非法值由 FastAPI 返回 422。|UC13|
+|[`Rules.legacy_weights` L67](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/schemas.py#L67>)|创建项目时的旧权重|空对象换为默认值，旧三组补自评 0。此兼容只在创建时生效。|UC09|
+|[`Rules.positive_values` L84](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/schemas.py#L84>)|规则中的人数、维度权重|校验匿名人数、关系人数及维度权重范围，不参与正式计分公式。|UC09|
 
 ### `backend/app/main.py`
 
@@ -764,75 +764,75 @@ flowchart TD
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`current_user` L23](<../../backend/app/auth.py#L23>)|请求会话与来源|核对登录、有效期、账号状态和写请求来源，返回当前用户。|UC15、UC16|
-|[`staff` L36](<../../backend/app/auth.py#L36>)|当前用户|只允许 hr 或 admin 进入管理接口。主线没有逐项目的 HR 授权表。|UC15、UC16|
+|[`current_user` L23](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/auth.py#L23>)|请求会话与来源|核对登录、有效期、账号状态和写请求来源，返回当前用户。|UC15、UC16|
+|[`staff` L36](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/auth.py#L36>)|当前用户|只允许 hr 或 admin 进入管理接口。主线没有逐项目的 HR 授权表。|UC15、UC16|
 
 ### `backend/app/integrations.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`deliver` L24](<../../backend/app/integrations.py#L24>)|事件、收件人、载荷和幂等键|通过已配置的 OA 适配器投递，演示环境可模拟成功，失败由队列记录。|UC07|
-|[`link_to` L50](<../../backend/app/integrations.py#L50>)|页面、资源号、可选项目号|生成待办深链，复核使用 scores 页与任务、项目定位参数。|UC07|
-|[`write_report` L56](<../../backend/app/integrations.py#L56>)|可展示的分数|用可用维度和综合分构造模板。满足环境条件时才调用已配置的文字服务。本次走本地模板。|UC14|
+|[`deliver` L24](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/integrations.py#L24>)|事件、收件人、载荷和幂等键|通过已配置的 OA 适配器投递，演示环境可模拟成功，失败由队列记录。|UC07|
+|[`link_to` L50](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/integrations.py#L50>)|页面、资源号、可选项目号|生成待办深链，复核使用 scores 页与任务、项目定位参数。|UC07|
+|[`write_report` L56](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/integrations.py#L56>)|可展示的分数|用可用维度和综合分构造模板。满足环境条件时才调用已配置的文字服务。本次走本地模板。|UC14|
 
 ### `backend/app/common.py`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`get_or_404` L7](<../../backend/app/common.py#L7>)|会话、模型、主键|按键读取记录，缺失时返回 404。|UC16|
-|[`audit` L13](<../../backend/app/common.py#L13>)|操作者、动作、对象、说明|将审计条目加入同一会话，等业务一起提交。|UC05、UC11、UC15|
-|[`locked_project` L35](<../../backend/app/common.py#L35>)|主管项目编号|发出带 FOR UPDATE 的查询并确认项目存在。SQLite 测试不能证明 PostgreSQL 行锁行为。|UC06、UC14、UC16|
+|[`get_or_404` L7](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/common.py#L7>)|会话、模型、主键|按键读取记录，缺失时返回 404。|UC16|
+|[`audit` L13](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/common.py#L13>)|操作者、动作、对象、说明|将审计条目加入同一会话，等业务一起提交。|UC05、UC11、UC15|
+|[`locked_project` L35](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/backend/app/common.py#L35>)|主管项目编号|发出带 FOR UPDATE 的查询并确认项目存在。SQLite 测试不能证明 PostgreSQL 行锁行为。|UC06、UC14、UC16|
 
 ### `frontend/src/api.ts`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`operationKey` L13](<../../frontend/src/api.ts#L13>)|一次新操作|用浏览器随机字节生成 32 位十六进制请求键，在普通内网 HTTP 环境也不依赖 randomUUID。|UC03、UC06|
-|[`request` L17](<../../frontend/src/api.ts#L17>)|相对地址、方法、请求体、可选请求配置|加 /api 和同源凭据，带可选幂等头。解析 JSON，失败抛出带状态的 RequestError。|UC03、UC06、UC16|
+|[`operationKey` L13](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/api.ts#L13>)|一次新操作|用浏览器随机字节生成 32 位十六进制请求键，在普通内网 HTTP 环境也不依赖 randomUUID。|UC03、UC06|
+|[`request` L17](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/api.ts#L17>)|相对地址、方法、请求体、可选请求配置|加 /api 和同源凭据，带可选幂等头。解析 JSON，失败抛出带状态的 RequestError。|UC03、UC06、UC16|
 
 ### `frontend/src/assessment.js`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`survey` L30](<../../frontend/src/assessment.js#L30>)|任务页上下文|读取本轮表单，必要时开始计时再重取修订，渲染整卷或补填页。单题移动页不显示翻题栏。|UC03|
-|[`step` L53](<../../frontend/src/assessment.js#L53>)|当前页码与题目数|生成移动页当前题序。|UC03|
-|[`action.step` L59](<../../frontend/src/assessment.js#L59>)|翻题方向|限制题序边界并切换可见题目，不修改答案。|UC03|
-|[`survey.input` L70](<../../frontend/src/assessment.js#L70>)|作答输入事件|标记未保存，清空旧提交键，重排 800 毫秒后的自动保存。|UC03|
-|[`survey.save` L78](<../../frontend/src/assessment.js#L78>)|自动、草稿或提交操作|收集所见题目，显式保留 null，附轮次和修订。提交重试复用请求键，成功跳回任务列表。|UC01、UC03|
+|[`survey` L30](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/assessment.js#L30>)|任务页上下文|读取本轮表单，必要时开始计时再重取修订，渲染整卷或补填页。单题移动页不显示翻题栏。|UC03|
+|[`step` L53](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/assessment.js#L53>)|当前页码与题目数|生成移动页当前题序。|UC03|
+|[`action.step` L59](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/assessment.js#L59>)|翻题方向|限制题序边界并切换可见题目，不修改答案。|UC03|
+|[`survey.input` L70](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/assessment.js#L70>)|作答输入事件|标记未保存，清空旧提交键，重排 800 毫秒后的自动保存。|UC03|
+|[`survey.save` L78](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/assessment.js#L78>)|自动、草稿或提交操作|收集所见题目，显式保留 null，附轮次和修订。提交重试复用请求键，成功跳回任务列表。|UC01、UC03|
 
 ### `frontend/src/scoring.js`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`reviewForm` L7](<../../frontend/src/scoring.js#L7>)|规则、题本文字题和可编辑状态|显示用时、同分、无法评价比例与空白送审题目。发布后只读。|UC09|
-|[`percent` L10](<../../frontend/src/scoring.js#L10>)|小数比例|将比例换成可编辑的百分数。|UC09|
-|[`rulePayload` L27](<../../frontend/src/scoring.js#L27>)|表单、当前版本|把百分数转回比例，整理选中题号和两种时间口径。|UC09|
-|[`weightForm` L37](<../../frontend/src/scoring.js#L37>)|项目规则|渲染四项百分数，标明重算和旧报告保留行为。|UC13|
-|[`readWeights` L47](<../../frontend/src/scoring.js#L47>)|权重表单|返回四组数字和合计，供即时提示与最终校验。|UC13|
-|[`reviewRow` L53](<../../frontend/src/scoring.js#L53>)|复核记录、行下标、回收期和状态字典|展示轮次、真实证据和转义后的答卷。无异常重交只提供确认或判无效。|UC05|
-|[`historyTable` L78](<../../frontend/src/scoring.js#L78>)|批次数组、表格组件|呈现当前与历史批次、样本数、受保护题数、权重及版本。|UC13|
-|[`scoring` L91](<../../frontend/src/scoring.js#L91>)|项目号、深链任务号、事件与视图上下文|加载项目、队列、成绩和规则，优先展示待办，注册处置、调权、历史和生成报告操作。|UC05|
-|[`priority` L104](<../../frontend/src/scoring.js#L104>)|队列行|深链命中的待审卷排最前，其余待审卷在已处理记录之前。|UC05|
-|[`scoring.save` L108](<../../frontend/src/scoring.js#L108>)|路径、方法、请求体、可选幂等键|调用公共请求。成功刷新，409 提示后重新读取，不自动重放决定。|UC05、UC06|
-|[`action.decide` L117](<../../frontend/src/scoring.js#L117>)|按钮绑定的行和决定|从原列表取轮次，退回或排除时要求 HR 填理由，复用同次操作键，不传退回方式和题号。|UC01、UC02、UC05、UC06|
-|[`action.process` L130](<../../frontend/src/scoring.js#L130>)|计分或关卷按钮|确认项目和操作，再请求 /score 或 /close。|UC08、UC11|
-|[`action.generate` L133](<../../frontend/src/scoring.js#L133>)|被评人号|发起生成报告，成功后按报告编号跳转到详情。|UC14|
-|[`action.saveReviewRules` L137](<../../frontend/src/scoring.js#L137>)|规则表单|通过浏览器有效性检查后附上所见规则版本，提交整份规则。|UC09|
-|[`weights.input` L141](<../../frontend/src/scoring.js#L141>)|权重输入事件|实时计算并展示合计，非 100% 标红。|UC13|
-|[`action.saveWeights` L148](<../../frontend/src/scoring.js#L148>)|权重表单|检查每项和合计，确认重算后保存。|UC13|
-|[`action.history` L155](<../../frontend/src/scoring.js#L155>)|被评人号|请求该人在当前项目的批次并显示历史面板。|UC13|
+|[`reviewForm` L7](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L7>)|规则、题本文字题和可编辑状态|显示用时、同分、无法评价比例与空白送审题目。发布后只读。|UC09|
+|[`percent` L10](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L10>)|小数比例|将比例换成可编辑的百分数。|UC09|
+|[`rulePayload` L27](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L27>)|表单、当前版本|把百分数转回比例，整理选中题号和两种时间口径。|UC09|
+|[`weightForm` L37](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L37>)|项目规则|渲染四项百分数，标明重算和旧报告保留行为。|UC13|
+|[`readWeights` L47](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L47>)|权重表单|返回四组数字和合计，供即时提示与最终校验。|UC13|
+|[`reviewRow` L53](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L53>)|复核记录、行下标、回收期和状态字典|展示轮次、真实证据和转义后的答卷。无异常重交只提供确认或判无效。|UC05|
+|[`historyTable` L78](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L78>)|批次数组、表格组件|呈现当前与历史批次、样本数、受保护题数、权重及版本。|UC13|
+|[`scoring` L91](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L91>)|项目号、深链任务号、事件与视图上下文|加载项目、队列、成绩和规则，优先展示待办，注册处置、调权、历史和生成报告操作。|UC05|
+|[`priority` L104](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L104>)|队列行|深链命中的待审卷排最前，其余待审卷在已处理记录之前。|UC05|
+|[`scoring.save` L108](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L108>)|路径、方法、请求体、可选幂等键|调用公共请求。成功刷新，409 提示后重新读取，不自动重放决定。|UC05、UC06|
+|[`action.decide` L117](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L117>)|按钮绑定的行和决定|从原列表取轮次，退回或排除时要求 HR 填理由，复用同次操作键，不传退回方式和题号。|UC01、UC02、UC05、UC06|
+|[`action.process` L130](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L130>)|计分或关卷按钮|确认项目和操作，再请求 /score 或 /close。|UC08、UC11|
+|[`action.generate` L133](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L133>)|被评人号|发起生成报告，成功后按报告编号跳转到详情。|UC14|
+|[`action.saveReviewRules` L137](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L137>)|规则表单|通过浏览器有效性检查后附上所见规则版本，提交整份规则。|UC09|
+|[`weights.input` L141](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L141>)|权重输入事件|实时计算并展示合计，非 100% 标红。|UC13|
+|[`action.saveWeights` L148](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L148>)|权重表单|检查每项和合计，确认重算后保存。|UC13|
+|[`action.history` L155](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/scoring.js#L155>)|被评人号|请求该人在当前项目的批次并显示历史面板。|UC13|
 
 ### `frontend/src/platform.js`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`action` L13](<../../frontend/src/platform.js#L13>)|事件名和处理器|注册点击委托，执行期间禁用按钮，处理登录过期或错误提示。|UC06|
+|[`action` L13](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/platform.js#L13>)|事件名和处理器|注册点击委托，执行期间禁用按钮，处理登录过期或错误提示。|UC06|
 
 ### `frontend/src/reports.js`
 
 |函数或事件|输入或入口|职责与数据去向|相关用例|
 |---|---|---|---|
-|[`reports` L5](<../../frontend/src/reports.js#L5>)|报告页上下文|用报告编号读取详情，展示该版综合分和他评均分。授权和发布仍由 D 负责。|UC14|
+|[`reports` L5](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/src/reports.js#L5>)|报告页上下文|用报告编号读取详情，展示该版综合分和他评均分。授权和发布仍由 D 负责。|UC14|
 
 ## 新增类型和表
 
@@ -886,11 +886,11 @@ flowchart TD
 |[test_c_scoring.py L131](<../../backend/tests/test_c_scoring.py#L131>)|test_report_rechecks_source_after_text_generation|模拟报告生成期间重算，旧内容不得写入新报告。|
 |[test_c_scoring.py L134](<../../backend/tests/test_c_scoring.py#L134>)|reweight|在模板回调内以独立请求调权，模拟并发。|
 |[test_c_scoring.py L144](<../../backend/tests/test_c_scoring.py#L144>)|test_reweighting_cannot_skip_review_or_persist_on_failure|调权不能绕过待审检查，失败不留下规则改动。|
-|[scoring.spec.ts L9](<../../frontend/tests/e2e/scoring.spec.ts#L9>)|serve|为界面测试提供隔离的接口样例和确认对话框处理。|
-|[scoring.spec.ts L29](<../../frontend/tests/e2e/scoring.spec.ts#L29>)|无标记的重交卷进入待审，操作绑定轮次且不能再次退回|无异常重交显示待审，提交决定带轮次和幂等键，内容转义。|
-|[scoring.spec.ts L43](<../../frontend/tests/e2e/scoring.spec.ts#L43>)|主观题退回只传轮次和理由|补填退回只传轮次和理由。|
-|[scoring.spec.ts L50](<../../frontend/tests/e2e/scoring.spec.ts#L50>)|草稿规则按题号保存，换算百分数并携带版本|保存规则时携带原版本，按题号选择主观题并换算百分数。|
-|[scoring.spec.ts L62](<../../frontend/tests/e2e/scoring.spec.ts#L62>)|显示空值与批次，保存前提示四组权重合计|显示空值和批次，实时提示权重合计并提交四项。|
+|[scoring.spec.ts L9](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/tests/e2e/scoring.spec.ts#L9>)|serve|为界面测试提供隔离的接口样例和确认对话框处理。|
+|[scoring.spec.ts L29](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/tests/e2e/scoring.spec.ts#L29>)|无标记的重交卷进入待审，操作绑定轮次且不能再次退回|无异常重交显示待审，提交决定带轮次和幂等键，内容转义。|
+|[scoring.spec.ts L43](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/tests/e2e/scoring.spec.ts#L43>)|主观题退回只传轮次和理由|补填退回只传轮次和理由。|
+|[scoring.spec.ts L50](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/tests/e2e/scoring.spec.ts#L50>)|草稿规则按题号保存，换算百分数并携带版本|保存规则时携带原版本，按题号选择主观题并换算百分数。|
+|[scoring.spec.ts L62](<https://github.com/Xuan00111/FanWei_Web/blob/b66df957738106dd000c1069ac72242c2dfbd436/frontend/tests/e2e/scoring.spec.ts#L62>)|显示空值与批次，保存前提示四组权重合计|显示空值和批次，实时提示权重合计并提交四项。|
 
 ## 复测
 

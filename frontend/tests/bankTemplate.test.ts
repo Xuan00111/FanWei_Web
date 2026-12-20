@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseTemplate } from '../src/bankTemplate.js'
+import { parseTemplate } from '../src/catalog/bankTemplate.js'
 
 const header = ['题号','一级维度','二级维度','子维度','子维度定义','题目陈述（行为描述）','1\n几\n乎\n从\n不','2很少','3有时','4经常','5几乎总是']
 const row = ['B-01-01','管理','计划','分解','说明','说明目标']
@@ -24,7 +24,7 @@ test('拒绝无法确定唯一工作表的输入', () => {
   assert.throws(() => parseTemplate([]))
 })
 
-import { checkPilot, pilotList, frequencyLabels, dimensionSummary } from '../src/bankTemplate.js'
+import { checkPilot, pilotList, frequencyLabels, dimensionSummary } from '../src/catalog/bankTemplate.js'
 
 test('一期逐题对照，85 题中混入一题备选即显示缺项与多项', () => {
   const options = Object.fromEntries(frequencyLabels.map((v:string,i:number) => [i+1,v]))

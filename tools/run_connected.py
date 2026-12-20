@@ -1,7 +1,8 @@
-"""Local-only, same-origin launcher for the December UI and a dedicated demo database."""
+"""Serve the production frontend and an isolated local demo database on loopback."""
 import argparse
 import os
 from pathlib import Path
+import socket
 import sys
 import tempfile
 import threading
@@ -10,17 +11,20 @@ import webbrowser
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def serve(data: Path, port: int, open_browser: bool, check: bool = False):
-    dist = ROOT / "frontend" / "connected-1217" / "dist"
+VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def serve(data: Path, port: int, open_browser: bool, check: bool = False, stdin: bool = False):
+    dist = ROOT / "frontend" / "dist"
     if not (dist / "mobile.html").is_file() or not (dist / "index.html").is_file():
-        raise SystemExit("Build frontend with npm run build:connected first.")
+        raise SystemExit("Build frontend with npm run build first.")
     for key in list(os.environ):
         if key.startswith(("OA_", "SSO_", "AI_", "DATABASE_", "POSTGRES_", "BOOTSTRAP_")):
             del os.environ[key]
     data.mkdir(exist_ok=True, parents=True)
     url = f"http://127.0.0.1:{port}"
     # Keep any previous local trial intact. This comparison dataset has its own database.
-    os.environ.update(DATABASE_URL="sqlite:///" + (data / "sendex-prototype-1217.sqlite3").resolve().as_posix(),
+    os.environ.update(DATABASE_URL="sqlite:///" + (data / "demo.sqlite3").resolve().as_posix(),
                       DEMO_MODE="true", COOKIE_SECURE="false", PUBLIC_URL=url)
     sys.path.insert(0, str(ROOT / "backend"))
     import uvicorn
@@ -30,8 +34,8 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False):
 
     if check:
         import asyncio
-        from app.db import SessionLocal, engine
-        from app.models import Project, Report, Task
+        from app.core.db import SessionLocal, engine
+        from app.core.models import Project, Report, Task
         from sqlalchemy import select
 
         async def verify():
@@ -46,7 +50,16 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False):
         return
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.mount("/", StaticFiles(directory=dist, html=True), name="connected")
-    print(f"Sendex 360 PC   {url}/\nMobile          {url}/mobile.html", flush=True)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False,
+                                           log_level="warning", proxy_headers=False))
+    # Bind before opening a browser or telling a test runner the server is ready.
+    listener = server.config.bind_socket()
+    print(f"Sendex 360 {VERSION}   {url}/\nMobile          {url}/mobile.html", flush=True)
+    if stdin:
+        def stop_on_eof():
+            sys.stdin.buffer.read()
+            server.should_exit = True
+        threading.Thread(target=stop_on_eof, daemon=True).start()
     if open_browser:
         def launch():
             import time
@@ -61,18 +74,28 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False):
                 except OSError:
                     time.sleep(.3)
         threading.Thread(target=launch, daemon=True).start()
-    uvicorn.run(app, host="127.0.0.1", port=port, access_log=False, log_level="warning", proxy_headers=False)
+    with listener:
+        server.run(sockets=[listener])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=18019)
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--stdin", action="store_true", help="Stop a test server on stdin EOF")
     parser.add_argument("--temporary", action="store_true")
     parser.add_argument("--open", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    if args.port is None:
+        args.port = 18019
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", args.port))
+            except OSError:
+                probe.bind(("127.0.0.1", 0))
+                args.port = probe.getsockname()[1]
     if args.temporary or args.check:
         with tempfile.TemporaryDirectory(prefix="sendex-test-", ignore_cleanup_errors=True) as tmp:
-            serve(Path(tmp), args.port, args.open, args.check)
+            serve(Path(tmp), args.port, args.open, args.check, args.stdin)
     else:
-        serve(Path.home() / ".sendex360" / "connected-1217", args.port, args.open)
+        serve(Path.home() / ".sendex360" / VERSION, args.port, args.open)

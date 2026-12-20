@@ -17,7 +17,7 @@ os.environ["COOKIE_SECURE"] = "false"
 for variable in ("DATABASE_HOST", "OA_DELIVERY_URL", "AI_ENABLED"):
     os.environ.pop(variable, None)
 
-from app.db import engine
+from app.core.db import engine
 from app.main import app
 from workflow_fixture import seed
 

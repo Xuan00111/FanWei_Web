@@ -6,11 +6,11 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from test_c_contracts import CProjectCase, PROJECT
-from app.assessment_workflow import ReplacedAttempt, ReturnScope
-from app.models import AnswerArchive, Delivery, Project, QuestionBank, Task
-from app.review import BLANK, FULL, TEXT_ONLY, SubmissionReview, detect_flags, rework_mode
-from app.schemas import ReviewRules
-from app.score_rules import RuleChange
+from app.assessment.workflow import ReplacedAttempt, ReturnScope
+from app.core.models import AnswerArchive, Delivery, Project, QuestionBank, Task
+from app.scoring.review import BLANK, FULL, TEXT_ONLY, SubmissionReview, detect_flags, rework_mode
+from app.core.schemas import ReviewRules
+from app.scoring.rules import RuleChange
 
 
 RATINGS = {"q1": 3, "q2": 4, "q3": 5}
@@ -221,7 +221,7 @@ class ReviewFlow(CProjectCase):
     def test_failed_reopen_rolls_back_and_closed_project_can_only_adjudicate(self):
         self.configure(min_seconds=600)
         self.answer(RATINGS)
-        with patch("app.review.issue_tasks", side_effect=HTTPException(409, "重开失败")):
+        with patch("app.scoring.review.issue_tasks", side_effect=HTTPException(409, "重开失败")):
             self.decide("resend", 1, 409)
         with self.sessions() as db:
             self.assertIsNone(db.get(AnswerArchive, (self.task, 1)))
@@ -275,7 +275,7 @@ class ReviewFlow(CProjectCase):
         self.api("POST", path + "excluded?attempt=2", {"reason": "复核后不计分"})
 
     def test_submission_receipt_and_queued_notice_are_attempt_scoped(self):
-        from app.delivery import cycle_once
+        from app.platform.delivery import cycle_once
         self.configure(min_seconds=600)
         self.login("rater-demo")
         url = f"/tasks/{self.task}/answers"
@@ -288,7 +288,7 @@ class ReviewFlow(CProjectCase):
         self.decide("resend", 1)
         self.configure(min_seconds=0)
         self.answer(RATINGS)
-        with patch("app.delivery.SessionLocal", self.sessions), patch("app.delivery.deliver", return_value="simulated") as send:
+        with patch("app.platform.delivery.SessionLocal", self.sessions), patch("app.platform.delivery.deliver", return_value="simulated") as send:
             cycle_once()
         with self.sessions() as db:
             self.assertEqual(db.get(Delivery, f"anomaly:{self.task}:1:hr-demo").status, "skipped")
@@ -298,11 +298,11 @@ class ReviewFlow(CProjectCase):
         self.assertEqual(set(alerts[0]), {"task_id", "project_id", "attempt", "url"})
 
     def test_delivery_failure_preserves_review_and_task(self):
-        from app.delivery import cycle_once
+        from app.platform.delivery import cycle_once
         self.configure(min_seconds=600)
         self.answer(RATINGS)
         self.decide("resend", 1)
-        with patch("app.delivery.SessionLocal", self.sessions), patch("app.delivery.deliver", side_effect=ValueError):
+        with patch("app.platform.delivery.SessionLocal", self.sessions), patch("app.platform.delivery.deliver", side_effect=ValueError):
             cycle_once()
         with self.sessions() as db:
             self.assertEqual(db.get(Delivery, f"task:{self.task}:2").status, "failed")

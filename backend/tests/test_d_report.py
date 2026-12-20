@@ -2,14 +2,14 @@ import json
 import unittest
 from unittest.mock import patch
 
-from app.integrations import write_report
+from app.platform.integrations import write_report
 
 
 class ReportTest(unittest.TestCase):
     def setUp(self):
-        settings = patch("app.integrations.settings").start()
+        settings = patch("app.platform.integrations.settings").start()
         settings.ai_reference = ""
-        self.post = patch("app.integrations.httpx.post").start()
+        self.post = patch("app.platform.integrations.httpx.post").start()
         self.addCleanup(patch.stopall)
         self.score = {"overall": 4, "subject": "虚构姓名", "dimensions": {
             "沟通": {"other": 4, "self": 5, "groups": {"peer": 3}},

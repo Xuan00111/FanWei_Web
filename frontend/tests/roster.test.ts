@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseRoster, rosterHint } from '../src/roster.js'
+import { parseRoster, rosterHint } from '../src/catalog/roster.js'
 
 const head = ['人员 ID','姓名','部门','工号','直属上级ID','在职状态','企业邮箱']
 const person = ['a',' 甲 ','销售','001','mgr','在职','a@example.invalid']

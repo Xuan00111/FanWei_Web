@@ -23,7 +23,7 @@ if __name__ == "__main__":
                           AI_ENABLED="false", OA_DAILY_SYNC="false", OA_DELIVERY_URL="", OA_ROSTER_URL="",
                           SSO_ISSUER="")
         from app.main import app
-        from app.db import engine
+        from app.core.db import engine
         app.mount("/", StaticFiles(directory=frontend / "dist", html=True))
         server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
         worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)

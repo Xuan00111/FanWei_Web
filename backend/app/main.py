@@ -11,15 +11,18 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError as PoolTimeout
 from sqlalchemy.orm.exc import StaleDataError
 
-from . import assessment, scoring, auth, organization, results, talent, ninebox, grants, officers, catalog, inbox, reader_plans
-from . import workspace, development, reports_plus, analysis
-from .box_defaults import initialize_boxes
-from .config import settings
-from .db import Base, SessionLocal, engine, identifier
-from .delivery import cycle_once
-from .roster_sync import daily_sync
-from .models import User
-from .seed import seed
+from app.assessment import api as assessment, catalog
+from app.scoring import api as scoring
+from app.platform import auth, organization, officers, inbox, workspace
+from app.reports import api as reports, analysis, development, grants, reader_plans, templates
+from app.talent import performance, ninebox
+from app.talent.box_defaults import initialize_boxes
+from app.core.config import settings
+from app.core.db import Base, SessionLocal, engine, identifier
+from app.platform.delivery import cycle_once
+from app.platform.roster_sync import daily_sync
+from app.core.models import User
+from app.demo.seed import seed
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +58,8 @@ async def lifespan(application: FastAPI):
 
 app = FastAPI(title="360° 测评系统 API", version="0.2.0", lifespan=lifespan,
     docs_url="/api/docs" if settings.demo else None, openapi_url="/api/openapi.json" if settings.demo else None)
-for module in (auth, organization, assessment, scoring, grants, workspace, development, reports_plus,
-               results, talent, ninebox, officers, catalog, inbox, reader_plans, analysis):
+for module in (auth, organization, assessment, scoring, grants, workspace, development, templates,
+               reports, performance, ninebox, officers, catalog, inbox, reader_plans, analysis):
     app.include_router(module.router, prefix="/api")
 
 @app.get("/api/health")

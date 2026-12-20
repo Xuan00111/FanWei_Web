@@ -10,8 +10,8 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from test_workflow import app
-from app.db import Base
-from app.models import Task
+from app.core.db import Base
+from app.core.models import Task
 from workflow_fixture import seed
 
 PROJECT = "/projects/demo-project"
@@ -26,7 +26,7 @@ class CProjectCase(unittest.TestCase):
         with self.sessions.begin() as db:
             seed(db)
             self.task = db.scalar(select(Task.id).where(Task.status == "pending"))
-        self.enterContext(patch("app.db.SessionLocal", self.sessions))
+        self.enterContext(patch("app.core.db.SessionLocal", self.sessions))
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
         self.login("hr-demo")
