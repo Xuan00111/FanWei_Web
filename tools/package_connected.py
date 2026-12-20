@@ -1,16 +1,21 @@
 """Assemble the local pilot from a Vite build, without shipping credentials or business data."""
 import argparse
+import csv
 import hashlib
-import os
+import json
+import re
 from pathlib import Path, PurePosixPath
-from subprocess import check_output
+from subprocess import check_output, run
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-UI = ROOT / "frontend/connected-1217/dist"
+UI = ROOT / "frontend/dist"
 MAC_HASH = "1c59b182c4ba06d004b5f03d5e6c91349002d5dea6a11df15fef00db25b0fa69"
-PREFIX = "Sendex360-1217/"
+VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+if not re.fullmatch(r"\d{4}\.\d{2}\.\d{2}\.\d+", VERSION):
+    raise ValueError("Expected YYYY.MM.DD.N in VERSION")
+RELEASE = f"Sendex360-v{VERSION}"
 WIN_START = r"""@echo off
 chcp 65001 >nul
 pushd "%~dp0"
@@ -48,9 +53,13 @@ if ! find_python; then
   read -r -p '安装完成后按回车继续。' reply
   find_python || fail '尚未找到可用的 Python，请安装后重试。'
 fi
-if [ "${1:-}" = --check ]; then opt=--check; else opt=--open; fi
+case "${1:-}" in
+  --check) opts=(--check) ;;
+  --temporary) opts=(--temporary --open) ;;
+  *) opts=(--open) ;;
+esac
 printf '请保留终端窗口。按 Control+C 可停止本地服务。\n'
-/usr/bin/arch -arm64 "$python" -I -S -B -u -X utf8 "$PWD/Support/launch.py" "$opt" || fail '启动失败，请保留上方错误信息。'
+/usr/bin/arch -arm64 "$python" -I -S -B -u -X utf8 "$PWD/Support/launch.py" "${opts[@]}" || fail '启动失败，请保留上方错误信息。'
 """
 
 
@@ -59,11 +68,12 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def git(*args):
+    return check_output(["git", *args], cwd=ROOT).decode("utf-8").strip()
+
+
 def tracked():
-    if (ROOT / ".git").exists():
-        raw = check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8").split("\0")
-        return [name for name in raw if name]
-    return (ROOT / "SOURCE_FILES.txt").read_text(encoding="utf-8").splitlines()
+    return git("ls-files", "-z").rstrip("\0").split("\0")
 
 
 def add(archive, name, data, executable=False):
@@ -76,42 +86,35 @@ def add(archive, name, data, executable=False):
         data = data.read_bytes()
     if isinstance(data, str):
         data = data.encode()
-    info = ZipInfo(PREFIX + name)
+    info = ZipInfo(Path(archive.filename).stem + "/" + name)
     info.create_system = 3
     info.external_attr = (0o100755 if executable else 0o100644) << 16
     archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=4)
 
 
 def payload(archive, folder):
-    for name in sorted(set(tracked()) | {"backend/app/prototype.py", "backend/app/prototype.json"}):
+    for name in tracked():
         if name.startswith("backend/app/") and name.endswith((".py", ".json")):
             add(archive, folder + name, ROOT / name)
+    add(archive, folder + "VERSION", ROOT / "VERSION")
     add(archive, folder + "tools/run_connected.py", ROOT / "tools/run_connected.py")
     for path in sorted(UI.rglob("*")):
         if path.is_file() and path.suffix.lower() in {".js", ".html", ".css", ".xlsx", ".svg", ".png"}:
             add(archive, folder + path.relative_to(ROOT).as_posix(), path)
-    add(archive, "使用说明.txt", ROOT / "tools/connected-guide.txt")
+    guide = (ROOT / "tools/connected-guide.txt").read_text(encoding="utf-8").replace("{version}", VERSION)
+    add(archive, "使用说明.txt", guide)
 
 
 def windows(archive):
-    from package_trial import build
+    from windows_runtime import write_runtime
     payload(archive, "")
-    with TemporaryDirectory() as temp:
-        path = Path(temp) / "runtime.zip"
-        build(path, runtime_only=True)
-        with ZipFile(path) as runtime:
-            for name in runtime.namelist():
-                if name.startswith("Sendex360/runtime/"):
-                    add(archive, name.split("/", 1)[1], runtime.read(name))
+    write_runtime(lambda name, data: add(archive, name, data))
     add(archive, "start.cmd", WIN_START.replace("\n", "\r\n"))
     add(archive, "compare.cmd", WIN_START.replace("--open", "--temporary --open").replace("\n", "\r\n"))
     add(archive, "check.cmd", '@echo off\r\n"%~dp0runtime\\python.exe" -X utf8 -B "%~dp0tools\\run_connected.py" --check\r\npause\r\n')
 
 
 def mac(archive, kit):
-    if kit is None:
-        kit = next((p for p in ROOT.parent.glob("*360-Mac-修复版/*360-Mac.zip")
-                    if p.is_file() and sha(p) == MAC_HASH), None)
     if not kit or not kit.is_file() or sha(kit) != MAC_HASH:
         raise ValueError("Provide the verified macOS v2 runtime ZIP with --mac-kit")
     payload(archive, "Support/")
@@ -130,58 +133,79 @@ def mac(archive, kit):
         compile(loader, "launch.py", "exec")
         add(archive, "Support/launch.py", loader)
     add(archive, "start.command", MAC_START, True)
-    add(archive, "check.command", '#!/bin/bash\ncd -P -- "$(dirname "$0")" || exit 1\nexec ./start.command --check\n', True)
+    for name, option in (("check", "--check"), ("compare", "--temporary")):
+        add(archive, name + ".command", '#!/bin/bash\ncd -P -- "$(dirname "$0")" || exit 1\n'
+            f'exec ./start.command {option}\n', True)
 
 
 def source(archive):
-    names = []
     for name in tracked():
-        if not name.startswith(("frontend/", "backend/", "tools/", "docs/接口文档/C组计分/",
-                                "docs/开发与交付/1217", "docs/项目资料/04-产品原型/")):
-            continue
-        path = ROOT / name
-        if any(x in path.parts for x in ("node_modules", "dist", ".venv", "__pycache__")):
-            continue
-        if name != "docs/项目资料/04-产品原型/360系统原型-源码包.zip" and path.suffix.lower() not in {".html", ".ts", ".js", ".mjs", ".py", ".css", ".xlsx", ".json",
-                                        ".txt", ".md", ".svg", ".cmd", ".command", ".png", ".conf"}:
-            continue
-        add(archive, name, path, name.endswith(".command"))
-        names.append(name)
-    add(archive, "SOURCE_FILES.txt", "\n".join(names) + "\n")
-    add(archive, "README.md", ROOT / "docs/开发与交付/1217双端后端接入.md")
-    for path in sorted(UI.rglob("*")):
-        if path.is_file() and path.suffix in {".js", ".html", ".css", ".xlsx"}:
-            add(archive, path.relative_to(ROOT).as_posix(), path)
+        if name.startswith(("frontend/", "backend/", "tools/", "docs/开发与交付/",
+                            "docs/项目资料/04-产品原型/", "docs/功能与验收/", "docs/接口文档/")) or name in {
+                                "README.md", "VERSION", "AGENTS.md", ".env.example", "compose.yaml", ".gitignore"}:
+            if Path(name).name != ".env" and not name.endswith((".sqlite3", ".pyc", ".zip")):
+                add(archive, name, ROOT / name)
+
+
+def file_index(output, records):
+    with (output / "files.csv").open("x", newline="", encoding="utf-8-sig") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["版本", "压缩包", "包内文件", "字节", "SHA-256"])
+        for item in records:
+            with ZipFile(output / item["file"]) as archive:
+                for info in archive.infolist():
+                    with archive.open(info) as entry:
+                        digest = hashlib.file_digest(entry, "sha256").hexdigest()
+                    writer.writerow([VERSION, item["file"], info.filename.split("/", 1)[1], info.file_size, digest])
+
+
+def build(output, targets, commit):
+    records = []
+    for tag, writer in targets:
+        name = f"{RELEASE}-{tag}"
+        path = output / (name + ".zip")
+        with ZipFile(path, "x") as archive:
+            add(archive, "COMMIT.txt", commit + "\n")
+            writer(archive)
+        with ZipFile(path) as archive:
+            if len(set(archive.namelist())) != len(archive.namelist()) or archive.testzip():
+                raise RuntimeError(f"Archive validation failed: {path.name}")
+        records.append({"file": path.name, "sha256": sha(path), "bytes": path.stat().st_size})
+        print(path.name, records[-1]["sha256"], flush=True)
+    file_index(output, records)
+    manifest = {"version": VERSION, "commit": commit, "artifacts": records, "files_sha256": sha(output / "files.csv")}
+    (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    checks = [r["file"] for r in records] + ["files.csv", "manifest.json"]
+    (output / "SHA256.txt").write_text("".join(f"{sha(output / name)}  {name}\n" for name in checks), encoding="utf-8")
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("output", type=Path)
+    cli.add_argument("output", type=Path, help="Parent of the new version directory")
     cli.add_argument("--target", choices=("all", "windows", "mac", "source"), default="all")
     cli.add_argument("--mac-kit", type=Path, help="Original macOS v2 runtime ZIP, verified by SHA-256")
     args = cli.parse_args()
-    for name in ("index.html", "mobile.html", "templates/model.xlsx", "templates/roster.xlsx", "templates/questions.xlsx"):
-        if not (UI / name).is_file():
-            raise SystemExit("Run npm run build:connected in frontend first")
+    destination = args.output / ("v" + VERSION)
+    if destination.exists():
+        raise SystemExit(f"{destination} already exists. Use a new version or a separate output folder.")
+    if git("status", "--porcelain"):
+        raise SystemExit("Commit the release inputs first so COMMIT.txt matches the files in the archive.")
+    commit = git("rev-parse", "HEAD")
+    writers = {"windows": ("Windows-x64", windows), "mac": ("macOS-arm64", lambda z: mac(z, args.mac_kit)),
+               "source": ("Source", source)}
+    if args.target != "source":
+        run(["node", "node_modules/vite/bin/vite.js", "build", "--configLoader", "native"], cwd=UI.parent, check=True)
+        for name in ("index.html", "mobile.html", "templates/model.xlsx", "templates/roster.xlsx", "templates/questions.xlsx"):
+            if not (UI / name).is_file():
+                raise SystemExit(f"Missing frontend asset: {name}")
     args.output.mkdir(parents=True, exist_ok=True)
-    records = []
-    for target, suffix, fn in (("windows", "Windows-x64", windows), ("mac", "macOS-arm64", lambda out: mac(out, args.mac_kit)),
-                               ("source", "Source", source)):
-        if args.target not in ("all", target):
-            continue
-        path = args.output / f"Sendex360-1217-{suffix}.zip"
-        with TemporaryDirectory(dir=args.output) as tmp:
-            building = Path(tmp) / path.name
-            with ZipFile(building, "x") as archive:
-                fn(archive)
-            with ZipFile(building) as archive:
-                if len(set(archive.namelist())) != len(archive.namelist()) or archive.testzip():
-                    raise RuntimeError("Archive validation failed")
-            os.replace(building, path)
-        records.append(sha(path) + "  " + path.name)
-        print(records[-1], flush=True)
-    filename = "SHA256.txt" if args.target == "all" else "SHA256-" + args.target + ".txt"
-    (args.output / filename).write_text("\n".join(records)+"\n", encoding="utf-8")
+    with TemporaryDirectory(dir=args.output) as tmp:
+        staging = Path(tmp) / destination.name
+        staging.mkdir()
+        build(staging, writers.values() if args.target == "all" else [writers[args.target]], commit)
+        if git("rev-parse", "HEAD") != commit or git("status", "--porcelain"):
+            raise SystemExit("Source changed while packaging.")
+        staging.rename(destination)
 
 
 if __name__ == "__main__":
