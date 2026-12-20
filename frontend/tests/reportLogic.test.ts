@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyReportAction, average, contentChanged, difference, latestPublished, latestReports, reportReleasePayload, spread } from '../src/reportLogic.ts'
-import type { Report, ReportContent } from '../src/api.ts'
+import { applyReportAction, average, contentChanged, difference, latestPublished, latestReports, reportReleasePayload, spread } from '../src/reports/reportLogic.ts'
+import type { Report, ReportContent } from '../src/shared/api.ts'
 
 const content: ReportContent = { summary: '原解读', strengths: '优势', development: '发展项', actions: '建议', feedback: '' }
 function report(id: string, version = 1, status = 'published', project_id = 'project-one', subject_id = 'one'): Report {

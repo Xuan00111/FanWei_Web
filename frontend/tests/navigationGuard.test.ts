@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createLeaveGuards } from '../src/navigationGuard.ts'
+import { createLeaveGuards } from '../src/shared/navigationGuard.ts'
 
 test('取消离开可阻止导航，页面卸载后不会留下旧拦截器', () => {
   const guards = createLeaveGuards()

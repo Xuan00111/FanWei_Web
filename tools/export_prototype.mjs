@@ -7,7 +7,7 @@ import { strict as assert } from 'node:assert'
 const window = { addEventListener() {} }
 const context = { window, document: { addEventListener() {} } }
 for (const name of ['data', 'data-compare', 'data-history', 'data-talent', 'core', 'views-hr']) {
-  const url = new URL('../frontend/prototype-1217/js/' + name + '.js', import.meta.url)
+  const url = new URL('../frontend/reference/js/' + name + '.js', import.meta.url)
   runInNewContext(readFileSync(url, 'utf8'), context, { filename: name + '.js' })
 }
 
