@@ -25,17 +25,112 @@ export async function projects(ctx) {
   const { grid, status, link, action, main } = ctx
   const canLaunch = ctx.user.role === 'hr'
   const { esc, btn } = window.App
-  const [list, banks, roster] = await Promise.all([request('/projects'), request('/banks'), request('/assignable')])
+  const [list, banks, roster, departmentTree] = await Promise.all([
+    request('/projects'), request('/banks'), request('/assignable'),
+    request('/departments?flat=true').catch(() => [])
+  ])
   const find = selector => main.querySelector(selector)
   if (![list, banks, roster].every(Array.isArray)) throw new Error('读取失败，项目、题本或人员列表格式异常，请重新读取。')
   const project = id => list.find(p => p.id === id)
   const version = id => banks.find(b => b.id === id)
-  const deptKey = u => u.department_id || u.department
-  const departments = new Map(roster.map(u => [deptKey(u), u.department]))
+  const deptKey = u => u.department_id || ('dept:' + (u.department || ''))
   const positions = [...new Set(roster.map(u => u.position).filter(Boolean))]
   const personLabel = u => [u.name, u.department, u.position && '岗位 ' + u.position,
     u.level && '职级 ' + u.level, u.employee_no && '工号 ' + u.employee_no, u.id].filter(Boolean).join(' · ')
   let editing
+  let chosen = new Set()
+  let people = new Map()
+  let visible = []
+  const treeNodes = new Map(), treeRoots = [], checkedOrgs = new Set(), expandedOrgs = new Set()
+  for (const node of Array.isArray(departmentTree) ? departmentTree : []) {
+    treeNodes.set(node.id, { ...node, children: [] })
+  }
+  // Older directories may return only a department name on the roster.
+  for (const u of roster) {
+    const id = deptKey(u)
+    if (!treeNodes.has(id)) treeNodes.set(id, { id, name: u.department || '未分部门', children: [] })
+  }
+  for (const node of treeNodes.values()) {
+    const parent = treeNodes.get(node.parent_id)
+    if (parent) parent.children.push(node.id)
+    else treeRoots.push(node.id)
+  }
+  function checkBranch(id, on) {
+    if (on) checkedOrgs.add(id)
+    else checkedOrgs.delete(id)
+    for (const child of treeNodes.get(id).children) checkBranch(child, on)
+  }
+  function nodeState(id) {
+    const { children } = treeNodes.get(id)
+    const self = checkedOrgs.has(id)
+    if (!children.length) return self ? 'on' : 'off'
+    const states = children.map(nodeState)
+    if (self && states.every(state => state === 'on')) return 'on'
+    if (!self && states.every(state => state === 'off')) return 'off'
+    return 'ind'
+  }
+  function renderTree() {
+    const box = find('#bOrgTree')
+    if (!box) return
+    if (!treeRoots.length) { box.innerHTML = '<p class="hint">暂无部门数据，可直接搜索人员。</p>'; return }
+    const rows = []
+    const walk = (id, depth) => {
+      const node = treeNodes.get(id)
+      if (!node) return
+      const children = node.children
+      const expandable = children.length > 0
+      const expanded = expandedOrgs.has(id)
+      const state = nodeState(id)
+      rows.push(`<div class="b-org-node" style="--depth:${depth}">
+        ${expandable ? `<button type="button" class="b-org-toggle" data-org-toggle="${esc(id)}" aria-expanded="${expanded}" aria-label="${expanded ? '收起' : '展开'}${esc(node.name)}">${expanded ? '▾' : '▸'}</button>` :
+          '<span class="b-org-toggle" aria-hidden="true"></span>'}
+        <label><input type="checkbox" data-org="${esc(id)}" ${state === 'on' ? 'checked' : ''} ${state === 'ind' ? 'data-ind="1"' : ''}> ${esc(node.name)}</label></div>`)
+      if (expanded) children.forEach(child => walk(child, depth + 1))
+    }
+    treeRoots.forEach(id => walk(id, 0))
+    box.innerHTML = rows.join('')
+    box.querySelectorAll('input[data-ind="1"]').forEach(el => { el.indeterminate = true })
+  }
+  function setSubjects(ids) {
+    chosen = new Set(ids)
+    renderList()
+  }
+  function renderSelected() {
+    const count = find('#bCount')
+    if (count) count.textContent = '已选 ' + chosen.size + ' 人'
+    const box = find('#bSelected')
+    if (!box) return
+    box.innerHTML = [...chosen].map(id => {
+      const person = people.get(id)
+      const name = person?.name || id
+      const title = person ? personLabel(person) : id
+      return `<div class="b-chip" title="${esc(title)}">${esc(name)}<button type="button" class="b-chip-remove" data-act="removePerson" data-arg="${esc(id)}" aria-label="移除 ${esc(name)}" title="移除">×</button></div>`
+    }).join('') || '<span class="b-none">尚未选择被评人</span>'
+  }
+  function syncChosen() {
+    const box = find('#bOptions')
+    const hidden = find('#bChosenHidden')
+    if (!box || !hidden) return
+    const shown = new Set(Array.from(box.querySelectorAll('input[name=person]'), input => input.value))
+    hidden.innerHTML = [...chosen].filter(id => !shown.has(id)).map(id =>
+      `<input type="checkbox" name="person" value="${esc(id)}" checked hidden>`).join('')
+    renderSelected()
+  }
+  function renderList() {
+    const box = find('#bOptions')
+    if (!box) return
+    const keyword = find('#bSearch').value.trim().toLowerCase()
+    const position = find('#bPosition').value
+    const filtering = checkedOrgs.size || position || keyword
+    visible = filtering ? roster.filter(u =>
+      (!checkedOrgs.size || checkedOrgs.has(deptKey(u))) && (!position || u.position === position) &&
+      (!keyword || personLabel(u).toLowerCase().includes(keyword))) : []
+    box.innerHTML = visible.length
+      ? visible.map(u => `<label title="${esc(personLabel(u))}"><input type="checkbox" name="person" value="${esc(u.id)}" ${chosen.has(u.id) ? 'checked' : ''}>
+        ${esc(u.name)}</label>`).join('')
+      : `<p class="hint">${filtering ? '没有匹配的人员。' : '请勾选部门、选择岗位或输入关键词。'}</p>`
+    syncChosen()
+  }
   function form(p = {}, copy = false) {
     const rules = p.rules || {}
     const central = !copy && !!rules.central_release
@@ -45,7 +140,6 @@ export async function projects(ctx) {
     const gap = central && rules.allow_exemption === false ? '此项目不允许豁免。' : '人数不足时，主管填写原因，交 HR 审核。'
     const number = (name, title, value, min, max, step = 1) => `<label>${title}
       <input type="number" required name="${name}" value="${esc(value)}" min="${min}" max="${max}" step="${step}"></label>`
-    const chosen = new Set(copy ? [] : p.participants?.map(u => u.id))
     return `<form id="bProject" data-source="${esc(p.id)}"><h3>1　项目与题本</h3><div class="b-fields">
       <label>项目名称<input required maxlength="150" name="name" value="${esc(p.name || '')}${copy ? ' 副本' : ''}"></label>
       <label>题本版本<select name="bank" required><option value="">请选择已发布题本</option>${banks.filter(b => b.published !== false && b.active !== false && b.model?.active !== false).map(b =>
@@ -55,23 +149,25 @@ export async function projects(ctx) {
       <p id="bBankBreakdown">${esc(dimensionSummary(version(p.bank_id)?.items || []))}</p>
       <label>测评目的<textarea maxlength="1500" name="purpose">${esc(p.purpose)}</textarea></label>
       <h3>2　被评人</h3><div class="tools"><input type="search" aria-label="搜索人员" placeholder="姓名、岗位、职级或编号" id="bSearch">
-      <select id="bDept" aria-label="筛选部门"><option value="">全部部门</option>${[...departments].map(([key,d]) => `<option value="${esc(key)}">${esc(d)}</option>`).join('')}</select>
       <select id="bPosition" aria-label="筛选岗位"><option value="">全部岗位</option>${positions.map(d => `<option>${esc(d)}</option>`).join('')}</select>
       ${ctx.wizard ? btn('按组织选择','chooseSubjects',null,'primary',' type="button"') : ''}
       ${btn('选中筛选结果','selectPeople','yes','', ' type="button"')}${btn('移除筛选结果','selectPeople','no','', ' type="button"')}</div>
-      <div class="b-roster" id="bOptions">${roster.map(u => `<label title="${esc(personLabel(u))}"><input type="checkbox" name="person" value="${esc(u.id)}" ${chosen.has(u.id) ? 'checked' : ''}>
-        ${esc(u.name)}</label>`).join('')}</div>
+      <div class="b-picker">
+        <div id="bOrgTree" class="b-org-tree" role="group" aria-label="按组织选择部门"></div>
+        <div class="b-roster" id="bOptions" role="group" aria-label="可选人员"></div>
+      </div>
+      <div id="bChosenHidden" hidden></div>
       <b id="bCount" role="status">已选 ${chosen.size} 人</b>
       <div id="bSelected" class="b-selected" aria-label="已选名单"></div>
       <h3>3　人数与评分规则</h3>
       <p class="b-policy">${review}${gap}${delivery}自评和直属上级各 1 人，不能豁免。</p>
-      <div class="b-fields"><label>上级最少人数<input type="number" name="upMinimum" value="1" readonly title="直属上级固定为 1 人"></label>
+      <div class="b-fields b-four"><label>上级最少人数<input type="number" name="upMinimum" value="1" readonly title="直属上级固定为 1 人"></label>
       ${number('peer','平级最少人数',rules.relation_min?.peer ?? 3,0,20)}
       ${number('down','下属最少人数',rules.relation_min?.down ?? 3,0,20)}
       ${number('max','总人数上限（含自评）',rules.max_raters ?? 12,2,25)}</div>
       <input type="hidden" name="minOther" value="${esc(rules.min_other_raters ?? 1)}">
       <p id="otherFloor" hidden></p>
-      <p>各组权重合计须为 100%</p><div class="b-fields">
+      <p>各组权重合计须为 100%</p><div class="b-fields b-four">
       ${Object.entries(relationName).map(([k,v]) => number(k+'Weight', v+'权重 %', rules.weights?.[k] ?? defaultWeights[k],0,100,0.01)).join('')}</div>
       <h3>4　异常判定与通知</h3>${reviewFields(rules, !!p.id)}
       <div class="b-fields">${templates(p.notice_templates)}</div>
@@ -84,26 +180,14 @@ export async function projects(ctx) {
       <p class="b-policy">读者预设决定可选对象。报告经审核、客户确认并核对授权名单后，才按项目设置开放。自动开放时间留空时，满足条件即可开放。</p></form>
       <div class="tools">${btn('保存项目草稿','createProject')}${btn('保存并核对发布','reviewDraft',null,'primary')}</div>`
   }
-  function filter() {
-    const keyword = find('#bSearch').value.trim().toLowerCase()
-    const dept = find('#bDept').value
-    const position = find('#bPosition').value
-    const chosen = []
-    main.querySelectorAll('#bOptions label').forEach((el,i) => {
-      const u = roster[i]
-      el.hidden = !personLabel(u).toLowerCase().includes(keyword) ||
-        (!!dept && deptKey(u) !== dept) || (!!position && u.position !== position)
-      if (el.querySelector('input').checked) {
-        chosen.push(`<div title="${esc(personLabel(u))}">${esc(u.name)}<button type="button" data-act="removePerson" data-arg="${i}" aria-label="移除${esc(u.name)}">×</button></div>`)
-      }
-    })
-    find('#bCount').textContent = '已选 ' + chosen.length + ' 人'
-    find('[data-act=selectPeople][data-arg=yes]').textContent = dept && !keyword && !position ? '全选本部门' : '选中筛选结果'
-    find('#bSelected').innerHTML = chosen.join('')
-  }
+  let previewFromDraft = false
   function resetPreview() {
     pending = null
     find('#bReview').hidden = true
+    if (previewFromDraft) {
+      find('#bDraft').hidden = false
+      previewFromDraft = false
+    }
   }
   function updateChecks(reset = false) {
     const el = find('#bProject')
@@ -113,20 +197,18 @@ export async function projects(ctx) {
     updateChecks(true)
     resetPreview()
   })
-  action('chooseSubjects', async () => {
+  action('chooseSubjects', () => {
     const el = find('#bProject')
-    await ctx.wizard.pickSubjects(roster, new FormData(el).getAll('person'), ids => {
+    ctx.wizard.pickSubjects(roster, treeNodes, chosen, ids => {
       if (el !== find('#bProject')) return
-      const chosen = new Set(ids)
-      el.querySelectorAll('[name=person]').forEach(input => { input.checked = chosen.has(input.value) })
       resetPreview()
-      filter()
+      setSubjects(ids)
     })
   })
-  action('removePerson', index => {
-    main.querySelectorAll('#bOptions input')[Number(index)].checked = false
+  action('removePerson', id => {
+    chosen.delete(String(id))
     resetPreview()
-    filter()
+    renderList()
   })
   main.addEventListener('submit', event => event.preventDefault())
   main.addEventListener('input', e => {
@@ -135,23 +217,55 @@ export async function projects(ctx) {
       find('#bBankBreakdown').textContent = dimensionSummary(version(e.target.value)?.items || [])
     if (e.target.matches('#bProject [name=bank], .review-settings input')) updateChecks()
     if (e.target.matches('#bProject [name]')) resetPreview()
-    if (e.target.matches('#bSearch,#bDept,#bPosition,[name=person]')) filter()
+    if (e.target.matches('#bSearch,#bPosition')) renderList()
+  })
+  main.addEventListener('change', event => {
+    const target = event.target
+    const org = target.closest?.('#bOrgTree input[data-org]')
+    if (org) {
+      checkBranch(org.dataset.org, org.checked)
+      renderTree()
+      renderList()
+      return
+    }
+    if (target.matches?.('#bOptions input[name=person]')) {
+      if (target.checked) chosen.add(target.value)
+      else chosen.delete(target.value)
+      resetPreview()
+      syncChosen()
+    }
+  })
+  main.addEventListener('click', event => {
+    const toggle = event.target.closest?.('[data-org-toggle]')
+    if (!toggle) return
+    const id = toggle.dataset.orgToggle
+    if (expandedOrgs.has(id)) expandedOrgs.delete(id)
+    else expandedOrgs.add(id)
+    renderTree()
   })
   action('selectPeople', choice => {
     resetPreview()
-    main.querySelectorAll('#bOptions label:not([hidden]) input').forEach(el => { el.checked = choice === 'yes' })
-    filter()
+    for (const person of visible) {
+      if (choice === 'yes') chosen.add(person.id)
+      else chosen.delete(person.id)
+    }
+    renderList()
   })
   for (const name of ['editProject','copyProject','newProject']) action(name, id => {
     const p = project(id)
     if (ctx.wizard && !ctx.guards.allow() && !confirm('切换项目将放弃尚未暂存的内容，继续？')) return
     editing = name === 'editProject' ? p : null
+    chosen = new Set(name === 'copyProject' ? [] : (p?.participants || []).map(u => u.id))
+    people = new Map([...(p?.participants || []), ...roster].map(u => [u.id, u]))
+    checkedOrgs.clear()
+    expandedOrgs.clear()
     const el = find('#bDraft')
     el.innerHTML = form(p, name === 'copyProject')
-    ctx.wizard?.open(el, name, p)
+    renderTree()
+    renderList()
+    ctx.wizard?.open(el, name, p, setSubjects)
     el.hidden = false
     resetPreview()
-    filter()
     updateChecks()
     const floor = Number(find('[name=minOther]').value)
     if (floor > 1) {
@@ -253,6 +367,11 @@ export async function projects(ctx) {
       <div class="b-roster">${p.participants.map(u => `<span title="${esc(u.department)} · ${esc(u.id)}">${esc(u.name)}</span>`).join('')}</div>
       <div class="tools">${btn('取消发布','cancelPublish')}${blocked ? '请先更正人员名单或主管权限' : btn('确认发布并锁定题本','confirmPublish',id,'primary')}</div>`
     pending = p
+    const draft = find('#bDraft')
+    if (draft && !draft.hidden) {
+      draft.hidden = true
+      previewFromDraft = true
+    }
     preview.hidden = false
     preview.scrollIntoView({block:'start'})
   }

@@ -70,6 +70,13 @@ test('新建项目按组织选择、调整规则并保存组合授权，授权�
   await button(page,'下一步').click()
   await expect(page.getByLabel('上级最少人数')).toHaveValue('1')
   await expect(page.locator('[name=auto],[name=allowExemption]')).toHaveCount(0)
+  for(const step of ['3 评价规则与通知模板','4 计分规则']){
+    await button(page,step).click()
+    const fields=page.locator('#bProject .b-four:visible > label')
+    await expect(fields).toHaveCount(4)
+    const tops=await fields.evaluateAll(labels=>labels.map(label=>label.getBoundingClientRect().top))
+    expect(new Set(tops).size).toBe(1)
+  }
   await button(page,'5 异常问卷判定规则').click()
   await expect(page.locator('#reviewSummary')).toContainText('50 道量表题 × 3 秒')
   await page.locator('[name=per]').fill('4')
@@ -86,8 +93,10 @@ test('新建项目按组织选择、调整规则并保存组合授权，授权�
   await page.locator('[name=reportMode]').selectOption('auto')
   await page.locator('[name=reportAt]').fill('2030-02-01T12:00')
   await shot(page,'authorization')
-  await button(page,'下一步').click()
-  await expect(page.locator('[data-act=storePartial]')).toBeHidden()
+  await expect(page.locator('.step-nav button')).toHaveCount(6)
+  await expect(page.locator('[data-act=nextStep]')).toBeHidden()
+  await expect(page.locator('#finalReview')).toContainText('满足条件后自动开放')
+  await expect(page.locator('#finalReview')).toContainText('2030-02-01T12:00')
   const policy='**/api/projects/*/send-policy'
   await page.route(policy,r=>r.fulfill({status:503,json:{detail:'模拟策略冲突'}}))
   await button(page,'保存并核对发布').click()
@@ -107,6 +116,32 @@ test('新建项目按组织选择、调整规则并保存组合授权，授权�
   expect(Date.parse(records[0].open_at)).toBe(Date.parse('2030-02-01T12:00'))
 })
 
+test('旧版第七步草稿在报告与授权页恢复，人员筛选不改变已选名单',async({page})=>{
+  await login(page,'u13')
+  const fields={name:'回归 · 旧版发布核对',bank:'QB-LEAD-V10',person:['u2','u9'],reportMode:'auto'}
+  const draft=await page.request.post('/api/project-drafts',{data:{step:7,fields}})
+  expect(draft.ok()).toBeTruthy()
+  const {id,revision}=await draft.json()
+  try{
+    await visit(page,'projects')
+    const row=page.locator('#savedDrafts tr').filter({hasText:fields.name})
+    await expect(row).toContainText('报告与授权')
+    await row.getByRole('button',{name:'继续填写'}).click()
+    await expect(page.locator('[data-step]')).toHaveText('第 6 步 / 共 6 步')
+    await expect(page.locator('#finalReview')).toContainText(fields.name)
+    await expect(page.locator('[name=reportMode]')).toHaveValue('auto')
+    await button(page,'2 对象与题本').click()
+    await page.locator('#bPosition').selectOption({label:'班组长'})
+    await expect(page.locator('#bOptions [value=u9]')).toBeChecked()
+    await expect(page.locator('#bOptions [value=u2]')).toHaveCount(0)
+    await expect(page.locator('#bSelected .b-chip')).toHaveCount(2)
+    await button(page,'取消').click()
+    await expect(page.locator('#bDraft')).toBeHidden()
+  }finally{
+    await page.request.delete('/api/project-drafts/'+id+'?revision='+revision)
+  }
+})
+
 test('按名单发卷，达标即生效，缺额在 HR 通过前不会产生作答待办',async({page})=>{
   await login(page,'u13')
   const prompts:string[]=[]
@@ -116,11 +151,12 @@ test('按名单发卷，达标即生效，缺额在 HR 通过前不会产生作�
   await page.locator('[name=end]').fill('2030-03-01T12:00')
   await button(page,'下一步').click()
   await page.locator('[name=bank]').selectOption('QB-LEAD-V10')
-  for(const id of ['u2','u9'])await page.locator('[name=person][value='+id+']').check()
+  await page.locator('#bOrgTree [data-org=o1]').check()
+  for(const id of ['u2','u9'])await page.locator('#bOptions [name=person][value='+id+']').check()
   await button(page,'下一步').click()
   await page.locator('[name=peer]').fill('1')
   await page.locator('[name=down]').fill('0')
-  await button(page,'7 核对发布').click()
+  await button(page,'6 报告与授权').click()
   await button(page,'保存并核对发布').click()
   const publish=page.waitForResponse(r=>r.url().endsWith('/publish'))
   await button(page,'确认发布并锁定题本').click()

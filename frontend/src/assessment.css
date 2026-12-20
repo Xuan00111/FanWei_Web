@@ -65,6 +65,19 @@
 .connected [data-act=step]:disabled { opacity: .5; cursor: default }
 .connected .phone #bProject .tools :is(input[type=search],select) { width: 100% }
 
+.connected .b-picker { display: grid; grid-template-columns: minmax(185px, 26%) minmax(0, 1fr); gap: 12px; margin: 12px 0 }
+.connected .b-org-tree { max-height: 245px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 14px; background: white }
+.connected .b-picker .hint, .connected .b-none { color: var(--sub); font-size: 13px; margin: 4px 0 }
+.connected .b-picker .hint { grid-column: 1 / -1 }
+.connected .b-org-node { display: flex; align-items: center; gap: 2px; padding: 2px 0 2px calc(var(--depth, 0) * 16px) }
+.connected #bOrgTree .b-org-node label { display: flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; overflow-wrap: anywhere }
+.connected .b-org-toggle { flex: none; width: 22px; height: 24px; padding: 0; border: 0; background: none; color: var(--sub); font-size: 13px; cursor: pointer }
+.connected .b-picker .b-roster { margin: 0; align-content: start }
+.connected #bProject .b-fields.b-four { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+@media (max-width: 760px) {
+  .connected .b-picker { grid-template-columns: 1fr }
+  .connected #bProject .b-fields.b-four { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
 .connected #bProject #bOptions, .connected #bReview .b-roster {
   grid-template-columns: repeat(auto-fill, minmax(min(122px,100%),1fr)); gap: 8px; padding: 12px; max-height: 245px
 }
@@ -78,12 +91,12 @@
 }
 .connected #bCount { color: #173f67; font-size: 15px }
 .connected #bSelected { display: flex; flex-wrap: wrap; gap: 12px; max-height: 210px; overflow: auto; padding: 12px 6px }
-.connected #bSelected > div {
-  position: relative; padding: 8px 21px 8px 15px; border-radius: 7px;
+.connected #bSelected .b-chip {
+  position: relative; max-width: 100%; overflow-wrap: anywhere; padding: 5px 17px 5px 10px; border-radius: 7px;
   background: #174e7e; color: white; font-size: 14px; font-weight: 600
 }
-.connected #bSelected button {
-  position: absolute; top: -7px; right: -6px; width: 23px; height: 23px; padding: 0; cursor: pointer;
+.connected #bSelected .b-chip-remove {
+  position: absolute; top: -7px; right: -6px; width: 21px; height: 21px; padding: 0; cursor: pointer;
   border: 2px solid white; border-radius: 50%; color: white; background: #345f85; font: 18px/1 Arial
 }
 .connected #bSelected button:is(:hover,:focus-visible) { background: #a52b29 }
@@ -146,7 +159,6 @@
 .connected .release-panel [data-act=releaseBatch] {
   min-height: 44px; padding: 10px 26px; font-size: 16px; font-weight: 600; border-radius: 7px
 }
-.connected #bReview:not([hidden]) + #bDraft { display: none }
 @media (max-width: 620px) {
   .connected .release-panel { padding: 14px }
   .connected .release-panel .btn { width: 100%; justify-content: center }

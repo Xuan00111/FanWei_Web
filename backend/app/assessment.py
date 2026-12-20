@@ -406,7 +406,11 @@ def save_draft(db, actor, payload, project):
         project = Project()
         db.add(project)
     project.name, project.bank_id = payload.name.strip(), payload.bank_id
-    project.rules = {**rules.model_dump(), "year": year}
+    next_rules = {**rules.model_dump(), "year": year}
+    # SQLAlchemy skips equal JSON values (e.g. 30 and 30.0), but their fingerprints differ.
+    # Keep the stored representation when the rules have not changed.
+    if creating or project.rules != next_rules:
+        project.rules = next_rules
     project.start_at, project.end_at = to_timestamp(payload.start_at), to_timestamp(payload.end_at)
     templates = payload.templates.model_dump(exclude_unset=True)
     if creating:

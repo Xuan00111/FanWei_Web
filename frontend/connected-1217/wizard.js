@@ -2,10 +2,11 @@ import {request,e,b,enc,field,area,date,card,toast} from './ui.js'
 import {noticeKey,noticeNames} from './admin.js'
 import {personPicker} from './core/selector.js'
 
-const steps=['基本信息','对象与题本','评价规则与通知模板','计分规则','异常问卷判定规则','报告与授权','核对发布']
+const steps=['基本信息','对象与题本','评价规则与通知模板','计分规则','异常问卷判定规则','报告与授权']
+const lastStep=steps.length
 const inputs=el=>Array.from(el.querySelectorAll('input[name],select[name],textarea[name]'))
 function snapshot(el){
-  const data={}
+  const data={person:[]}
   for(const field of inputs(el)){
     const key=field.name
     if(field.type==='checkbox'){
@@ -13,6 +14,8 @@ function snapshot(el){
       if(field.checked)data[key].push(field.value)
     }else data[key]=field.value
   }
+  // Filtering only changes the order of the visible and hidden checkboxes.
+  data.person.sort()
   return data
 }
 
@@ -26,24 +29,25 @@ export async function wizard(ctx){
   const dirty=()=>!!form() && baseline!==version()
   guards.register(()=>!pending&&!dirty())
   function show(n){
-    step=Math.min(7,Math.max(1,Number(n)))
+    step=Math.min(lastStep,Math.max(1,Number(n)))
     current.querySelectorAll('[data-phase]').forEach(el=>el.hidden=Number(el.dataset.phase)!==step)
     current.querySelectorAll('.step-nav button').forEach((el,i)=>el.classList.toggle('primary',i+1===step))
     current.querySelector('[data-act=prevStep]').hidden=step===1
-    current.querySelector('[data-act=nextStep]').hidden=step===7
-    current.querySelector('[data-act=storePartial]').hidden=locked||step===7
-    current.querySelector('[data-step]').textContent='第 '+step+' 步 / 共 7 步'
+    current.querySelector('[data-act=nextStep]').hidden=step===lastStep
+    current.querySelector('[data-act=storePartial]').hidden=locked
+    current.querySelector('[data-step]').textContent='第 '+step+' 步 / 共 '+lastStep+' 步'
     window.scrollTo(0,0)
-    if(step===7){
-      const node=form(), f=new FormData(node)
-      const bank=node.querySelector('[name=bank]').selectedOptions[0]?.textContent
-      current.querySelector('#finalReview').innerHTML=window.App.kv([
-        ['项目名称',e(f.get('name'))||'未填'],['题本版本',e(bank)],['截止时间',e(f.get('end'))||'未填'],
-        ['被评人数',f.getAll('person').length],['名单与发卷',e(node.querySelector('.b-policy').textContent)],
-        ['报告开放',f.get('reportMode')==='auto'?'满足条件后自动开放':'HR 手动开放'],['开放时间',e(f.get('reportAt'))||'未指定'],
-        ['评分权重', ['up','self','peer','down'].map(k=>e(f.get(k+'Weight'))+'%').join(' / ')]])+
-        '<p>权重按上级、自评、平级、下属排列。核对项目后，仍需单独确认发布。</p>'
-    }
+    if(step===lastStep)reviewSummary()
+  }
+  function reviewSummary(){
+    const node=form(), f=new FormData(node)
+    const bank=node.querySelector('[name=bank]').selectedOptions[0]?.textContent
+    current.querySelector('#finalReview').innerHTML=window.App.kv([
+      ['项目名称',e(f.get('name'))||'未填'],['题本版本',e(bank)],['截止时间',e(f.get('end'))||'未填'],
+      ['被评人数',f.getAll('person').length],['名单与发卷',e(node.querySelector('.b-policy').textContent)],
+      ['报告开放',f.get('reportMode')==='auto'?'满足条件后自动开放':'HR 手动开放'],['开放时间',e(f.get('reportAt'))||'未指定'],
+      ['评分权重', ['up','self','peer','down'].map(k=>e(f.get(k+'Weight'))+'%').join(' / ')]])+
+      '<p>权重按上级、自评、平级、下属排列。核对项目后，仍需单独确认发布。</p>'
   }
   action('cancelWizard',()=>{
     if(pending||dirty()&&!confirm('放弃未保存的修改并返回项目总览？'))return
@@ -95,17 +99,13 @@ export async function wizard(ctx){
   })
   function list(){
     return drafts.length?card('未完成的向导',ctx.grid(['名称','进度','暂存时间','操作'],drafts.map(d=>[
-      e(d.fields.name||'未命名项目'),e(steps[d.step-1]),date(d.updated),b('继续填写','resumeDraft',d.id)+b('删除草稿','removeDraft',d.id)]))):''
+      e(d.fields.name||'未命名项目'),e(steps[Math.min(d.step,lastStep)-1]),date(d.updated),b('继续填写','resumeDraft',d.id)+b('删除草稿','removeDraft',d.id)]))):''
   }
-  function open(container,mode,source){
+  function open(container,mode,source,setSubjects){
     current=container
     locked=mode==='editProject'
     selected=resume
     const el=form()
-    const dept=el.querySelector('#bDept')
-    const syncTitle=()=>{dept.title=dept.selectedOptions[0]?.textContent||''}
-    dept.addEventListener('change',syncTitle)
-    syncTitle()
     const controls=el.nextElementSibling
     const headings=[...el.querySelectorAll(':scope > h3')]
     const noticesBox=el.querySelector('#readerSetup').previousElementSibling
@@ -149,9 +149,9 @@ export async function wizard(ctx){
     reader.querySelector('summary').textContent='授权对象（可组合）'
     reader.open=true
     access.insertAdjacentHTML('afterbegin','<h3>报告与授权</h3>')
-    const review=document.createElement('section')
-    review.id='finalReview'
-    ;[basic,people,relation,score,anomaly,access,review].forEach((section,i)=>{
+    access.insertAdjacentHTML('beforeend','<h3>核对发布</h3><div id="finalReview"></div>')
+    access.querySelector('.report-mode').addEventListener('input',reviewSummary)
+    ;[basic,people,relation,score,anomaly,access].forEach((section,i)=>{
       section.dataset.phase=String(i+1)
       const h=section.querySelector('h3')
       if(h)h.textContent=steps[i]
@@ -162,7 +162,7 @@ export async function wizard(ctx){
     const foot=document.createElement('footer')
     foot.className='s-form-footer'
     foot.innerHTML=b('取消','cancelWizard')+b('暂存并继续','storePartial')+b('上一步','prevStep')+b('下一步','nextStep',null,'primary')
-    controls.dataset.phase='7'
+    controls.dataset.phase=String(lastStep)
     foot.append(controls)
     foot.insertAdjacentHTML('beforeend','<small class="s-right" data-step></small>')
     el.after(foot)
@@ -185,6 +185,7 @@ export async function wizard(ctx){
       }
     })
     if(selected){
+      setSubjects(selected.fields.person||[])
       for(const node of inputs(el)){
         if(node.closest('label')?.hidden)continue
         const val=selected.fields[node.name]
@@ -201,9 +202,7 @@ export async function wizard(ctx){
     show(selected?.step||1)
   }
   return {open,html:'<div id="savedDrafts">'+list()+'</div>',
-    async pickSubjects(roster, chosen, commit){
-      const units=await request('/departments?flat=true')
-      const tree=new Map(units.map(u=>[u.id,u]))
+    pickSubjects(roster,tree,chosen,commit){
       const rows=roster.map(u=>{
         const path=[], seen=new Set()
         let unit=tree.get(u.department_id)

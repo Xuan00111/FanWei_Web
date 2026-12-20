@@ -117,6 +117,14 @@ class AssessmentRevision(unittest.TestCase):
         self.call("POST", self.base + "/close")
         self.call("PATCH", self.base + "/deadline", {"end_at": date(7)}, 409)
 
+    def test_unchanged_draft_can_be_saved_again_after_precheck(self):
+        draft = self.call("GET", self.base)
+        body = {**self.body, "rules": draft["rules"], "expected_rules_version": draft["rules_version"]}
+        saved = self.call("PATCH", self.base, body)
+        self.call("POST", self.base + "/precheck")
+        self.assertEqual(saved["rules_version"], self.call("GET", self.base)["rules_version"])
+        self.call("PATCH", self.base, {**body, "expected_rules_version": saved["rules_version"]})
+
     def test_project_edit_does_not_overwrite_new_review_settings(self):
         draft = self.call("GET", self.base)
         config = self.call("GET", self.base + "/review-rules")
