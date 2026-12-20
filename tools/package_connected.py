@@ -5,12 +5,12 @@ import hashlib
 import json
 import re
 from pathlib import Path, PurePosixPath
+from functools import partial
 from subprocess import check_output, run
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-UI = ROOT / "frontend/dist"
 MAC_HASH = "1c59b182c4ba06d004b5f03d5e6c91349002d5dea6a11df15fef00db25b0fa69"
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 if not re.fullmatch(r"\d{4}\.\d{2}\.\d{2}\.\d+", VERSION):
@@ -92,32 +92,34 @@ def add(archive, name, data, executable=False):
     archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=4)
 
 
-def payload(archive, folder):
+def payload(archive, folder, ui):
     for name in tracked():
         if name.startswith("backend/app/") and name.endswith((".py", ".json")):
             add(archive, folder + name, ROOT / name)
     add(archive, folder + "VERSION", ROOT / "VERSION")
     add(archive, folder + "tools/run_connected.py", ROOT / "tools/run_connected.py")
-    for path in sorted(UI.rglob("*")):
-        if path.is_file() and path.suffix.lower() in {".js", ".html", ".css", ".xlsx", ".svg", ".png"}:
-            add(archive, folder + path.relative_to(ROOT).as_posix(), path)
+    for path in sorted(ui.rglob("*")):
+        if path.is_symlink() or not path.resolve().is_relative_to(ui):
+            raise ValueError(path)
+        if path.is_file():
+            add(archive, folder + "frontend/dist/" + path.relative_to(ui).as_posix(), path.read_bytes())
     guide = (ROOT / "tools/connected-guide.txt").read_text(encoding="utf-8").replace("{version}", VERSION)
     add(archive, "使用说明.txt", guide)
 
 
-def windows(archive):
+def windows(archive, ui):
     from windows_runtime import write_runtime
-    payload(archive, "")
+    payload(archive, "", ui)
     write_runtime(lambda name, data: add(archive, name, data))
     add(archive, "start.cmd", WIN_START.replace("\n", "\r\n"))
     add(archive, "compare.cmd", WIN_START.replace("--open", "--temporary --open").replace("\n", "\r\n"))
     add(archive, "check.cmd", '@echo off\r\n"%~dp0runtime\\python.exe" -X utf8 -B "%~dp0tools\\run_connected.py" --check\r\npause\r\n')
 
 
-def mac(archive, kit):
+def mac(archive, ui, kit):
     if not kit or not kit.is_file() or sha(kit) != MAC_HASH:
         raise ValueError("Provide the verified macOS v2 runtime ZIP with --mac-kit")
-    payload(archive, "Support/")
+    payload(archive, "Support/", ui)
     with ZipFile(kit) as dep:
         loader_path, = (n for n in dep.namelist() if n.endswith("/Support/launch.py"))
         prefix = loader_path.removesuffix("launch.py")
@@ -191,15 +193,21 @@ def main():
     if git("status", "--porcelain"):
         raise SystemExit("Commit the release inputs first so COMMIT.txt matches the files in the archive.")
     commit = git("rev-parse", "HEAD")
-    writers = {"windows": ("Windows-x64", windows), "mac": ("macOS-arm64", lambda z: mac(z, args.mac_kit)),
-               "source": ("Source", source)}
-    if args.target != "source":
-        run(["node", "node_modules/vite/bin/vite.js", "build", "--configLoader", "native"], cwd=UI.parent, check=True)
-        for name in ("index.html", "mobile.html", "templates/model.xlsx", "templates/roster.xlsx", "templates/questions.xlsx"):
-            if not (UI / name).is_file():
-                raise SystemExit(f"Missing frontend asset: {name}")
     args.output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output) as tmp:
+        # Never clear frontend/dist while a local review or browser suite is serving it.
+        ui = Path(tmp).resolve() / "ui"
+        if args.target != "source":
+            run(["node", "node_modules/vite/bin/vite.js", "build", "--configLoader", "native",
+                 "--outDir", str(ui)], cwd=ROOT / "frontend", check=True)
+            for name in ("index.html", "mobile.html", "templates/model.xlsx", "templates/roster.xlsx", "templates/questions.xlsx"):
+                if not (ui / name).is_file():
+                    raise SystemExit(f"Missing frontend asset: {name}")
+        writers = {
+            "windows": ("Windows-x64", partial(windows, ui=ui)),
+            "mac": ("macOS-arm64", partial(mac, ui=ui, kit=args.mac_kit)),
+            "source": ("Source", source),
+        }
         staging = Path(tmp) / destination.name
         staging.mkdir()
         build(staging, writers.values() if args.target == "all" else [writers[args.target]], commit)
