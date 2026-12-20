@@ -1,3 +1,4 @@
+import {mailOptions,mailEvents,mailValues,mailSaved} from '../shared/mail.js'
 import {e,b,enc,field,request,select,sec} from '../shared/ui.js'
 import {noticeNames,noticeKey,reminderDays} from '../shared/notices.js'
 import {anchor} from './common.js'
@@ -17,14 +18,26 @@ const area=(name,title,val)=>field(title,`<textarea name="${name}" maxlength="50
 const footer=(name,saveLabel,status)=>`<footer class="op-save s-tools"><span role="status" ${status}></span>
   ${b(saveLabel,name,'','primary')}</footer>`
 
-export function strategies(ctx,config){
+function mailSettings(config,mail){
+  return `${sec('邮件通知')}
+    <p class="op-note">邮件独立于站内和 OA。收件地址取自花名册的企业邮箱，手动催办也使用这里保存的发件人。</p>
+    <div class="op-pair">${select('email_sender','邮件发件人',mailOptions(mail),mail.sender)}
+      ${text('email_days','邮件催作答 · 提前天数',(config.email_days??[7,2,1]).join(','))}</div>
+    <div class="s-tools op-audience"><b>自动发邮件</b>
+      ${mailEvents.map(([k,title])=>check('email_events',title,config.email_events?.includes(k),k)).join('')}</div>
+    <div class="s-tools">${check('email_overdue','逾期仍未交卷时每日提醒',config.email_overdue??true)}</div>
+    <p class="s-help">勾选催指定后，每天提醒尚未完成指定的主管。催作答按提前天数及逾期设置执行。两类邮件均在北京时间 9 点检查，沿用催办间隔。运行包需保持开启。</p>
+    <p class="s-help">管理员在 mail.local.json 配置发件账号。${mail.personal_key?'本人配置键为 '+e(mail.personal_key)+'。':''}本机地址仅能在本机打开，正式发送前请核对系统网址。</p>`
+}
+
+export function strategies(ctx,config,mail){
   const {p,flags}=ctx
   const channels=[['off','停用'],['inbox','仅站内'],['oa',flags.demo?'站内 + OA（模拟）':'站内 + OA']]
   const warning=p.status==='closed'?'项目已关闭，自动催办暂停。':!p.end_at?'项目未设置截止时间，暂时不能开启每日催办或提前提醒。':''
   const days=(name,title)=>text(name,title,(config[name]||[]).join(','),'placeholder="例如 7,3,1"')
   return `<section id="autoNotices" class="op-config">
     <div class="op-policy-grid">
-      <div>${sec('通知渠道')}<p class="op-note">每类通知可独立设置。停用通知后，待办任务仍会保留。</p>
+      <div>${sec('通知渠道')}<p class="op-note">此处设置站内与 OA，邮件请在下方单独勾选。</p>
       ${events.map(([k,title,scope])=>`<div class="op-channel-row"><div><b>${title}</b><small>${scope}</small></div>
         ${select(k+'_channel',title+'渠道',channels,config[k+'_channel']||'oa')}</div>`).join('')}</div>
       <div>${sec('催办时间与范围')}<p class="op-note">按北京时间执行。手动和自动催办共用同一间隔。</p>
@@ -35,7 +48,9 @@ export function strategies(ctx,config){
         <div class="op-pair">${text('local_hour','发送时间（0–23 时）',config.local_hour,'type="number" min="0" max="23" placeholder="不限"')}
         ${text('cooldown_hours','催办间隔（24–168 小时）',config.cooldown_hours??24,'type="number" min="24" max="168" required')}</div>
         <div class="s-tools op-audience"><b>自动催作答对象</b>${Object.entries(relations).map(([k,label])=>check('answer_relations',label,!config.answer_relations||config.answer_relations.includes(k),k)).join('')}</div>
-      </div></div>${footer('saveAutoNotices','保存自动策略','data-saved')}</section>`
+      </div></div>
+      ${mailSettings(config,mail)}
+      ${footer('saveAutoNotices','保存自动策略','data-saved')}</section>`
 }
 export function templates({p}){
   const t=p.notice_templates||{},defaults=p.task_message_defaults||{}
@@ -84,8 +99,8 @@ export function bindPolicies(ctx){
     payload.cooldown_hours=Number(find('cooldown_hours').value)
     payload.answer_relations=[...panel.querySelectorAll('[name=answer_relations]:checked')].map(el=>el.value)
     if(!payload.answer_relations.length)throw Error('请至少选择一种催作答关系。')
-    const saved=await request(base+'/reminder-schedule','PUT',payload)
-    for(const key of ['days_before','assignment_days_before'])find(key).value=saved[key].join(',')
+    const saved=await request(base+'/reminder-schedule','PUT',{...payload,...mailValues(panel)})
+    mailSaved(panel,saved)
     panel.querySelector('[data-saved]').textContent='策略已保存，后续触发时生效'
   })
   connect('#projectTemplates','saveProjectNotice',async panel=>{

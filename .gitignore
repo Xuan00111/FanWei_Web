@@ -9,3 +9,4 @@ __pycache__/
 .pytest_cache/
 frontend/test-results/
 frontend/playwright-report/
+mail.local.json

@@ -119,6 +119,7 @@ if __name__ == "__main__":
                 probe.bind(("127.0.0.1", 0))
                 args.port = probe.getsockname()[1]
     if args.temporary or args.check:
+        os.environ["SENDEX_MAIL_SIMULATE"] = "1"
         with tempfile.TemporaryDirectory(prefix="sendex-test-", ignore_cleanup_errors=True) as tmp:
             serve(Path(tmp), args.port, args.open, args.check, args.stdin)
     else:

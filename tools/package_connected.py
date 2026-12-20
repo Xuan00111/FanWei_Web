@@ -97,6 +97,8 @@ def payload(archive, folder, ui):
         if name.startswith("backend/app/") and name.endswith((".py", ".json")):
             add(archive, folder + name, ROOT / name)
     add(archive, folder + "VERSION", ROOT / "VERSION")
+    add(archive, folder + "mail.example.json", ROOT / "mail.example.json")
+    add(archive, "邮件通知说明.md", ROOT / "docs/开发与交付/邮件通知说明.md")
     add(archive, folder + "tools/run_connected.py", ROOT / "tools/run_connected.py")
     for path in sorted(ui.rglob("*")):
         if path.is_symlink() or not path.resolve().is_relative_to(ui):
@@ -144,7 +146,7 @@ def source(archive):
     for name in tracked():
         if name.startswith(("frontend/", "backend/", "tools/", "docs/开发与交付/",
                             "docs/项目资料/04-产品原型/", "docs/功能与验收/", "docs/接口文档/")) or name in {
-                                "README.md", "VERSION", "AGENTS.md", ".env.example", "compose.yaml", ".gitignore"}:
+                                "mail.example.json", "README.md", "VERSION", "AGENTS.md", ".env.example", "compose.yaml", ".gitignore"}:
             if Path(name).name != ".env" and not name.endswith((".sqlite3", ".pyc", ".zip")):
                 add(archive, name, ROOT / name)
 

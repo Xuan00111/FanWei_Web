@@ -24,7 +24,10 @@ const statusCounts=g=>{
 export async function notify(ctx){
   const {p,people,action,main,query}=ctx
   if(!p)return empty('没有可管理的测评项目。')
-  const [policy,deliveries]=await Promise.all([request('/projects/'+enc(p.id)+'/reminder-schedule'),loadDeliveries({project:p.id})])
+  const base='/projects/'+enc(p.id)
+  const [policy,deliveries,mail]=await Promise.all([
+    request(base+'/reminder-schedule'),loadDeliveries({project:p.id}),request(base+'/mail-status')
+  ])
   const $=s=>main.querySelector(s)
   const nav=[['records','发送记录'],['policy','自动提醒策略'],['templates','通知模板']]
   let rows=deliveries,groups=[],pager
@@ -100,6 +103,6 @@ export async function notify(ctx){
       <div data-records></div><div class="op-pager" data-pager></div><small data-cap hidden>仅汇总最近 200 条投递。查看完整批次时请在消息投递中按批次 ID 查询。</small>
       <small class="op-note">${ico('audit')} 同批次按消息种类合并，结果按投递记录统计。演示通知不会发往外部渠道。个人收到的通知请到${anchor('消息提醒','inbox')}查看。</small>
     </section>
-    <section data-panel="policy" hidden>${strategies(ctx,policy)}</section>
+    <section data-panel="policy" hidden>${strategies(ctx,policy,mail)}</section>
     <section data-panel="templates" hidden>${templates(ctx)}</section>`
 }

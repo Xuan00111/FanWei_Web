@@ -65,7 +65,7 @@ export function urge(ctx,refresh){
   const {d,save,setDirty}=modal(ctx,'批量催办',
     info([['当前项目',p.name],['催办范围','已发卷且仍未提交的评价人'],...(pending==null?[]:[['待交答卷',pending+' 份']])])+
     `<div class="s-tools"><b>催办渠道</b><label><input type="checkbox" name="channel" value="oa" checked> 泛微 OA${flags.demo?'（模拟）':''}</label>
-      ${flags.demo?'<label><input type="checkbox" name="channel" value="email"> 邮件（仅演练）</label>':''}</div>
+      <label><input type="checkbox" name="channel" value="email"> 邮件（按项目发件配置发送）</label></div>
     ${field('补充说明（选填）','<textarea name="note" rows="3" maxlength="500"></textarea>')}
     <p class="s-help">系统自动跳过催办间隔内已提醒的任务。要核对某个人的任务，请使用${anchor('按人催办','progress',{project:p.id})}。</p>
     <div data-result role="status"></div>`,submit('催办未交答卷'))

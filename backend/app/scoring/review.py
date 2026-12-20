@@ -156,6 +156,23 @@ def rework_mode(flags):
     return TEXT_ONLY if set(flags) == {BLANK} else FULL
 
 
+def return_mail_reason(review):
+    # Include only the triggered criteria, never the answers or internal notes.
+    data = review.evidence
+    details = []
+    if "作答过快" in review.flags and "minimum_seconds" in data:
+        details.append(f"作答 {data['seconds']} 秒，要求至少 {data['minimum_seconds']} 秒")
+    if "重复分值" in review.flags and "rated" in data:
+        details.append(f"{data['rated']} 道已评分题中有 {data['most_frequent']} 道同分")
+    if "无法评价较多" in review.flags and "scale_count" in data:
+        details.append(f"{data['scale_count'] - data['rated']} 道量表题未评分")
+    if data.get("blank_ids"):
+        details.append(f"{len(data['blank_ids'])} 道主观题未填写")
+    if review.evidence.get("share_return_reason") and review.reason:
+        details.append(review.reason)
+    return "；".join(["、".join(review.flags), *details])
+
+
 def reopen_task(db, project, task, review):
     mode = rework_mode(review.flags)
     until = deadline(db, project, task)
@@ -172,7 +189,7 @@ def reopen_task(db, project, task, review):
     task.attempt += 1
     if mode == TEXT_ONLY:
         record_return_scope(db, task, blank_ids, "请补填以下主观题，其他答案已保留。")
-    issue_tasks(db, project, [task])
+    issue_tasks(db, project, [task], return_reason=return_mail_reason(review))
 
 
 def decision_result(review):

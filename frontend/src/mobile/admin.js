@@ -1,3 +1,4 @@
+import {mailOptions,mailEvents,mailValues,mailSaved} from '../shared/mail.js'
 import {noticeNames, noticeKey, reminderDays} from '../shared/notices.js'
 import {request,operationKey,enc,e,b,date,field,check,area,select,card,tools,link,lines,base64,reload,dataFor,toast,scoped} from '../shared/forms.js'
 
@@ -85,7 +86,7 @@ export async function users({id,user,roles,action,grid}){
 
 async function autoNotices(ctx, base, project) {
   const url=base+'/reminder-schedule'
-  const config=await request(url)
+  const [config,mail]=await Promise.all([request(url),request(base+'/mail-status')])
   const channels=[['off','停用'],['inbox','仅站内'],['oa',ctx.flags.demo?'站内 + OA（模拟）':'站内 + OA']]
   const events={launch:'项目启动 · 待指定主管',release:'发卷 · 各评价人',anomaly:'异常答卷 · 项目 HR',
     assignment:'催指定 · 未完成指定的主管',answer:'催作答 · 未交卷评价人'}
@@ -98,7 +99,7 @@ async function autoNotices(ctx, base, project) {
   })
   ctx.action('saveAutoNotices',async(_,el)=>{
     const form=dataFor(el)
-    const values={...Object.fromEntries(keys.map(k=>[k,form.get(k)])),
+    const values={...mailValues(el.closest('.live-form')),...Object.fromEntries(keys.map(k=>[k,form.get(k)])),
       assignment_daily:form.has('assignment_daily'),answers_daily:form.has('answers_daily'),
       days_before:reminderDays(form.get('days_before')),assignment_days_before:reminderDays(form.get('assignment_days_before')),
       local_hour:form.get('local_hour')===''?null:Number(form.get('local_hour')),
@@ -110,6 +111,7 @@ async function autoNotices(ctx, base, project) {
     panel.inert=true
     try{
       const saved=await request(url,'PUT',values)
+      mailSaved(panel,saved)
       for(const key of ['days_before','assignment_days_before'])
         panel.querySelector('[name="'+key+'"]').value=saved[key].join(',')
       panel.querySelector('[data-saved]').textContent='策略已保存，后续触发时生效'
@@ -125,6 +127,11 @@ async function autoNotices(ctx, base, project) {
     field('cooldown_hours','催办间隔（24–168 小时）',config.cooldown_hours??24,'type="number" min="24" max="168" required')+'</div>'+
     tools(check('assignment_daily','每日催指定',config.assignment_daily),check('answers_daily','每日催作答',config.answers_daily))+
     tools('自动催作答对象',...Object.entries(scope).map(([k,label])=>check('answer_relations',label,!config.answer_relations||config.answer_relations.includes(k),k)))+
+    '<h4>邮件通知</h4><p>独立使用花名册企业邮箱。催指定和催作答在北京时间 9 点检查，运行包需保持开启。</p>'+
+    select('email_sender','邮件发件人',mailOptions(mail),mail.sender)+
+    field('email_days','邮件催作答 · 提前天数',(config.email_days??[7,2,1]).join(','))+
+    tools(...mailEvents.map(([k,label])=>check('email_events',label,config.email_events?.includes(k),k)))+
+    check('email_overdue','逾期仍未交卷时每日提醒',config.email_overdue??true)+
     tools(b('保存自动策略','saveAutoNotices',null,'primary'),'<span role="status" data-saved></span>'),'autoNotices')
 }
 
@@ -181,7 +188,7 @@ export async function notify(ctx){
     '<details><summary>勾选被评人</summary><div class="live-list">'+p.participants.map(u=>check('person',u.name+' · '+u.department,false,u.id)).join('')+'</div></details>'+
     field('title','标题',t.reminder_title||'测评提醒','maxlength="80"')+area('message','正文',t.reminder||'请在截止时间前处理待办。')+
     tools(b('预览收件人','previewNotice',null,'primary'))+'<div data-preview aria-live="polite"></div>')+
-    card('答卷催办',tools(check('channel','OA',true,'oa'),flags.demo?check('channel','邮件（仅演练）',false,'email'):'')+
+    card('答卷催办',tools(check('channel','OA',true,'oa'),check('channel','邮件（按项目发件配置发送）',false,'email'))+
       area('note','补充说明','',500)+tools(b('催办未交答卷','remindAll'),link('按人催办','progress','',p.id),'<span data-result></span>'))+
     card('当前项目通知模板','<h4>发卷与催答卷 · 按评价关系设置正文</h4>'+
       '<p>可插入 {被评价人}、{项目名}、{截止时间}。系统自动附上轮次。清空后保存可恢复默认正文，已发消息保持不变。</p>'+

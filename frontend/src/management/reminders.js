@@ -15,13 +15,13 @@ export function reminders(ctx,rows,kind,task){
   }
   const list=[...groups.values()]
   const d=panel(ctx,assignment?'按主管催指定':'催办未完成答卷',
-    `<h3>${e(ctx.p.name)}</h3><p class="s-help">${assignment?'仅提醒直属主管指定评价人，使用项目模板和默认 OA 渠道。':'仅催办未交和待重填的答卷。'}催办间隔内的重复任务由系统跳过。排队后可到消息投递核对结果。</p>
+    `<h3>${e(ctx.p.name)}</h3><p class="s-help">${assignment?'仅提醒直属主管指定评价人。':'仅催办未交和待重填的答卷。'}催办间隔内的重复任务由系统跳过。排队后可到消息投递核对结果。</p>
     ${table(['选择',assignment?'指定主管':'被评价者',assignment?'需指定的被评价者':'待补交'],list.map((g,i)=>[
       `<input type="checkbox" name="target" aria-label="选择${e(assignment?g[0].manager:g[0].name)}" value="${i}" checked>`,
       assignment?e(g[0].manager):person(g[0]),assignment?g.map(u=>e(u.name)).join('、'):task?e(task.name)+' · 第 '+task.attempt+' 轮':g[0].outstanding+' 份'
     ]),'','keep')}
-    ${!assignment?`<div class="s-tools"><b>提醒渠道</b><label><input type="checkbox" name="channel" value="oa" checked> 泛微 OA</label>${ctx.flags.demo?'<label><input type="checkbox" name="channel" value="email"> 企业邮件（仅演练）</label>':''}</div>
-      <label class="s-field">附加说明（可选）<textarea maxlength="500" name="note" rows="2"></textarea></label>`:''}
+    <div class="s-tools"><b>提醒渠道</b><label><input type="checkbox" name="channel" value="oa" checked> 泛微 OA</label><label><input type="checkbox" name="channel" value="email"> 邮件（按项目发件配置发送）</label></div>
+      ${!assignment?`<label class="s-field">附加说明（可选）<textarea maxlength="500" name="note" rows="2"></textarea></label>`:''}
     <div class="s-row"><button data-toggle type="button" class="btn subtle">取消全选</button><b class="s-right" data-summary></b></div>`,submit('确认催办'))
   const inputs=Array.from(d.querySelectorAll('[name=target]'))
   const selected=()=>inputs.filter(el=>el.checked).flatMap(el=>list[Number(el.value)])
@@ -39,10 +39,10 @@ export function reminders(ctx,rows,kind,task){
     const group=selected()
     if(!group.length||group.length>250)throw Error('请勾选 1 至 250 位被评价者。')
     const channels=[...d.querySelectorAll('[name=channel]:checked')].map(el=>el.value)
-    if(!assignment&&!channels.length)throw Error('请至少选一个提醒渠道。')
-    const options=assignment?{}:{channels,note:d.querySelector('[name=note]').value.trim()}
+    if(!channels.length)throw Error('请至少选一个提醒渠道。')
+    const options=assignment?{channels}:{channels,note:d.querySelector('[name=note]').value.trim()}
     let path='/reminders/scoped',body={...options,kind,subjects:Object.fromEntries(group.map(u=>[u.id,assignment?u.manager_id:null]))}
-    if(assignment&&group.length===1){
+    if(assignment&&group.length===1&&!channels.includes('email')){
       path='/relations/'+enc(group[0].id)+'/reminders/queue'
       body=undefined
     }else if(!assignment&&group.length===1){

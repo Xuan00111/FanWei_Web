@@ -10,6 +10,7 @@ const eventNames = {task_create:'发卷',task_reminder:'催作答',task_complete
   relation_assignment:'指定评价人',relation_exemption_review:'名单审核',anomaly_review:'异常答卷',report_release:'报告开放',notice:'项目通知'}
 
 function deliveryName(row) {
+  if (row.kind === 'email') return row.email_event + ' · ' + row.email_sender
   if (row.kind === 'task_reminder' && row.id.startsWith('extension:')) return '延期通知'
   if (row.kind === 'relation_assignment' && row.id.startsWith('relation-remind:')) return '催指定'
   return eventNames[row.kind] || row.kind

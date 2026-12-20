@@ -142,17 +142,21 @@ def task_notice(project, task, subject_name, end, *, reminder=False):
     title, message = notice_text(project, code, text, subject=subject_name, end=end, 作答链接=url)
     return {"message": message, "url": url, **({"title": title} if title or reminder else {})}
 
-def issue_tasks(db, project: Project, tasks: list[Task]):
+def issue_tasks(db, project: Project, tasks: list[Task], *, return_reason=""):
+    from app.platform import mail
     from app.assessment.policy import expiry_map
 
     if not tasks:
         return
-    channel = notification_policy(db, project.id).get("release_channel", "oa")
+    policy = notification_policy(db, project.id)
+    channel = policy.get("release_channel", "oa")
     extensions = expiry_map(db, project)
     names = dict(db.execute(select(User.id, User.name).where(
         User.id.in_({task.subject_id for task in tasks}))).all())
     for task in tasks:
         end = max(project.end_at or "", extensions.get(task.id, ""))
+        mail.queue(db, project, "return" if return_reason else "release", task.rater_id,
+                   f"{task.id}:{task.attempt}", task=task, reason=return_reason, policy=policy)
         enqueue(db, f"task:{task.id}:{task.attempt}", "task_create", task.rater_id, {
             "task_id": task.id, "project_id": project.id, "attempt": task.attempt,
             **({"channel": channel} if channel != "oa" else {}),

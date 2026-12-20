@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.core.common import audit, get_or_404, managed_projects, require_project_staff
 from app.core.db import database
 from app.platform.delivery import current_payload
+from app.platform import mail
 from app.reports.reader_plans import invalidate_officers
 from app.platform.directory import departments, search_people, page
 from app.platform.roster_sync import SyncBatch, preview_import, synchronize
@@ -114,6 +115,7 @@ def integration_status(_: User = Depends(staff)):
     """Configuration readiness only. Never disclose endpoints, tokens or prompt text."""
     return {"demo": settings.demo, "sso_configured": bool(settings.sso_issuer and settings.sso_client_id),
             "roster_configured": bool(settings.oa_roster_url), "roster_daily": settings.oa_daily_sync, "delivery_configured": bool(settings.oa_delivery_url),
+            "email_configured": mail.readiness("company") == "ready",
             "ai_enabled": settings.ai_enabled,
             "ai_configured": bool(settings.ai_base_url and settings.ai_model and settings.ai_key),
             "report_confirmation_roles": ["hr", "admin"]}
@@ -156,6 +158,9 @@ def delivery_list(project: str | None = None, event: str | None = None, batch_id
                  ("id", "kind", "recipient_id", "status", "attempts", "error", "created_at", "sent_at")},
              "project_id": pid, "task_id": task_id or row.payload.get("task_id"), "attempt": attempt_no,
              "report_id": row.payload.get("report_id"), "batch_id": row.payload.get("batch_id"),
+             **({"email_event": mail.TITLES.get(row.payload["event"]),
+                 "email_sender": "公司邮箱" if row.payload["sender"] == "company" else "HR 邮箱"}
+                if row.kind == "email" else {}),
              "channels": row.payload.get("channels") or [row.payload.get("channel", "oa")]}
             for row, pid, attempt_no in rows]
 

@@ -24,6 +24,7 @@ from app.platform.delivery import cancel_pending_tasks, enqueue, finish_relation
 from app.platform.integrations import link_to
 from app.platform.notice_text import notice_text
 from app.core.models import AnswerArchive, EmployeeProfile, Score, Delivery, Participant, Project, QuestionBank, Task, User
+from app.platform import mail
 from app.assessment.workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, AssignmentSchedule, direct_manager, issue_tasks,
     notify_assignment, rule_summary, TASK_MESSAGES, task_notice)
 from app.assessment.policy import (ActiveClock, BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
@@ -80,8 +81,6 @@ class ReminderOptions(BaseModel):
     note: str = Field(default="", max_length=500)
 
     def delivery(self):
-        if "email" in self.channels and not settings.demo:
-            raise HTTPException(422, "正式邮件渠道尚未配置，请改用 OA")
         return {"channels": sorted(set(self.channels)), "note": self.note.strip()}
 
 
@@ -98,6 +97,10 @@ AutoChannel = Literal["off", "inbox", "oa"]
 
 
 class ReminderScheduleInput(BaseModel):
+    email_events: list[Literal["launch", "assignment", "release", "answer", "anomaly", "return", "report"]] = Field(default_factory=list, max_length=7)
+    email_sender: Literal["company", "personal", "keep"] = "keep"
+    email_days: list[StrictInt] = Field(default_factory=lambda: [7, 2, 1], max_length=10)
+    email_overdue: bool = True
     launch_channel: AutoChannel = "oa"
     release_channel: AutoChannel = "oa"
     anomaly_channel: AutoChannel = "oa"
@@ -510,13 +513,15 @@ def publish_project(project: str, key: RetryKey = None, db: Session = Depends(da
         raise HTTPException(409, "请先核对组织关系：" + "；".join(f"{i['subject']}（{i['reason']}）" for i in issues))
     snapshot = Publication(project_id=project, roster=roster(db))
     db.add(snapshot)
-    launch = notification_policy(db, project).get("launch_channel", "oa")
+    policy = notification_policy(db, project)
+    launch = policy.get("launch_channel", "oa")
     for person, manager, name in invitations:
+        mail.queue(db, row, "launch", manager.id, person.subject_id, subject=person.subject_id, policy=policy)
         if launch == "off":
             continue
         notify_assignment(db, row, person.subject_id, manager, f"assignment:{project}:{person.subject_id}",
             f"请为{name}指定评价人。", channel=launch)
-    waiting = len(invitations) if launch != "off" else 0
+    waiting = len(invitations) if launch != "off" or "launch" in policy.get("email_events", []) else 0
     row.status = "active"
     audit(db, actor.id, "发布测评项目", project, f"已排队 {waiting} 条指定待办")
     db.flush()
@@ -555,11 +560,29 @@ def reminder_schedule(project: str, db: Session = Depends(database), _: User = D
             **({"assignment_days_before": assignment.days_before} if assignment else {})}
 
 
+@router.get("/projects/{project}/mail-status")
+def mail_status(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
+    owner = notification_policy(db, project).get("mail_owner", "company")
+    personal = "hr:" + actor.id if actor.role == "hr" else None
+    return {"company": mail.readiness("company"), "personal": mail.readiness(personal) if personal else None,
+            "personal_key": personal, "sender": "company" if owner == "company" else
+            "personal" if owner == personal else "keep", "current": mail.readiness(owner)}
+
+
 @router.put("/projects/{project}/reminder-schedule")
 def save_reminder_schedule(project: str, payload: ReminderScheduleInput, db: Session = Depends(database), actor: User = Depends(staff)):
     config = locked_project(db, project)
     changed = {}
     extra = payload.model_dump(exclude={"days_before", "assignment_days_before"}, exclude_unset=True)
+    sender = extra.pop("email_sender", "keep")
+    if sender == "personal" and actor.role != "hr":
+        raise HTTPException(403, "仅 HR 可选择本人邮箱")
+    if sender != "keep":
+        extra["mail_owner"] = "hr:" + actor.id if sender == "personal" else "company"
+    if "email_days" in extra:
+        if any(day < 1 or day > 30 for day in payload.email_days):
+            raise HTTPException(400, "邮件提醒天数须在 1–30 天之间")
+        extra["email_days"] = sorted(set(payload.email_days), reverse=True)
     if extra:
         old = db.get(ReminderWindow, project)
         window = {**(old.config if old else {}), **extra}
@@ -1097,8 +1120,19 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
         if daily:
             suffix = "daily-" + daily
         key = prefix + suffix
+        options = delivery or {}
+        emailed = False
+        if "email" in options.get("channels", []):
+            emailed = mail.queue(db, row, "answer", task.rater_id, key, task=task, manual=True,
+                                 note=options.get("note"), batch=batch, policy=policy)
+            options = {**options, "channels": [c for c in options["channels"] if c != "email"]}
+            if not options["channels"]:
+                queued += int(emailed)
+                skipped += int(not emailed)
+                continue
         if recent_reminder(db, prefix, policy) or db.get(Delivery, key):
-            skipped += 1
+            queued += int(emailed)
+            skipped += int(not emailed)
             continue
         notice = task_notice(row, task, subject_name, end, reminder=True)
         if note := (delivery or {}).get("note"):
@@ -1106,7 +1140,7 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
         enqueue(db, key, "task_reminder", task.rater_id, {
             "batch_id": batch, "task_id": task.id, "task_ids": [task.id], "attempt": task.attempt,
             "attempts": {task.id: task.attempt}, "project_id": row.id,
-            **(delivery or {}), **notice})
+            **options, **notice})
         queued += 1
     return queued, skipped
 
@@ -1124,22 +1158,25 @@ def apply_scheduled_reminders():
                     cancel_slot(db, task)
     with SessionLocal() as db:
         project_ids = list(db.scalars(select(Project.id).where(
-            Project.status == "active", Project.end_at.is_not(None),
+            Project.status == "active",
             (Project.id.in_(select(ReminderSchedule.project_id))) |
             (Project.id.in_(select(AssignmentSchedule.project_id))) |
             (Project.id.in_(select(ReminderWindow.project_id))))))
     for project_id in project_ids:
         with SessionLocal.begin() as db:
             project = locked_project(db, project_id)
-            if project.status != "active" or not project.end_at:
+            if project.status != "active":
                 continue
             now = datetime.now(timezone.utc)
             if project.start_at and datetime.fromisoformat(project.start_at) > now:
                 continue
             assignment = db.get(AssignmentSchedule, project_id)
-            end = datetime.fromisoformat(project.end_at)
             config = db.get(ReminderWindow, project_id)
             window = config.config if config else {}
+            mail.schedule(db, project, window, now)
+            if not project.end_at:
+                continue
+            end = datetime.fromisoformat(project.end_at)
             local = now.astimezone(timezone(timedelta(hours=8)))
             if window.get("local_hour") is not None and local.hour != window["local_hour"]:
                 continue
@@ -1173,7 +1210,7 @@ def apply_scheduled_reminders():
                 if queued:
                     audit(db, "system", "自动催办答卷", project_id, f"截止前 {day} 天，共 {queued} 项")
 
-def assignment_job(db, row, person, expected=None, day=None):
+def assignment_job(db, row, person, expected=None, day=None, channels=None):
     subject = db.get(User, person.subject_id)
     if not subject.active or person.review not in {"draft", "returned"}:
         return "当前无需催办指定评价人"
@@ -1186,11 +1223,16 @@ def assignment_job(db, row, person, expected=None, day=None):
     suffix = f"{int(datetime.fromisoformat(row.end_at).timestamp())}:auto-{day}" if day else identifier()
     key = prefix + suffix
     policy = notification_policy(db, row.id)
+    emailed = False
+    if channels and "email" in channels:
+        emailed = mail.queue(db, row, "assignment", manager.id, key, subject=subject.id, manual=True, policy=policy)
+        if "oa" not in channels:
+            return "queued" if emailed else "recent"
     channel = policy.get("assignment_channel", "oa") if day else "oa"
     if channel == "off":
         return "disabled"
     if recent_reminder(db, prefix, policy) or db.get(Delivery, key):
-        return "recent"
+        return "queued" if emailed else "recent"
     gaps = rule_summary(row, editable_assignments(db, row.id, subject.id))["shortages"]
     group_name = {"up": "上级", "peer": "平级", "down": "下属", "self": "自评"}
     missing = "、".join(f"{group_name[k]}还差 {count} 人" for k, count in gaps.items())
@@ -1208,8 +1250,8 @@ def scoped_reminders(project: str, payload: ReminderTargets, key: RetryKey = Non
                      db: Session = Depends(database), actor: User = Depends(staff)):
     row = locked_project(db, project)
     delivery = payload.delivery()
-    if payload.kind == "assignment" and (delivery["note"] or delivery["channels"] != ["oa"]):
-        raise HTTPException(422, "指定提醒使用项目模板及默认 OA 渠道")
+    if payload.kind == "assignment" and delivery["note"]:
+        raise HTTPException(422, "指定提醒不支持附加说明")
     op = Operation(db, actor, key, "remind_scoped", project, payload.model_dump(exclude_unset=True))
     if op.previous is not None:
         return op.previous
@@ -1221,7 +1263,7 @@ def scoped_reminders(project: str, payload: ReminderTargets, key: RetryKey = Non
             raise HTTPException(409, "当前无需催办指定评价人")
         if not all(payload.subjects.values()):
             raise HTTPException(422, "请同时核对每位被评人的直属主管")
-        results = {uid: assignment_job(db, row, person, payload.subjects[uid]) for uid, person in people.items()}
+        results = {uid: assignment_job(db, row, person, payload.subjects[uid], channels=delivery["channels"]) for uid, person in people.items()}
         queued = sum(status == "queued" for status in results.values())
         skipped = len(people) - queued
     else:

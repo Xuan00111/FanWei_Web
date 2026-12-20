@@ -2,6 +2,7 @@ from hashlib import sha256
 from datetime import datetime, timedelta, timezone
 
 import httpx
+from app.platform import mail
 from sqlalchemy import String, cast, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -51,9 +52,11 @@ def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
         return
     from app.assessment.workflow import notification_policy
     channel = notification_policy(db, task.project_id).get("anomaly_channel", "oa")
-    if channel == "off":
-        return
     for uid in reviewers(db, task.project_id):
+        if task.flags:
+            mail.queue(db, db.get(Project, task.project_id), "anomaly", uid, key, task=task)
+        if channel == "off":
+            continue
         _enqueue_once(db, f"anomaly:{task.id}:{task.attempt}:{uid}", "anomaly_review", uid, {
             "project_id": task.project_id, "task_id": task.id, "attempt": task.attempt,
             **({"channel": "inbox"} if channel == "inbox" else {}),
@@ -67,6 +70,7 @@ def notify_report(db, project, report, grant, batch, mode):
     url = link_to("my-report", report.id)
     title, message = notice_text(project, "report", project.notice_templates.get("report", ""),
         subject=db.get(User, report.subject_id).name, end=project.end_at, 报告链接=url)
+    mail.queue(db, project, "report", grant.recipient_id, grant.notification_id, report=report, batch=batch)
     enqueue(db, grant.notification_id, "report_release", grant.recipient_id, {
         "batch_id": batch, "project_id": project.id, "report_id": report.id, "version": report.version,
         **({"title": title} if title else {}), "mode": mode, "message": message, "url": url})
@@ -163,6 +167,8 @@ def current_payload(db, job):
     replacement or a later submission already exists.
     """
     payload = job.payload
+    if job.kind == "email":
+        return payload if mail.active(db, job) else None
     if job.kind == "report_release":
         report = db.get(Report, payload["report_id"])
         if not grants.has_grant(db, report, job.recipient_id):
@@ -234,15 +240,24 @@ def cycle_once():
                 continue
             job = db.get(Delivery, key)
             kind, recipient, attempts = job.kind, job.recipient_id, job.attempts
+            if kind == "email":
+                try:
+                    envelope = mail.prepare(db, job)
+                except mail.MailError as exc:
+                    job.status, job.lease_until, job.error = "failed", None, str(exc)
+                    continue
             inbox_only = job.payload.get("channel") == "inbox"
-            payload = current_payload(db, job)
+            payload = envelope if kind == "email" else current_payload(db, job)
             if payload is None:
                 job.status, job.lease_until, job.error = "skipped", None, None
                 job.attempts -= 1
                 continue
         retry_at = None
         try:
-            state, error = ("sent" if inbox_only else deliver(kind, recipient, payload, key)), None
+            if kind == "email":
+                state, error = mail.dispatch(payload, key)
+            else:
+                state, error = ("sent" if inbox_only else deliver(kind, recipient, payload, key)), None
         except (ValueError, httpx.HTTPError) as exc:
             state, error = "failed", "通知接口调用失败或尚未配置"
             transient = isinstance(exc, httpx.TransportError) or (
