@@ -279,33 +279,9 @@ async function relationships(ctx) {
       u.id === id || u.id === data.manager_id || selected.has(u.id))
     : selected.has(u.id))
   const choices = data.candidates.filter(u => u.active && !selected.has(u.id))
-  const rows = new Map(candidates.map(u => {
-    const fixed = u.id === id ? 'self' : u.id === data.manager_id ? 'up' : ''
-    const current = fixed || (['peer','down'].includes(selected.get(u.id)) ? selected.get(u.id) : '')
-    if (editable) selected.set(u.id, current)
-    const field = fixed ? `<input type="hidden" data-rater="${esc(u.id)}" value="${fixed}">${relationName[fixed]} · 必选` :
-      `<select data-rater="${esc(u.id)}" aria-label="${esc(u.name)}的评价关系"><option value="">不参与</option>${
-        ['peer','down'].filter(key => u['can_'+key] !== false).map(key => `<option value="${key}" ${current === key ? 'selected' : ''}>${relationName[key]}</option>`).join('')}</select>`
-    const change = replaceable && Object.hasOwn(data.revisions,u.id) ? `<select aria-label="接替${esc(u.name)}">
+  const replacement = u => replaceable && Object.hasOwn(data.revisions,u.id) ? `<select aria-label="接替${esc(u.name)}">
       <option value="">选择接替人</option>${choices.filter(c => c['can_'+selected.get(u.id)] !== false).map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.department)}</option>`).join('')}</select>${btn('换人','replaceRater',u.id)}` : ''
-    const label = [u.name, u.employee_no, u.level].filter(Boolean).join(' · ')
-    return [u.id, [esc(label), esc(u.department), editable ? field : esc(relationName[selected.get(u.id)]) + change]]
-  }))
-  const sections = new Map([
-    ['up', ['上级评价人', []]], ['peer', ['平级评价人', []]], ['down', ['下属评价人', []]],
-    ['self', ['自评', []]], ['other', ['其他候选人', []]],
-  ])
-  for (const u of candidates) {
-    const key = u.id === id ? 'self' : u.id === data.manager_id ? 'up'
-      : selected.get(u.id) || (u.can_down ? 'down' : u.can_peer ? 'peer' : u.org_relation) || 'other'
-    sections.get(key)[1].push(u)
-  }
-  const ordered = [...sections.values()].flatMap(([, people]) => people)
-  const roster = people => grid(['评价人','部门','关系'],people.map(u => rows.get(u.id)))
-  const groupedRows = editable ? [...sections.values()].filter(([,people]) => people.length)
-    .map(([label,people]) => `<section class="relation-group"><h4>${label}</h4>${roster(people)}</section>`).join('')
-    : roster(ordered)
-  const read = () => [...main.querySelectorAll('[data-rater]')].filter(el => el.value)
+  const read = () => groups ? groups.read() : [...main.querySelectorAll('[data-rater]')].filter(el => el.value)
     .map(el => ({ rater_id: el.dataset.rater, relation: el.value }))
   function gaps(relations) {
     const missing = Object.entries(data.rule.groups)
@@ -347,21 +323,51 @@ async function relationships(ctx) {
     const shortfall = short ? (waived ? '，他评总数已豁免 ' : '，他评还差 ') + short + ' 人' : ''
     return counts.join('　\n') + `　\n已选 ${relations.length}/${data.max_raters} 人${shortfall}`
   }
-  let picker
-  if (editable) {
-    const { candidatePicker } = await import('./candidatePicker.js')
-    picker = candidatePicker(main, ordered, data.max_raters, action, summary)
-    ctx.mounted = picker.mount
+  let groupedRows, picker
+  const groups = ctx.assignmentRoster?.({ data, candidates, selected, editable, replacement, config, summary, gaps, allow })
+  if (groups) {
+    ctx.mounted = groups.mount
   } else {
-    main.addEventListener('input', event => {
-      if (event.target.matches('[data-rater]')) main.querySelector('#bShort').textContent = summary(read().map(a => a.relation))
-      if (event.target.id !== 'bCandidate') return
-      const query = event.target.value.trim().toLowerCase()
-      main.querySelectorAll('#bCandidates tbody tr').forEach((el,i) => {
-        const u = ordered[i]
-        if (u) el.hidden = ![u.name,u.department,u.id,u.employee_no,u.level].join(' ').toLowerCase().includes(query)
+    const rows = new Map(candidates.map(u => {
+      const fixed = u.id === id ? 'self' : u.id === data.manager_id ? 'up' : ''
+      const current = fixed || (['peer','down'].includes(selected.get(u.id)) ? selected.get(u.id) : '')
+      if (editable) selected.set(u.id, current)
+      const field = fixed ? `<input type="hidden" data-rater="${esc(u.id)}" value="${fixed}">${relationName[fixed]} · 必选` :
+        `<select data-rater="${esc(u.id)}" aria-label="${esc(u.name)}的评价关系"><option value="">不参与</option>${
+          ['peer','down'].filter(key => u['can_'+key] !== false).map(key => `<option value="${key}" ${current === key ? 'selected' : ''}>${relationName[key]}</option>`).join('')}</select>`
+      const change = replacement(u)
+      const label = [u.name, u.employee_no, u.level].filter(Boolean).join(' · ')
+      return [u.id, [esc(label), esc(u.department), editable ? field : esc(relationName[selected.get(u.id)]) + change]]
+    }))
+    const sections = new Map([
+      ['up', ['上级评价人', []]], ['peer', ['平级评价人', []]], ['down', ['下属评价人', []]],
+      ['self', ['自评', []]], ['other', ['其他候选人', []]],
+    ])
+    for (const u of candidates) {
+      const key = u.id === id ? 'self' : u.id === data.manager_id ? 'up'
+        : selected.get(u.id) || (u.can_down ? 'down' : u.can_peer ? 'peer' : u.org_relation) || 'other'
+      sections.get(key)[1].push(u)
+    }
+    const ordered = [...sections.values()].flatMap(([, people]) => people)
+    const roster = people => grid(['评价人','部门','关系'],people.map(u => rows.get(u.id)))
+    groupedRows = editable ? [...sections.values()].filter(([,people]) => people.length)
+      .map(([label,people]) => `<section class="relation-group"><h4>${label}</h4>${roster(people)}</section>`).join('')
+      : roster(ordered)
+    if (editable) {
+      const { candidatePicker } = await import('./candidatePicker.js')
+      picker = candidatePicker(main, ordered, data.max_raters, action, summary)
+      ctx.mounted = picker.mount
+    } else {
+      main.addEventListener('input', event => {
+        if (event.target.matches('[data-rater]')) main.querySelector('#bShort').textContent = summary(read().map(a => a.relation))
+        if (event.target.id !== 'bCandidate') return
+        const query = event.target.value.trim().toLowerCase()
+        main.querySelectorAll('#bCandidates tbody tr').forEach((el,i) => {
+          const u = ordered[i]
+          if (u) el.hidden = ![u.name,u.department,u.id,u.employee_no,u.level].join(' ').toLowerCase().includes(query)
+        })
       })
-    })
+    }
   }
   const empty = ['peer','down'].filter(k => data.rule.groups[k]?.required > 0 && data.rule.groups[k].selected === 0)
   const adjust = central && canReview && empty.length
@@ -420,6 +426,10 @@ async function relationships(ctx) {
     await submitReview(pid,data,decision,body,reviewKey,prompt)
   })
   const subject = data.candidates.find(u => u.id === id)
+  if (ctx.relationLayout) return ctx.relationLayout({
+    data,subject,pid,config,editable,canReview,replaceable,summary,read,groupedRows,fields,weights,groups,
+    picker:picker?.html,central,canIssue:staff && data.weights && data.review === 'ready' && canRelease(config)
+  })
   return `<div class="card b-panel">${staff ? link(live ? '返回评价关系审核' : '返回进度',live ? 'relations' : 'projects','',pid) : link('返回任务','tasks')}
     <h3>${esc(subject?.name || id)} · ${data.exemption?.state === 'approved' ? '豁免已通过 · ' : ''}${data.review === "ready" ? "待统一发卷" : data.review === 'approved' ? '已发卷' : status(data.review)}</h3>
     ${staff && data.weights && data.review === 'ready' && canRelease(config) ? link('前往统一发卷',live ? 'progress' : 'projects','',pid,'btn primary') : ''}

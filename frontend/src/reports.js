@@ -135,6 +135,7 @@ export async function reports(ctx) {
       v.subject_id===r.subject_id && (staff || v.status==='published')).sort((a,b)=>b.version-a.version)
       .map(v=>v.id===id ? '当前 V'+esc(v.version) : link('V'+v.version,'my-report',v.id)).join(' · ')
   })
+  if (ctx.reportLayout) return ctx.reportLayout({report:r,staff,metrics,note,details,text,tools,grants:grants.html,editable:!!next})
   return `<article class="d-report"><div class="card"><h3>${esc(r.project)} · ${esc(r.subject)}</h3>
     <div class="tools">${esc(r.department)} · V${esc(r.version)} · ${status(r.status)}
     ${staff ? ' · 通知：'+status(r.notification_status || '—') : ''}

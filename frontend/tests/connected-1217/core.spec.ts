@@ -34,7 +34,8 @@ test('电脑端项目列表、详情与向导按已有路由跳转，管理配�
   await expect(page).toHaveURL(/page=progress.*project=P2026/)
   await view(page,'reports')
   await expect(page.locator('#reportRows .mx-reports')).toBeVisible()
-  await view(page,'talent',false)
+  await view(page,'talent')
+  await expect(page.getByRole('button',{name:'新建九宫格'})).toBeVisible()
 })
 test('电脑端工作台、任务、报告、历史与个人发展计划使用本人的数据',async({page})=>{
   await signIn(page,'u26')

@@ -85,6 +85,16 @@ class AssessmentRevision(unittest.TestCase):
         self.login("hr-demo")
         self.assertEqual(self.call("POST", self.rel + "/reject")["review"], "returned")
 
+    def test_roster_counts_exclude_current_subject_and_self_ratings(self):
+        self.publish()
+        first = {p["id"]: p for p in self.call("GET", self.rel)["candidates"]}
+        self.assertIn("position", first["peer-demo"])
+        self.assertEqual(first["peer-demo"]["other_subject_count"], 0)
+        next_rel = self.base + "/relations/subject-two"
+        second = {p["id"]: p for p in self.call("GET", next_rel)["candidates"]}
+        self.assertEqual(second["peer-demo"]["other_subject_count"], 1)
+        self.assertEqual(second["subject-one"]["other_subject_count"], 0)
+
     def test_item_reminders_expiry_and_extension(self):
         self.publish()
         self.call("PUT", self.base + "/relations/subject-two",

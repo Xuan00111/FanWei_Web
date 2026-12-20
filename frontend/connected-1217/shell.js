@@ -11,7 +11,7 @@ import { plans, archives, changes } from './development.js'
 import { compare, templates, detail, jobs, listing } from './results.js'
 import { catalog, overview, progress, reviewRelations, rules, scores, inventory } from './projects.js'
 import {frame} from './core/frame.js'
-import {inCore,isManagement,isCatalog,isOperations,isAdministration} from './core/routes.js'
+import {inCore,isManagement,isCatalog,isOperations,isAdministration,isDesktopDetail} from './core/routes.js'
 import {messages, tasks} from './core/work.js'
 import {summary, history, team, comparison, teamBox} from './core/analysis.js'
 import {projectDetail} from './core/detail.js'
@@ -50,12 +50,15 @@ function logo(brand,white=false,compact=false) {
   if(!brand.logo)return window.logoHtml(height,white)
   return `<span class="brand-logo${white?' on-dark':''}"><img height="${compact?height:brand.height}" src="${e(brand.logo)}" alt="${e(brand.name)}"></span>`
 }
-function login({root,brand,flags,accounts,mobile,query}) {
+async function login({root,brand,flags,accounts,mobile,query}) {
   const target=new URLSearchParams()
   for(const key of ['page','id','project']) if(query.has(key)) target.set(key,query.get(key))
   document.title='登录 · Sendex 360 · '+brand.name
   root.className='platform'
-  root.innerHTML=`<main class="login-wrap"><div class="login-card">
+  if(!mobile){
+    const {desktopLogin}=await import('./core/finish/login.js')
+    desktopLogin({root,brand,mark:logo(brand),flags,accounts,roles,target,signIn:'signin'})
+  }else root.innerHTML=`<main class="login-wrap"><div class="login-card">
     <div class="brand-top">${logo(brand)}</div><h1>${e(brand.name)}${mobile?' · 移动端':''}</h1>
     <div class="sub">企业内部管理者发展诊断平台</div>
     ${flags.sso?b('通过泛微 OA 登录','sso',null,'primary'):flags.demo?'':'<p>企业登录尚未配置，请联系管理员。</p>'}
@@ -124,6 +127,11 @@ export async function start(env){
   if(isAdministration(page,user.role,mobile)){
     if(page==='rules')labels.rules='报告授权设置'
     views[page]=async ctx=>(await import('./core/admin/index.js')).administration(ctx)
+  }
+  if(isDesktopDetail(page,user.role,mobile)){
+    if(page==='templates')labels.templates='报告模板与 AI 提示词'
+    const original=views[page]
+    views[page]=async ctx=>(await import('./core/finish/index.js')).desktopDetail(ctx,original)
   }
   const guards=createLeaveGuards()
   function protect(event){if(!guards.allow()){event.preventDefault();event.returnValue=true}}

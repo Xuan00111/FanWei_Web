@@ -2,7 +2,7 @@ import {e,b,enc,request,table,stats,metric,ico,link,bar,badge,day,empty} from '.
 import {latestReports} from '../../../src/reportLogic.ts'
 import {describePreset} from '../../../src/readerRules.js'
 import {relationName} from '../../../src/api.ts'
-import {menu,filters,initFilters,matching,exportSummary,panel,submit,bind,results,grid,tr,paginate} from './common.js'
+import {filters,initFilters,matching,exportSummary,panel,submit,bind,results,grid,tr,paginate} from './common.js'
 import {singleRule,grantList,batchGrant,release,delivery} from './authorization.js'
 
 const reviewStates={draft:'草稿',review:'审核中',customer:'待客户确认',confirmed:'已确认',published:'已开放',superseded:'历史版本'}
@@ -73,15 +73,17 @@ export async function reports(ctx){
   const rule=u=>u.override?u.rule:p.reader_rule
   const method=u=>u.manual_only?'仅手动':p.send_mode==='auto'?'自动':'手动'
   function actions(u){
-    const r=u.report
-    if(!r)return go('查看进度','progress','',u.id)+b('生成报告','generateOne',u.key,'subtle')
-    const edit=!u.historical&&r.access?.can_edit,send=!u.historical&&r.status==='confirmed'
-    const grant=r.access?.can_manage_grants?b('授权名单','reportGrants',r.id,'subtle'):''
-    const more=(!u.historical?b('单份授权设置','localReaders',r.id,'subtle'):'')+grant+
-      (edit&&r.status!=='draft'?b('退回草稿','backToDraft',r.id,'subtle'):'')+
-      (send?b('开放并通知','sendOne',r.id,'subtle'):'')+go('查看进度','progress','',u.id)+go('通知记录','deliveries')
-    return link('查看报告','my-report',r.id)+(edit&&steps[r.status]?b(steps[r.status][0],'advanceReport',r.id,'subtle'):
-      send?b('授权设置','reportGrants',r.id,'subtle'):!u.historical&&r.status==='published'?b('更新报告','generateOne',u.key,'subtle'):'')+menu('',more)
+    const r=u.report,progress=go('查看进度','progress','btn sm',u.id)
+    if(!r)return progress+b('生成报告','generateOne',u.key,'sm mx-next')
+    const edit=!u.historical&&r.access?.can_edit
+    const items=[link('查看报告','my-report',r.id,'','btn sm')]
+    if(edit&&steps[r.status])items.push(b(steps[r.status][0],'advanceReport',r.id,'sm mx-next'))
+    if(!u.historical&&r.status==='published')items.push(b('更新报告','generateOne',u.key,'sm mx-next'))
+    if(!u.historical&&r.status==='confirmed')items.push(b('开放并通知','sendOne',r.id,'sm mx-next'))
+    if(edit&&r.status!=='draft')items.push(b('退回草稿','backToDraft',r.id,'sm'))
+    if(!u.historical)items.push(b('单份授权设置','localReaders',r.id,'sm'))
+    if(r.access?.can_manage_grants)items.push(b('授权名单','reportGrants',r.id,'sm'))
+    return items.join('')+progress+go('通知记录','deliveries','btn sm')
   }
   function row(u){
     const r=u.report,auth=authorization(u),title=describePreset(rule(u),roster)
@@ -97,7 +99,7 @@ export async function reports(ctx){
       r?badge(reviewStates[r.status]||r.status,r.status==='published'?'ok':r.status==='draft'?'gray':'blue'):'—',
       `<span class="mx-clip" title="${e(title)}">${e(title)}</span><small>${method(u)}${r?.recipient_count?' · '+r.recipient_count+' 人':''}</small>`,access,
       r?(r.status==='published'?'已开放':'未开放')+'<small>'+e(notice(u))+'</small>':'—',
-      '<div class="s-tools">'+actions(u)+'</div>'])
+      '<div class="mx-report-actions">'+actions(u)+'</div>'])
   }
   function sync(){
     const items=visible().filter(u=>!u.historical),n=picked().length

@@ -1,0 +1,32 @@
+#app.ev-login{--ev-blue:#064899;background:#f4f6fa;display:grid;grid-template-rows:68px 1fr 54px;min-height:100dvh;color:#14283e;font-size:14px}
+.ev-login :is(header,nav,footer){display:flex;align-items:center;gap:24px}
+.ev-login>header{background:#fff;justify-content:space-between;padding:0 clamp(28px,4vw,72px);border-bottom:1px solid #dde4ef}
+.ev-login>header img{max-width:245px;max-height:56px;object-fit:contain}
+.ev-login :is(nav,footer) a,.ev-login summary{color:#496279;cursor:pointer;text-decoration:none}
+.ev-login nav a:hover,.ev-login footer a:hover,.ev-login summary:hover{color:var(--ev-blue)}
+.ev-login nav details{position:relative}
+.ev-login nav summary{list-style:none}
+.ev-login nav details>div{width:280px;padding:16px 18px;position:absolute;top:32px;right:0;background:white;border:1px solid #d9e4f0;box-shadow:0 8px 28px #124a8220;border-radius:8px;line-height:1.7;z-index:2}
+#app.ev-login .login-wrap{position:static;background:none;min-height:0;padding:28px;display:grid;place-items:center}
+#app.ev-login .login-card{display:grid;grid-template-columns:1fr 1fr;width:min(1024px,93vw);max-width:none;min-height:530px;padding:0;text-align:left;border-radius:16px;border:1px solid #dde6f2;box-shadow:0 15px 46px #152c5411;overflow:hidden;background:white}
+.ev-login .ev-art{background:linear-gradient(145deg,#eef5ff,#deecff);padding:clamp(36px,4vw,62px) 22px 22px;display:flex;flex-direction:column;justify-content:space-between;gap:22px}
+.ev-login .ev-art>div{margin-inline:7%}
+#app.ev-login .ev-art h1{font-size:clamp(25px,2.3vw,32px);line-height:1.5;color:#12365e;overflow-wrap:anywhere;text-align:left;margin:0}
+.ev-login .ev-art p{font-size:16px;color:#4a647f;margin:8px 0}
+.ev-login .ev-art p:after{display:block;content:'';width:44px;height:4px;background:#9fbd19;margin-top:22px}
+.ev-login .ev-art img{width:100%;display:block}
+.ev-login .ev-auth{padding:40px clamp(26px,4vw,64px);align-self:center;min-width:0}
+.ev-login .ev-auth h2{font-size:26px;margin:0}
+.ev-login .ev-auth p{color:#597088;margin:12px 0 20px;line-height:1.7}
+.ev-login .ev-auth .ev-oa{display:flex;align-items:center;justify-content:center;gap:14px;width:100%;min-height:50px;background:var(--ev-blue);font-size:16px;color:white;border:0;border-radius:7px}
+.ev-login .ev-auth .ev-oa:hover{background:#063b80}
+.ev-login .sx-icon{width:16px;height:16px;vertical-align:middle}
+#app.ev-login .roles{margin:14px 0 0;padding:0;border:0}
+#app.ev-login .acct-list{max-height:390px;overflow:auto;display:grid;gap:6px;padding:1px}
+#app.ev-login button.acct{width:100%;display:grid;grid-template-columns:32px 60px minmax(55px,1fr) auto 16px;align-items:center;gap:10px;text-align:left;min-height:48px;border-radius:7px;border:1px solid #dee6f0;background:white;padding:7px 11px;color:#163654;font-size:14px;cursor:pointer}
+#app.ev-login button.acct:hover,#app.ev-login button.acct:focus-visible{border-color:#82a6d1;background:#f6faff}
+#app.ev-login .acct i{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#e7f1fc;font-style:normal;font-weight:600;color:var(--ev-blue)}
+#app.ev-login .acct:nth-child(3n+2) i{background:#eef4d6;color:#536820}
+#app.ev-login .acct:nth-child(3n) i{background:#fff2d7;color:#835219}
+#app.ev-login .acct em,#app.ev-login .acct span{font-style:normal;font-size:13px;line-height:1.5;color:#5b7085;background:none;padding:0;overflow-wrap:anywhere}
+.ev-login>footer{justify-content:center;color:#60758c;font-size:13px}

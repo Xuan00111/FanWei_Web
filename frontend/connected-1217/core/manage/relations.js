@@ -89,7 +89,7 @@ export async function relations(ctx){
     const edit=open&&r.review==='review'
     return `<div class="s-tools">${edit?b(r.exemption?'审核豁免':'审核名单','reviewList',r.id,'sm primary'):
       open&&due(r)&&r.manager_id?b(ico('bell')+' 催办','urgeAssign',r.id,'subtle'):''}
-      ${link('查看名单','rel-hr',r.id,p.id)}${ico('right')}</div>`
+      ${link('查看名单','rel-hr',r.id,p.id)}</div>`
   }
   function redraw(){
     const list=where(),{rows:visible,footer}=paginate(ctx,list)

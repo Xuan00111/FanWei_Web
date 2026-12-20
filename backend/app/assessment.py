@@ -672,6 +672,12 @@ def relations(project: str, subject: str, db: Session = Depends(database), actor
     decision = db.get(StaffingDecision, (project, subject))
     available = candidates(db, project, subject, actor)
     ids = {item["id"] for item in available}
+    # The open roster is counted in the browser, including unsaved edits.
+    loads = dict(db.execute(select(Task.rater_id, func.count(Task.subject_id.distinct()))
+        .where(Task.project_id == project, Task.subject_id != subject, Task.relation != "self")
+        .group_by(Task.rater_id)).all())
+    for item in available:
+        item["other_subject_count"] = loads.get(item["id"], 0)
     return {**relation_overview(db, row, config, assignments),
             "assignments": [item for item in assignments if item.rater_id in ids],
             "unavailable_count": sum(item.rater_id not in ids for item in assignments),

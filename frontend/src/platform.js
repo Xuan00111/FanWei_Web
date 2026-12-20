@@ -35,7 +35,10 @@ export async function login(flags, mobile, query) {
   for (const key of ['page', 'id', 'project']) {
     if (query.has(key)) target.set(key, query.get(key))
   }
-  root.innerHTML = `<main class="login-wrap"><div class="login-card">
+  if (!mobile) {
+    const { desktopLogin } = await import('../connected-1217/core/finish/login.js')
+    desktopLogin({root,brand:{name:'360人才测评系统'},mark:window.logoHtml(34,false),flags,accounts,roles,target,signIn:'demo'})
+  } else root.innerHTML = `<main class="login-wrap"><div class="login-card">
     <div class="brand-top">${window.logoHtml(34, false)}</div>
     <h1>360人才测评系统${mobile ? ' · 移动端' : ''}</h1>
     <div class="sub">企业内部管理者发展诊断平台</div>

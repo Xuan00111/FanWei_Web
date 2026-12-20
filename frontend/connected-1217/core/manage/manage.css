@@ -63,7 +63,15 @@
 .mx .mx-scroll .mx-name.btn{color:var(--text);text-align:left;font-size:15px}
 .mx .mx-name .sx-icon{width:14px;color:#6a85a3}
 .mx .mx-scroll .mx-name:hover{color:var(--brand)}
-.mx .mx-scroll .mx-rels .btn.sm{color:var(--brand);border-color:#a8bfe0}
+.mx #reportRows{container-type:inline-size}
+.mx .mx-reports :is(th,td):last-child{width:1%}
+.mx .mx-report-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px;width:max-content;max-width:270px;margin-left:auto}
+.mx .mx-report-actions .btn.sm{min-height:28px;padding:3px 8px;border-radius:5px;border-color:#c6d5e7;color:#244f80}
+.mx .mx-report-actions .btn.mx-next{background:#ecf4ff;color:var(--brand);border-color:#abc6e6}
+.mx .mx-report-actions .btn.sm:hover{background:#e1efff;border-color:#719bcf;color:#003e89}
+@container (min-width:1180px){
+ .mx .mx-report-actions{max-width:calc(100cqi - 760px)}
+}
 .mx .mx-scroll .mx-rels :is(th,td):nth-child(n+3):nth-child(-n+8),.mx .mx-scroll .mx-people :is(th,td):nth-child(n+4):nth-child(-n+11){text-align:center}
 .mx .mx-scroll .mx-depts :is(th,td):not(:first-child,:last-child){text-align:center}
 .mx .mx-indent button.btn{color:var(--text);font-size:14px}
@@ -127,6 +135,7 @@
 @media(max-width:1240px){
  .mx .mx-overview{grid-template-columns:1fr 1.35fr .62fr}
  .mx .mx-scroll .s-table.keep{min-width:900px}
+ .mx .mx-scroll .s-table.keep:is(.mx-reports,.mx-rels){min-width:860px}
  .mx .mx-scroll{overflow-x:auto}
  .mx .mx-scroll .s-menu[open]>div{position:fixed;top:var(--menu-top);right:var(--menu-right);bottom:auto}
  .mx .mx-clip{max-width:88px}

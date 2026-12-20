@@ -83,6 +83,7 @@ export async function detail(ctx){
   const report=await request(path)
   const managing=ctx.staff&&report.access.can_manage_delivery
   const html=await reports({...ctx,staff:managing,selectedReport:report})
+  if(!managing&&ctx.reportLayout)return html
   if(!managing)return heading(report.template)+html+tools(link('反馈与IDP','idp',report.subject_id,report.project_id),link('返回列表','reports'))
   const [rule,diff,logs,roster]=await Promise.all([request(path+'/reader-rule'),request(path+'/changes'),
     request(path+'/generation-logs'),request('/assignable')])
@@ -97,7 +98,7 @@ export async function detail(ctx){
     text.dispatchEvent(new Event('input',{bubbles:true}))
     toast('已放入编辑区，请核对并保存')
   })
-  ctx.mounted=()=>{
+  if(!ctx.reportLayout)ctx.mounted=()=>{
     for(const area of main.querySelectorAll('textarea[id^=report-]')){
       const key=area.id.slice(7)
       area.closest('label').insertAdjacentHTML('afterend','<div class="section-actions">'+b('分节生成','sectionPreview',key+'/new','sm')+
@@ -112,6 +113,7 @@ export async function detail(ctx){
     reload()
   })
   const status=diff.needs_recalculation?'当前计分待核对':diff.changed?'计分依据已变化，请核对新旧结果':'与当前计分一致'
+  if(ctx.reportLayout)return ctx.managementPanel(html,{rule,diff,logs,roster,status})
   return heading(report.template)+tools(link('返回报告管理','reports','',report.project_id),
     link('计分核对','scores','',report.project_id),e(status)+' · 原分 '+e(diff.original??'—')+' · 现分 '+e(diff.current??'—'))+html+
     card('单份读者范围 · '+(rule.override?'独立预设':'继承项目'),

@@ -11,7 +11,14 @@ export const isOperations=(page,role,mobile=false)=>!mobile&&['hr','admin'].incl
 export const isAdministration=(page,role,mobile=false)=>!mobile&&['hr','admin'].includes(role)
   &&['users','settings','changes','rules','jobs'].includes(page)
 
+export function isDesktopDetail(page,role,mobile=false){
+  if(mobile)return false
+  if(['my-report','survey','todo','me'].includes(page))return true
+  return ['hr','admin'].includes(role)&&['templates','archives','talent','rel-hr'].includes(page)
+}
+
 export function inCore(page,role,mobile=false){
+  if(isDesktopDetail(page,role,mobile))return true
   if(isAdministration(page,role,mobile))return true
   if(isOperations(page,role,mobile))return true
   if(isCatalog(page,role,mobile))return true
@@ -22,8 +29,7 @@ export function inCore(page,role,mobile=false){
   if(page==='team'||page==='compare')return ['manager','hr','admin'].includes(role)
   return ['inbox','tasks','idp','history'].includes(page)
 }
-// The standard entry already has its own survey, report detail and administration views.
-// Only supply destinations missing from its router when following workspace links.
+// Preserve legacy deep links as well as the shared desktop routes.
 export function desktopWorkspace(page,role){
   return inCore(page,role)||['progress','relations','notify','rules','model','qbank','templates',
     'jobs','archives','changes','import','export','settings','users'].includes(page)

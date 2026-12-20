@@ -1,0 +1,39 @@
+.ev .ev-box-list .ev-current td{background:#f1f6fd}
+.ev .ev-box-list .ev-current td:first-child{color:var(--brand)}
+.ev main .ev-box-list td{max-width:195px}
+.ev .btn.ev-danger{color:#a04e36}
+.ev [data-placement],.ev #distribution:not(:empty){margin-top:24px}
+.ev [data-counts]{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--muted);margin:14px 0}
+.ev .ev-matrix{grid-template-columns:minmax(0,1.9fr) minmax(245px,1fr);gap:24px}
+.ev .ev-matrix .ev-kv{grid-template-columns:46px 1fr}
+.ev .ev-chart{display:flex;gap:10px}
+.ev .ev-axis-y,.ev .ev-axis-x{display:grid;align-items:center;text-align:center;font-size:12px;color:var(--muted)}
+.ev .ev-axis-y{grid-template-rows:repeat(3,1fr);flex:none}
+.ev .ev-axis-x{grid-template-columns:repeat(3,1fr);margin:10px 0 8px 24px}
+.ev .ev-cells,.ev .ev-cell-names{display:grid;flex:1;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.ev .ev-cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:110px;text-align:center;padding:14px 9px;border-radius:7px;font-size:13px}
+.ev .ev-cell strong{font:600 22px Arial}
+.ev .ev-cell b{font-size:14px}
+.ev .ev-cell.blue{background:#ebf3ff;--ink:#4679b6}
+.ev .ev-cell.lime{background:#e9f2bf;--ink:#798f0a}
+.ev .ev-cell.green{background:#f2f6db;--ink:#869d18}
+.ev .ev-cell.sand{background:#fff5d6;--ink:#c28c17}
+.ev .ev-cell.rose{background:#fff0eb;--ink:#c76d52}
+.ev .ev-cell .sx-icon{color:var(--ink);width:15px;height:15px}
+.ev .ev-legend{text-align:center;color:var(--muted);font-size:12px;line-height:1.7}
+.ev [data-upload] .card{border:1px solid var(--line);padding:14px 18px;box-shadow:none;margin:22px 0;background:#f8fafd}
+.ev [data-upload] summary,.ev .ev-box-editor summary{color:var(--brand);cursor:pointer;font-weight:600}
+.ev [data-upload] #preview{margin-top:12px}
+.ev [data-upload] p{font-size:13px;color:var(--muted)}
+.ev [data-upload] .tools input{max-width:330px}
+#app.ev .ev-config{max-width:min(1100px,95vw)}
+.ev .ev-config .ev-split{gap:20px}
+.ev .ev-box-editor label:not(.ev-check){display:grid;font-size:13px;gap:6px;color:var(--muted);margin:0 0 12px}
+.ev .ev-box-editor .tools,.ev .ev-box-editor [data-axis]{display:grid;gap:0 14px;min-width:0}
+.ev .ev-box-editor [data-axis]{padding:16px 18px 6px;background:#f6f8fc;border-radius:7px;align-content:start}
+.ev .ev-box-editor .tools{grid-template-columns:1fr 1fr}
+#app.ev .ev-box-editor :is(select,textarea,input:not([type=checkbox])){width:100%;min-width:0}
+.ev .ev-box-editor details{padding:13px 0;border-bottom:1px solid var(--line)}
+.ev .ev-box-editor details[open] summary{margin-bottom:14px}
+.ev .ev-box-editor .s-tools{margin-top:16px}
+.ev .ev-config .s-dialog-body{max-height:calc(88dvh - 145px)}

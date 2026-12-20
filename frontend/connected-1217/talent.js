@@ -121,3 +121,5 @@ export async function talent(ctx){
       '<div id="logDetails"></div>'):'')+'<div id="distribution">'+display+'</div>'+editor
 }
 function ctxWithProject(ctx,p){ return {...ctx,project:p.id} }
+
+export {defaultBox,axis,readBox}

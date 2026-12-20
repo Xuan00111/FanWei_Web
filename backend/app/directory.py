@@ -213,6 +213,7 @@ def candidates(db, project, subject, actor, keyword="", relation=None):
         org_relation = ("self" if u.id == subject else "up" if u.id == manager_id else
                         "down" if u.manager_id == subject else "peer" if u.department == target.department else None)
         results.append({**slots, "employee_no": profile.employee_no if profile else None,
+                        "position": entry.position if entry else None,
                         "level": profile.level if profile else None, "department_id": directory_id(u, entry),
                         "parent_id": entry.parent_id if entry else None, "org_relation": org_relation, "id": u.id, "name": u.name, "department": u.department, "active": u.active,
                         "user_id": u.id, "display_name": u.name, "department_name": u.department,

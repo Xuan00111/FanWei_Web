@@ -1,0 +1,62 @@
+.ev .ev-roster{min-width:0}
+.ev .ev-relation:has(.ev-roster) .ev-foot{position:static}
+.ev .ev-roster #bShort.ev-rule-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 15px;margin:0 0 14px;padding:10px 14px;background:#eff5fb;border:1px solid #ccdded;border-radius:7px;color:#354c63;font-size:13px;font-weight:400;line-height:1.7}
+.ev .ev-rule-bar>span:nth-child(2){margin-left:auto}
+.ev .ev-progress{font-size:13px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ev .ev-progress.met{color:#16704f}
+.ev .ev-progress.short{color:#b23523}
+.ev .ev-progress.waived{color:#875c10}
+.ev .ev-rater-group,.ev .ev-self{margin-bottom:13px;border:1px solid var(--line);border-radius:7px;background:white}
+.ev .ev-rater-group>header{display:flex;align-items:center;gap:10px;padding:8px 14px;min-height:44px;background:#f6f9fc;border-radius:7px 7px 0 0;border-bottom:1px solid var(--line)}
+.ev .ev-roster h2{font-size:14px;font-weight:600;color:#203950}
+.ev .ev-rater-group>header .btn{margin-left:auto;gap:4px;color:var(--brand);background:white;border-color:#b7cde8}
+.ev .ev-rater-group>header .btn:hover{background:#eaf2fd}
+.ev .ev-rater-group>header .sx-icon{width:15px;height:15px}
+.ev .ev-rater-group .s-scroll{margin:0 14px;padding:3px 0 9px}
+.ev #bCandidates.ev-roster .s-table{table-layout:fixed;font-size:13.5px}
+.ev #bCandidates.ev-roster .s-table th:first-child{width:16%}
+.ev .ev-roster .s-table th:nth-child(2){width:20%}
+.ev .ev-roster .s-table th:nth-child(3){width:14%}
+.ev .ev-roster .s-table th:nth-child(4){width:23%}
+.ev .ev-roster .s-table th:nth-child(5){width:13%}
+.ev .ev-roster .s-table :is(th,td){overflow-wrap:anywhere;padding:8px 10px;line-height:1.55}
+.ev .ev-roster .s-table th{background:#fafbfd;color:#516074}
+.ev .ev-roster .s-table :is(th,td):nth-child(n+5){text-align:right}
+.ev .ev-roster .s-table td:last-child:not([colspan]){padding-block:6px;height:42px}
+.ev .ev-roster .s-table td[colspan]{text-align:center;padding:17px 0;color:var(--muted)}
+.ev .ev-roster .s-table .s-tag{line-height:20px;font-size:12px;white-space:normal}
+.ev .ev-roster .s-table .ev-remove{min-height:27px;padding:2px 9px;color:#ad3928;border-color:#e4c3bd;background:white}
+.ev .ev-roster .s-table .ev-remove:hover{background:#fff2ee;border-color:#c8877b}
+.ev .ev-relation #bCandidates.ev-roster td:last-child select{display:block;margin:0 0 4px auto;width:100%;max-width:100%}
+.ev .ev-self{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;background:#fafbfd;font-size:13.5px;padding:14px}
+.ev .ev-self>h2{flex-basis:100%}
+.ev .ev-self>span:last-child{color:var(--muted)}
+.ev .ev-remove-dialog.s-dialog{max-width:min(92vw,440px)}
+.ev .ev-add-raters.s-dialog{max-width:min(92vw,600px);font-size:13.5px}
+.ev .ev-add-raters.s-dialog>header,.ev .ev-add-raters.s-dialog>footer{padding:12px 18px}
+.ev .ev-add-raters.s-dialog>header h2{font-size:15px}
+.ev .ev-add-raters.s-dialog>footer{background:#fafbfd}
+.ev .ev-add-raters .s-dialog-body{padding:16px 18px;max-height:calc(88dvh - 120px)}
+.ev .ev-add-raters .ev-find{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;margin-bottom:12px;align-items:center}
+.ev .ev-add-raters .ev-find>input{width:100%}
+.ev .ev-org-filter{display:grid;grid-template-columns:minmax(0,1fr) 110px auto;align-items:center;gap:10px}
+.ev .ev-org-filter label{white-space:nowrap;font-size:13px}
+.ev .ev-org-filter select{width:100%}
+.ev .ev-pick-info{display:flex;align-items:center;flex-wrap:wrap;background:#eef5fc;border:1px solid #cfdeee;padding:10px 12px;color:#264f76;border-radius:6px;line-height:1.6}
+.ev .ev-pick-info>span{margin-left:16px}
+.ev .ev-pick-tools,.ev .ev-pick-count{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:13px}
+.ev .ev-pick-tools{margin-top:9px}
+.ev .ev-pick-tools>span{margin-right:auto}
+.ev .ev-pick-tools .btn{font-size:13px}
+.ev .ev-pick-list{margin-top:8px;border:1px solid var(--line);border-radius:6px;max-height:clamp(160px,36dvh,320px);overflow:auto;overscroll-behavior:contain}
+.ev .ev-pick-row{display:grid;grid-template-columns:16px minmax(68px,18%) minmax(0,1fr);align-items:center;gap:10px;min-height:40px;padding:8px 12px;cursor:pointer;background:white}
+.ev .ev-pick-row+.ev-pick-row{border-top:1px solid #e7edf4}
+.ev .ev-pick-row input{margin:0}
+.ev .ev-pick-row>span{color:#586d83;font-size:13px}
+.ev .ev-pick-row:hover,.ev .ev-pick-row:focus-within{background:#f1f7ff}
+.ev .ev-pick-row:has(:checked){background:#f2f4f7}
+.ev .ev-pick-row:has(:disabled){color:#84909d;background:#f3f5f7;cursor:not-allowed}
+.ev .ev-pick-row:has(:disabled)>span{color:inherit}
+.ev .ev-pick-count{margin-top:10px}
+.ev .ev-pick-count.ev-limit{color:#ac331e}
+.ev .ev-add-raters button:disabled{opacity:.5;cursor:not-allowed}
