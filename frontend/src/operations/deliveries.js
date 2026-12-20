@@ -23,7 +23,7 @@ export async function deliveries(ctx){
     const list=pager(filtered,reset)
     $('[data-total]').textContent=filtered.length
     $('[data-quick]').innerHTML='<span>快捷查询</span>'+quick('',pid?'本项目全部':'全部项目')+
-      quick('task_reminder','催作答与延期')+quick('relation_assignment','指定与催指定')
+      quick('task_reminder','催作答与延期')+quick('relation_assignment','指定与催指定')+quick('email','邮件')
     $('[data-delivery-list]').innerHTML=table(['创建时间','通知','渠道','接收人','任务 / 作答轮次','投递状态','尝试次数','报告 / 批次','操作'],list.map(r=>[
       stamp(r.created_at),`<b>${e(eventText(r))}</b>${pid?'':'<small>'+e(r.project_id||'—')+'</small>'}`,
       e(channelText(r)),person(people,r.recipient_id),e(task(r)),deliveryStatus(r.status),e(r.attempts),

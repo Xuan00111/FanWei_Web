@@ -82,7 +82,7 @@ export function urge(ctx,refresh){
     d.querySelector('[data-save]').hidden=true
     d.querySelector('footer [data-dismiss]').textContent='完成'
     d.querySelector('[data-result]').innerHTML=`<b>已排队 ${result.queued} 项，跳过 ${result.skipped} 项</b>　
-      ${anchor('查看投递结果','deliveries',{project:p.id,event:'task_reminder'})}`
+      ${anchor('查看投递结果','deliveries',{project:p.id,event:channels.length>1?'':channels[0]==='email'?'email':'task_reminder'})}`
     void refresh()
   })
 }
