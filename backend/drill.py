@@ -27,9 +27,9 @@ def verify_backup(source, folder):
 
 async def exercise(count, parallel):
     from app.main import app
-    from app.db import Base, engine, SessionLocal
-    from app.models import User, Participant, Project, QuestionBank, Task, Report, Delivery
-    from app.schemas import Question, Rules
+    from app.core.db import Base, engine, SessionLocal
+    from app.core.models import User, Participant, Project, QuestionBank, Task, Report, Delivery
+    from app.core.schemas import Question, Rules
     from sqlalchemy import select
 
     Base.metadata.create_all(engine)
@@ -103,7 +103,7 @@ if __name__ == "__main__":
         os.environ.pop("DATABASE_HOST", None)
         os.environ.update(DATABASE_URL="sqlite:///" + source.as_posix(), DEMO_MODE="true", COOKIE_SECURE="false",
                           OA_ROSTER_URL="", OA_DAILY_SYNC="false", OA_DELIVERY_URL="", AI_ENABLED="false")
-        from app.db import engine
+        from app.core.db import engine
         try:
             asyncio.run(exercise(args.users, args.parallel))
             verify_backup(source, folder)

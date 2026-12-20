@@ -210,7 +210,7 @@ class RoundTwo(TestCase):
     plan_url = "/projects/demo-project/reader-plans"
 
     def reader_fixture(self, **rule):
-        from app.reader_rules import ReaderRule, save_preset
+        from app.reports.reader_rules import ReaderRule, save_preset
         with self.sessions.begin() as db:
             save_preset(db, "demo-project", ReaderRule(**rule))
         url, report = fixture.PlatformTests.confirmed_report(self)
@@ -257,7 +257,7 @@ class RoundTwo(TestCase):
         self.call("GET", url, status=404)
 
     def test_partial_batch_missing_level_and_multi_level(self):
-        from app.models import User
+        from app.core.models import User
         url, report, check, body = self.reader_fixture(include_self=True, manager_levels=[2],
                                                        specified_ids=["peer-demo"])
         self.assertTrue(check["issues"])
@@ -273,10 +273,10 @@ class RoundTwo(TestCase):
         self.assertEqual(len(self.call("GET", url + "/grants")["grants"]), 2)
 
     def reader_tick(self):
-        from app import delivery
+        from app.platform import delivery
         from unittest.mock import patch
-        with patch("app.delivery.SessionLocal", self.sessions), patch("app.delivery.deliver", return_value="simulated"), \
-                patch("app.reader_plans.timestamp", return_value="2099-12-31T23:59:59+00:00"):
+        with patch("app.platform.delivery.SessionLocal", self.sessions), patch("app.platform.delivery.deliver", return_value="simulated"), \
+                patch("app.reports.reader_plans.timestamp", return_value="2099-12-31T23:59:59+00:00"):
             delivery.cycle_once()
 
     def test_timed_plan_manual_release_cancel_replay_and_run_once(self):
@@ -303,7 +303,7 @@ class RoundTwo(TestCase):
         self.assertEqual(self.call("GET", url)["status"], "confirmed")
 
     def test_timed_plan_rechecks_chain_policy_and_scope(self):
-        from app.models import Project, User
+        from app.core.models import Project, User
         url, report, check, body = self.reader_fixture(all_managers=True)
         body["at"] = "2099-01-01T00:00:00Z"
         with self.sessions.begin() as db:
@@ -342,8 +342,8 @@ class RoundTwo(TestCase):
     def test_assignment_schedule_compatible_with_old_clients_and_expired_messages(self):
         from datetime import datetime, timedelta, timezone
         from unittest.mock import patch
-        from app import assessment
-        from app.models import User
+        from app.assessment import api as assessment
+        from app.core.models import User
         self.login("hr-demo")
         end = (datetime.now(timezone.utc) + timedelta(hours=22)).isoformat()
         data = dict(name="催指定", bank_id="demo-bank", participants=["subject-one"], end_at=end,
@@ -356,7 +356,7 @@ class RoundTwo(TestCase):
         self.call("PUT", url, {"assignment_days_before": [2, 1, 2]})
         self.call("PUT", url, {"days_before": [2]})
         self.assertEqual(self.call("GET", url), {"assignment_days_before": [2, 1], "days_before": [2]})
-        with patch("app.assessment.SessionLocal", self.sessions):
+        with patch("app.assessment.api.SessionLocal", self.sessions):
             assessment.apply_scheduled_reminders()
             assessment.apply_scheduled_reminders()
         self.login("manager-demo")

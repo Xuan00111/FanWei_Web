@@ -14,11 +14,11 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from test_workflow import app
-from app.config import settings
-from app.db import Base
-from app.models import Delivery
-from app.roster_sync import daily_sync
-from app.schemas import RosterItem
+from app.core.config import settings
+from app.core.db import Base
+from app.core.models import Delivery
+from app.platform.roster_sync import daily_sync
+from app.core.schemas import RosterItem
 from workflow_fixture import seed
 
 
@@ -30,8 +30,8 @@ class PlatformTests(TestCase):
         self.sessions = sessionmaker(engine, expire_on_commit=False)
         with self.sessions.begin() as db:
             seed(db)
-        self.enterContext(patch("app.db.SessionLocal", self.sessions))
-        for module in ("auth", "directory", "organization", "results", "integrations"):
+        self.enterContext(patch("app.core.db.SessionLocal", self.sessions))
+        for module in ("platform.auth", "platform.directory", "platform.organization", "reports.api", "platform.integrations"):
             self.enterContext(patch(f"app.{module}.settings", replace(settings, demo=True, ai_enabled=False)))
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
@@ -98,7 +98,7 @@ class PlatformTests(TestCase):
                          "DIRECT_MANAGER_REQUIRED")
         listed = self.call("GET", rel)
         risky = {"assignments": listed["assignments"] + [{"rater_id": "rater-demo", "relation": "down"}]}
-        with patch("app.directory.settings", replace(settings, demo=False)):
+        with patch("app.platform.directory.settings", replace(settings, demo=False)):
             self.assertNotIn("rater-demo", choices())
             self.assertNotIn("rater-demo", {p["id"] for p in self.call("GET", rel)["candidates"]})
             self.call("PUT", rel, risky, 403)
@@ -170,8 +170,8 @@ class PlatformTests(TestCase):
         self.call("GET", "/deliveries", status=403)
 
     def test_resend_rejects_legacy_autosave_and_suppresses_old_reminder(self):
-        from app.delivery import pending_reminder
-        from app.models import Task
+        from app.platform.delivery import pending_reminder
+        from app.core.models import Task
         self.login("rater-demo")
         task = next(t for t in self.call("GET", "/tasks") if t["status"] == "pending")
         key = task["id"]
@@ -193,7 +193,7 @@ class PlatformTests(TestCase):
         self.call("POST", project + "/score")
         r = self.call("POST", project + "/reports/subject-one", status=201)
         path = "/reports/" + r["id"]
-        with patch("app.results.settings", replace(settings, demo=False)):
+        with patch("app.reports.api.settings", replace(settings, demo=False)):
             self.call("POST", path + "/review", status=428)
             for action in ("review", "approve", "confirm"):
                 r = self.call("POST", f"{path}/{action}?revision={r['revision']}")
@@ -209,8 +209,8 @@ class PlatformTests(TestCase):
         local = replace(settings, oa_daily_sync=True, oa_roster_url="https://example.invalid")
         before = datetime(2026, 12, 14, 15, 59, tzinfo=timezone.utc)
         midnight = before.replace(hour=16, minute=0)
-        with patch("app.roster_sync.SessionLocal", self.sessions), patch("app.roster_sync.settings", local), \
-                patch("app.roster_sync.fetch_roster") as fetch:
+        with patch("app.platform.roster_sync.SessionLocal", self.sessions), patch("app.platform.roster_sync.settings", local), \
+                patch("app.platform.roster_sync.fetch_roster") as fetch:
             fetch.return_value = [RosterItem(id="test1", name="甲", department="研发")]
             daily_sync(before)
             daily_sync(before)
@@ -272,7 +272,7 @@ class PlatformTests(TestCase):
         versions = {r["id"]: self.allow_self(r) for r in rows}
         payload = {"grant_revisions": versions, "report_ids": [valid["id"], stale["id"]],
                    "revisions": {valid["id"]: valid["revision"], stale["id"]: stale["revision"] - 1}}
-        with patch("app.results.settings", replace(settings, demo=False)):
+        with patch("app.reports.api.settings", replace(settings, demo=False)):
             self.assertEqual(self.call("POST", project + "/send", payload), [
                 {"id": valid["id"], "status": "queued", "authorized_count": 1, "notification_count": 1},
                 {"id": stale["id"], "status": "revision_conflict"},
@@ -372,7 +372,7 @@ class PlatformTests(TestCase):
                          "grant_revisions": {r["id"]: version}, "revisions": {r["id"]: r["revision"]}}, key=key)[0]
 
     def test_grant_chain_selection_revoke_and_restore(self):
-        from app.models import User
+        from app.core.models import User
         path, r = self.confirmed_report()
         with self.sessions.begin() as db:
             db.get(User, "manager-demo").manager_id = "peer-demo"
@@ -438,8 +438,8 @@ class PlatformTests(TestCase):
         self.assertEqual(self.call("GET", path + "/grants")["grants"][0]["status"], "revoked")
 
     def test_grant_legacy_without_list_and_failure_retry(self):
-        from app.models import Report
-        from app.delivery import cycle_once
+        from app.core.models import Report
+        from app.platform.delivery import cycle_once
         path, r = self.confirmed_report()
         with self.sessions.begin() as db:
             db.get(Report,r["id"]).status="published"
@@ -447,7 +447,7 @@ class PlatformTests(TestCase):
         self.call("GET", path, status=404)
         self.login("hr-demo")
         self.change_grants(path, {"subject-one":True})
-        with patch("app.delivery.SessionLocal",self.sessions), patch("app.delivery.deliver",side_effect=ValueError()):
+        with patch("app.platform.delivery.SessionLocal",self.sessions), patch("app.platform.delivery.deliver",side_effect=ValueError()):
             cycle_once()
         job, = self.call("GET","/deliveries?report_id="+r["id"])
         self.assertEqual(job["status"],"failed")
@@ -456,13 +456,13 @@ class PlatformTests(TestCase):
         self.login("hr-demo")
         self.call("POST","/deliveries/"+job["id"]+"/retry")
         self.change_grants(path, {"subject-one":False})
-        with patch("app.delivery.SessionLocal",self.sessions), patch("app.delivery.deliver") as send:
+        with patch("app.platform.delivery.SessionLocal",self.sessions), patch("app.platform.delivery.deliver") as send:
             cycle_once()
             send.assert_not_called()
 
     def test_grant_version_isolation_and_no_list_auto_release(self):
-        from app.delivery import auto_release
-        from app.models import Project
+        from app.platform.delivery import auto_release
+        from app.core.models import Project
         path, r = self.confirmed_report()
         with self.sessions.begin() as db:
             project = db.get(Project, "demo-project")
@@ -470,7 +470,7 @@ class PlatformTests(TestCase):
             auto_release(db, project)
         self.assertEqual(self.call("GET", path)["status"], "confirmed")
         self.publish(r, self.allow_self(r))
-        with patch("app.results.write_report", side_effect=TimeoutError()):
+        with patch("app.reports.api.write_report", side_effect=TimeoutError()):
             with self.assertRaises(TimeoutError):
                 self.client.post("/api/projects/demo-project/reports/subject-one")
         self.login("subject-one")

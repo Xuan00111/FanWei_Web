@@ -8,10 +8,10 @@ from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
 from test_workflow import app
-from app.box_defaults import initialize_boxes
-from app.db import Base
-from app.models import Report, Score, Task, User
-from app.seed import seed
+from app.talent.box_defaults import initialize_boxes
+from app.core.db import Base
+from app.core.models import Report, Score, Task, User
+from app.demo.seed import seed
 
 
 class Prototype(TestCase):
@@ -28,7 +28,7 @@ class Prototype(TestCase):
         with self.sessions.begin() as db:
             initialize_boxes(db, True)
             seed(db)
-        self.enterContext(patch("app.db.SessionLocal", self.sessions))
+        self.enterContext(patch("app.core.db.SessionLocal", self.sessions))
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
 

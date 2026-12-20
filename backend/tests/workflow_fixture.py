@@ -2,9 +2,9 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import EmployeeProfile, Participant, Project, ProjectOfficer, QuestionBank, Task, User
-from app.directory import record_import
-from app.schemas import Question, Rules
+from app.core.models import EmployeeProfile, Participant, Project, ProjectOfficer, QuestionBank, Task, User
+from app.platform.directory import record_import
+from app.core.schemas import Question, Rules
 
 def seed(db: Session):
     if db.scalar(select(User.id).limit(1)):

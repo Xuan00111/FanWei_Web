@@ -9,10 +9,10 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from test_workflow import app
-from app.box_defaults import initialize_boxes
-from app.db import Base
-from app.schemas import Rules
-from app.scoring import calculated
+from app.talent.box_defaults import initialize_boxes
+from app.core.db import Base
+from app.core.schemas import Rules
+from app.scoring.calculator import score_items, scoring_settings
 from workflow_fixture import seed
 
 
@@ -33,7 +33,7 @@ class Scoring(unittest.TestCase):
                  for role, values in [("up", [5, 3, None]), ("self", [4, 1, None]),
                                       ("peer", [3, None, 5]), ("peer", [1, None, None]),
                                       ("down", [2, None, None])]]
-        output = calculated(items, tasks, Rules().model_dump())
+        output, _ = score_items(items, tasks, scoring_settings(Rules().model_dump()))
         self.assertEqual(output["items"], {"x": 3.4, "y": 2.09, "z": 5})
         self.assertEqual(output["dimensions"]["A"]["weighted"], 2.75)
         self.assertEqual(output["overall"], 3.5)
@@ -43,7 +43,7 @@ class Scoring(unittest.TestCase):
                       weights={"up": 60, "self": 0, "peer": 20, "down": 20}).model_dump()
         tasks = [SimpleNamespace(relation="peer", answers={"a": 1}),
                  SimpleNamespace(relation="self", answers={"a": 5})]
-        result = calculated([dict(id="a", dimension="A", kind="scale")], tasks, rules)
+        result, _ = score_items([dict(id="a", dimension="A", kind="scale")], tasks, scoring_settings(rules))
         self.assertIsNone(result["overall"])
         self.assertIsNone(result["dimensions"]["A"]["groups"]["peer"])
         self.assertEqual(result["dimensions"]["A"]["self"], 5)
@@ -58,7 +58,7 @@ class TalentIntegration(unittest.TestCase):
         with sessions.begin() as db:
             seed(db)
             initialize_boxes(db, True)
-        self.enterContext(patch("app.db.SessionLocal", sessions))
+        self.enterContext(patch("app.core.db.SessionLocal", sessions))
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
         self.login("hr-demo")

@@ -62,7 +62,7 @@ const data = { org: ORG, people: USERS, managers: MGR, accounts: ACCOUNTS.map(a 
   models: MODELS, banks, project: PROJECT, projects, relations: RELATIONS,
   tasks: TASKS, answers: ANSWERS, progress: DB.RATER_PROGRESS, anomalies: ANOMALIES,
   scores, talent: TALENT.values, boxes: NINEBOX, idp: IDP }
-const file = new URL('../backend/app/prototype.json', import.meta.url)
+const file = new URL('../backend/app/demo/prototype.json', import.meta.url)
 // Keep one record per line so changes to the source are easy to compare.
 const text = '{\n' + Object.entries(data).map(([k, v]) => '  "' + k + '": ' +
   (Array.isArray(v) ? '[\n    ' + v.map(row => JSON.stringify(row)).join(',\n    ') + '\n  ]'

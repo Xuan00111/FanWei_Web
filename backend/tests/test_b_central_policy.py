@@ -1,7 +1,7 @@
 ﻿import unittest
 from types import SimpleNamespace
 from fastapi import HTTPException
-from app.assessment_policy import central, validate_weights, absent_groups, check_pilot, PILOT, ANCHORS
+from app.assessment.policy import central, validate_weights, absent_groups, check_pilot, PILOT, ANCHORS
 
 class CentralReleasePolicyTests(unittest.TestCase):
     def test_legacy_mode_unchanged(self):

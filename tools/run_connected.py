@@ -30,8 +30,8 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False):
 
     if check:
         import asyncio
-        from app.db import SessionLocal, engine
-        from app.models import Project, Report, Task
+        from app.core.db import SessionLocal, engine
+        from app.core.models import Project, Report, Task
         from sqlalchemy import select
 
         async def verify():

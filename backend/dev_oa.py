@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from app.prototype import people as prototype_people
+from app.demo.prototype import people as prototype_people
 
 app = FastAPI(title="测评平台 · 本地 OA 模拟服务")
 

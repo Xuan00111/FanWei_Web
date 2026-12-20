@@ -5,10 +5,10 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from test_workflow import workflow_client
-from app.assessment import apply_scheduled_reminders
-from app.assessment_workflow import ReplacedAttempt
-from app.db import SessionLocal
-from app.models import Delivery, Project, Task
+from app.assessment.api import apply_scheduled_reminders
+from app.assessment.workflow import ReplacedAttempt
+from app.core.db import SessionLocal
+from app.core.models import Delivery, Project, Task
 
 def date(days):
     return (datetime.now(timezone.utc) + timedelta(days=days)).isoformat(timespec="seconds")
