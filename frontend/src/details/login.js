@@ -14,7 +14,7 @@ export function desktopLogin({root,brand,mark,flags,accounts,roles,target}){
     <div class="acct-list">${accounts.map(u=>`<button class="acct" data-act="signin" data-arg="${e(u.id)}">
       <i aria-hidden="true">${e(u.name.slice(0,1))}</i><b>${e(u.name)}</b><span>${e(u.department)}</span>
       <em>${e(roles[u.role]||u.role)}</em>${ico('right')}</button>`).join('')}</div></div>`:''
-  root.innerHTML=`<header>${mark}<nav><a href="/mobile.html?${e(target)}">切换至手机端</a>
+  root.innerHTML=`<header>${mark}<nav><a href="./mobile.html?${e(target)}">切换至手机端</a>
     <details><summary>登录帮助</summary><div>${flags.sso?'请使用所在企业的泛微 OA 账号登录。':'如需使用企业账号，请联系管理员配置泛微 OA 登录。'}
       如果从待办链接进入，登录后会返回对应的测评任务。</div></details></nav></header>
     <main class="login-wrap"><div class="login-card">

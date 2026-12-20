@@ -14,7 +14,7 @@ async function boot() {
   const user = await request('/auth/me').catch(e => { if (e.status !== 401) throw e })
   if (user && !mobile && sessionStorage.getItem('oa-mobile') === '1') {
     sessionStorage.removeItem('oa-mobile')
-    return location.replace('/mobile.html' + location.search)
+    return location.replace('./mobile.html' + location.search)
   }
   const [brand, {start}, accounts] = await Promise.all([
     request('/branding'), import('./app/shell.js'), flags.demo ? request('/auth/demo-users') : [],

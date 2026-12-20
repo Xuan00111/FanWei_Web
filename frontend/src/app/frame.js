@@ -16,7 +16,7 @@ export function frame(env,nav){
   const selected=['tasks','inbox'].includes(page)?page:'me'
   const profile=`<details class="s-profile"><summary><i>${e(user.name.slice(0,1))}</i><span>${e(user.name)}</span>${ico('down')}</summary>
     <div><b>${e(user.name)}</b><small>${e([user.department,user.position||nav.role].filter(Boolean).join(' · '))}</small>${switcher}
-    <a href="${mobile?'/':'/mobile.html'}?${e(env.query)}">切换至${mobile?'电脑端':'手机端'}</a>
+    <a href="${mobile?'./':'./mobile.html'}?${e(env.query)}">切换至${mobile?'电脑端':'手机端'}</a>
     ${flags.demo?'<a href="?preview=1" target="_blank" rel="noopener">对照原型</a>':''}
     <button data-act="logout">${ico('logout')} 退出登录</button></div></details>`
   root.classList.add('sx')
@@ -28,7 +28,7 @@ export function frame(env,nav){
     <a class="s-bell" data-inbox href="?page=inbox" aria-label="消息提醒">${ico('bell')}${badge('inbox')}</a>${profile}</div></header>
     <nav class="sidebar s-nav" aria-label="业务导航"><label>${ico('search')}<input type="search" placeholder="搜索菜单" aria-label="搜索菜单"><kbd>/</kbd></label>
     ${sidebar}<p hidden>没有匹配的菜单</p></nav><main data-view="${page}"></main>
-    <nav class="tabbar" aria-label="底部导航">${[['inbox','消息','workbench'],['tasks','任务','todo'],['me','我的','person']].map(([k,t,icon])=>`<a href="${mobile?'':'/mobile.html'}?page=${k}" class="${selected===k?'on':''}">${ico(icon)}${t}</a>`).join('')}</nav>`
+    <nav class="tabbar" aria-label="底部导航">${[['inbox','消息','workbench'],['tasks','任务','todo'],['me','我的','person']].map(([k,t,icon])=>`<a href="${mobile?'':'./mobile.html'}?page=${k}" class="${selected===k?'on':''}">${ico(icon)}${t}</a>`).join('')}</nav>`
   const bar=root.querySelector('.s-nav'),search=bar.querySelector('input'),fold=root.querySelector('.s-fold')
   for(const el of bar.querySelectorAll('section>button'))el.onclick=()=>{
     el.setAttribute('aria-expanded',String(el.getAttribute('aria-expanded')!=='true'))

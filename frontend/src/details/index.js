@@ -18,6 +18,16 @@ export async function desktopDetail(ctx,original){
     parent.setAttribute('aria-current','page')
     const crumb=root.querySelector('.s-breadcrumb>span')
     if(!item(page)&&crumb)crumb.firstChild.textContent=parent.getAttribute('aria-label')+' '
+    if(page==='rel-hr'&&ctx.project){
+      // A review can arrive by message for a project other than the default.
+      parent.search=new URLSearchParams({page:'relations',project:ctx.project})
+      if(crumb){
+        const back=document.createElement('a')
+        back.href=parent.href
+        back.textContent=parent.getAttribute('aria-label')
+        crumb.firstChild.replaceWith(back)
+      }
+    }
     for(const group of root.querySelectorAll('.s-nav-group')){
       if(!group.contains(parent)&&!group.contains(item('inbox')))group.firstElementChild.setAttribute('aria-expanded','false')
     }

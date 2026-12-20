@@ -28,6 +28,7 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False, stdin:
                       DEMO_MODE="true", COOKIE_SECURE="false", PUBLIC_URL=url)
     sys.path.insert(0, str(ROOT / "backend"))
     import uvicorn
+    from fastapi.responses import FileResponse, RedirectResponse
     from fastapi.staticfiles import StaticFiles
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     from app.main import app
@@ -49,12 +50,28 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False, stdin:
         print("OK - Sendex 360 / UI / API / SQLite")
         return
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
-    app.mount("/", StaticFiles(directory=dist, html=True), name="connected")
+    # A previous ZIP can have the same HTML size and timestamp, hence the same
+    # static-file ETag. Start outside the old browser cache and keep query links
+    # there. Serve the two small documents unconditionally, even on a reload.
+    ui_root = "/app/"
+
+    async def entry(request):
+        mobile = request.url.path.endswith("/mobile.html")
+        target = ui_root + ("mobile.html" if mobile else "")
+        headers = {"Cache-Control": "no-store"}
+        if request.url.path != target:
+            query = "?" + request.url.query if request.url.query else ""
+            return RedirectResponse(target + query, headers=headers)
+        return FileResponse(dist / ("mobile.html" if mobile else "index.html"), headers=headers)
+
+    for path in ("/", "/index.html", "/mobile.html", ui_root, ui_root + "mobile.html"):
+        app.add_route(path, entry, methods=["GET", "HEAD"], include_in_schema=False)
+    app.mount("/", StaticFiles(directory=dist), name="connected")
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False,
                                            log_level="warning", proxy_headers=False))
     # Bind before opening a browser or telling a test runner the server is ready.
     listener = server.config.bind_socket()
-    print(f"Sendex 360 {VERSION}   {url}/\nMobile          {url}/mobile.html", flush=True)
+    print(f"Sendex 360 {VERSION}   {url}{ui_root}\nMobile          {url}{ui_root}mobile.html", flush=True)
     if stdin:
         def stop_on_eof():
             sys.stdin.buffer.read()
@@ -69,7 +86,7 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False, stdin:
                 try:
                     with opener.open(url + "/api/health", timeout=.5) as response:
                         if response.status == 200:
-                            webbrowser.open(url)
+                            webbrowser.open(url + ui_root)
                             return
                 except OSError:
                     time.sleep(.3)

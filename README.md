@@ -20,7 +20,7 @@ Set-Location ..
 .\backend\.venv\Scripts\python.exe tools/run_connected.py --temporary --open
 ```
 
-默认打开 [电脑端](http://127.0.0.1:18019/)，[手机端](http://127.0.0.1:18019/mobile.html) 可在同一浏览器中查看。如果默认端口已被占用，以终端打印的地址为准。去掉 `--temporary` 可保留进度。
+本机启动程序默认打开[电脑端](http://127.0.0.1:18019/app/)，也可以在同一浏览器中查看[手机端](http://127.0.0.1:18019/app/mobile.html)。换包后请使用新打开的页面，避免旧标签页继续显示缓存的界面。如果默认端口已被占用，以终端打印的地址为准。去掉 `--temporary` 可保留进度。
 
 需要前端热更新和模拟 OA 时，执行 `.\backend\.venv\Scripts\python.exe tools/run_demo.py`。网页、API 和模拟 OA 分别使用 5173、8000、8765 端口，见 [OA 联调步骤](docs/功能与验收/A组OA联调与验收.md)。
 

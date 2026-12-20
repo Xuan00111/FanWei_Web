@@ -35,6 +35,21 @@ async function checkLogo(page:Page, selector:string){
     .toBe('9dc39781b105564ce0c76504657b1d80ae53c8baa6c4ce88de1b16dcadc13bc4')
 }
 
+test('离线包换版后保留双端待办参数，入口不复用旧版 HTML',async({request})=>{
+  const query='?page=rel-hr&id=u6&project=P2026'
+  for(const [path,entry] of [['/','/app/'],['/index.html','/app/'],['/mobile.html','/app/mobile.html']]){
+    const first=await request.get(path+query)
+    const url=new URL(first.url())
+    expect(url.pathname+url.search).toBe(entry+query)
+    expect(first.headers()['cache-control']).toContain('no-store')
+    // Old ZIPs can have matching modification times and lengths even when the script changed.
+    const again=await request.get(first.url(),{headers:{
+      'If-None-Match':first.headers().etag,'If-Modified-Since':first.headers()['last-modified']
+    }})
+    expect(again.status()).toBe(200)
+    expect(await again.text()).toContain(path==='/mobile.html'?'data-device="mobile"':'data-device="pc"')
+  }
+})
 test('PC 登录、业务菜单与管理权限均从 FastAPI 读取',async({page})=>{
   const errors:string[]=[]
   page.on('pageerror',e=>errors.push(e.message))

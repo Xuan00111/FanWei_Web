@@ -83,7 +83,7 @@ async function login({root,brand,flags,accounts,mobile,query}) {
     ${flags.demo?`<div class="roles"><p>选择联调账号 · 数据保存到本机测试库</p>
       <div class="acct-list">${accounts.map(u=>`<button class="acct" data-act="signin" data-arg="${e(u.id)}">
         <b>${e(u.name)}</b><span>${e(u.department)}</span><em>${e(roles[u.role])}</em></button>`).join('')}</div></div>`:''}
-    <a href="/?${e(target)}">切换至电脑端</a>
+    <a href="./?${e(target)}">切换至电脑端</a>
     ${flags.demo?' · <a href="?preview=1" target="_blank" rel="noopener">对照原型</a>':''}
   </div></main>`
   if(flags.sso) action('sso',()=>{
@@ -96,7 +96,7 @@ async function login({root,brand,flags,accounts,mobile,query}) {
 function mine({user,accounts,flags}) {
   return card(e(user.name),`<p>${e(user.department)} · ${e(roles[user.role])}</p>`+
     tools(link('报告汇总','reports'),link('历史对比','history'),link('反馈与IDP','idp'),
-      user.role==='manager'?link('下属测评结果','team'):'','<a href="/">电脑端</a>'))+
+      user.role==='manager'?link('下属测评结果','team'):'','<a href="./">电脑端</a>'))+
     card('账号',switcher(flags,accounts,user)+b('退出登录','logout'))
 }
 function switcher(flags,accounts,user){
