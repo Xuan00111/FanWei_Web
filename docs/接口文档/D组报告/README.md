@@ -15,6 +15,6 @@
 
 ## 当前联调入口
 
-- 前端使用 [reports.js](../../../frontend/src/reports.js) 和 [reportLogic.ts](../../../frontend/src/reportLogic.ts)。两份原始文档保留了旧 Vue 版的测试记录，编辑、对比、历史趋势、批量打印及超时恢复等功能需在新版逐项复验。
-- [报告接口](../../../backend/app/results.py)在生成报告时保存 `Report.score` 快照。读取旧报告时保留原值，缺失字段按版本兼容，避免将 `null` 当作零分。
-- 报告开放与[通知投递](../../../backend/app/delivery.py)分别记录。通知失败时先查看投递状态，避免重复发布报告。
+- 前端使用 [reports.js](../../../frontend/src/reports/reports.js) 和 [reportLogic.ts](../../../frontend/src/reports/reportLogic.ts)。两份原始文档保留了旧 Vue 版的测试记录，编辑、对比、历史趋势、批量打印及超时恢复等功能需在新版逐项复验。
+- [报告接口](../../../backend/app/reports/api.py)在生成报告时保存 `Report.score` 快照。读取旧报告时保留原值，缺失字段按版本兼容，避免将 `null` 当作零分。
+- 报告开放与[通知投递](../../../backend/app/platform/delivery.py)分别记录。通知失败时先查看投递状态，避免重复发布报告。

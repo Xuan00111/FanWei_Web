@@ -1,10 +1,28 @@
-# 360° 人才测评平台
+# Sendex 360 人才测评平台
 
-**12 月 17 日独立原型**可直接用浏览器打开[电脑端](frontend/prototype-1217/index.html)或[移动端](frontend/prototype-1217/mobile.html)。两个入口都使用演示数据，无需启动后端，刷新后恢复初始状态。开发、单文件打包和截图对照见[双端原型说明](frontend/prototype-1217/README.md)。
+[新版架构报告](docs/开发与交付/新版架构报告.md) · [API 与交接样例](docs/接口文档/README.md) · [分工与共享字段](docs/开发与交付/四人优化分工与接口约定.md) · [接口与部署](docs/开发与交付/接口与部署.md)
 
-两套联调入口的 `?preview=1` 均使用 12 月 17 日原型。联调页从 FastAPI 读取数据，原型预览只在浏览器里运行。两边的初始数据可以对照，联调操作不会改动原型。
+电脑端 `/` 和手机端 `/mobile.html` 使用同一份业务代码和后端会话。开发、Docker、本机试跑和离线包都使用 `frontend` 下的双入口。只有服务端开启演示时，`?preview=1` 才会切换到 12 月 17 日的对照原型。预览使用虚构数据，刷新即重置。
 
-在 `frontend` 执行 `npm.cmd run build:connected` 后，回到仓库根目录运行 `python tools/run_connected.py --temporary`，打开[电脑端](http://127.0.0.1:18019/)或[移动端](http://127.0.0.1:18019/mobile.html)，点“对照原型”。每次启动都用新库。去掉 `--temporary` 可在本机保留进度，旧版试跑库不会被覆盖。具体账号和操作见[双端试跑说明](tools/connected-guide.txt)。
+## 本机试跑
+
+已拿到运行包时，完整解压后按包内说明启动。Windows x64 用 `start.cmd`，Apple 芯片 Mac 用 `start.command`。`compare` 每次使用新库，`check` 验证依赖和演示数据。常规启动的数据库按版本保存在 `~/.sendex360/<版本号>/demo.sqlite3`。旧版进度保留在原目录。
+
+从源码启动可用 Python 3.13 与 Node.js 22.18 以上版本。在仓库根目录执行以下 PowerShell 命令。
+
+```powershell
+python -m venv backend/.venv
+.\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+Set-Location frontend
+npm.cmd ci
+npm.cmd run build
+Set-Location ..
+.\backend\.venv\Scripts\python.exe tools/run_connected.py --temporary --open
+```
+
+默认打开 [电脑端](http://127.0.0.1:18019/)，[手机端](http://127.0.0.1:18019/mobile.html) 可在同一浏览器中查看。如果默认端口已被占用，以终端打印的地址为准。去掉 `--temporary` 可保留进度。
+
+需要前端热更新和模拟 OA 时，执行 `.\backend\.venv\Scripts\python.exe tools/run_demo.py`。网页、API 和模拟 OA 分别使用 5173、8000、8765 端口，见 [OA 联调步骤](docs/功能与验收/A组OA联调与验收.md)。
 
 ### 测试数据范围
 
@@ -12,58 +30,6 @@
 - 孙伟已为王建国答了 12 题，但王建国的名单仍为草稿。此类已发问卷和 4 份异常记录放在 `P2026-T`（作答与异常复核），可单独续答、退回和计分。其余已生效的名单按原型进度生成任务，同一人同一份问卷以个人任务卡为准。只有进度、没有逐题答案的记录按固定规则补齐，已导入的汇总成绩保留原值。
 - 往期数据来自原型的 2023 至 2025 年历史快照。2023 年题本 V0.8 没有独立题目表，借用停用的 V0.9 题本，成绩只保留当年的 7 项能力。原型只提供附件名称，未生成附件文件。若首次启动时已不在原型作答期内，新演示库会调整开放时段以便测试。
 - 在仓库根目录运行 `node tools/export_prototype.mjs --check` 可比对原型与后端快照。原型更新后，运行 `node tools/export_prototype.mjs` 重新提取数据。已有数据库不自动重置。
-
-| 模式 | 电脑 | 手机 | 数据去向 |
-| --- | --- | --- | --- |
-| 联调 | [工作台](http://127.0.0.1:5173/) | [移动端](http://127.0.0.1:5173/mobile.html) | 同源 `/api`，权限由后端判断 |
-| 原型预览 | [电脑原型](http://127.0.0.1:5173/?preview=1) | [手机原型](http://127.0.0.1:5173/mobile.html?preview=1) | 仅 `DEMO_MODE=true` 可进入。使用乙方样例，操作不写入业务库 |
-
-**[B、C、D 组接口总览](docs/接口文档/README.md)** · [B 组测评与交卷](docs/接口文档/B组测评/README.md) · [C 组异常与计分](docs/接口文档/C组计分/README.md) · [D 组报告与联调](docs/接口文档/D组报告/README.md)
-
-[向乙方演示的操作步骤与进度汇报稿](docs/功能与验收/乙方演示方案-20261216.md)
-
-## 本地启动（Windows PowerShell）
-
-已安装前后端依赖后，在仓库根目录用后端虚拟环境的 Python 运行 `python tools/run_demo.py`，可同时启动网页、独立临时数据库和本机模拟 OA。演示结束按 Ctrl+C，重启会重置数据。详见 [A 组 OA 联调与验收](docs/功能与验收/A组OA联调与验收.md)。
-
-打开两个终端，从本目录分别执行：
-
-后端终端：
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
-```
-
-前端终端：
-```powershell
-cd frontend
-npm.cmd ci
-npm.cmd run dev
-```
-
-打开 [网页](http://127.0.0.1:5173/) 或 [API 文档](http://127.0.0.1:5173/api/docs)。默认使用 SQLite，演示记录保存在后端工作目录的 `assessment.sqlite3`。从登录页可切换演示角色。用孙伟继续评价王建国，切换至郑HR查看名单、复核异常答卷或操作报告授权。演示环境用模拟投递记录展示 OA 处理结果。
-
-## 工程结构
-
-| 目录或文件 | 用途 |
-| --- | --- |
-| `frontend/index.html`、`frontend/mobile.html` | 双入口，由 `src/main.js` 根据后端配置引导 |
-| `frontend/public/js/`、`frontend/public/css/` | 乙方原型源码与公共组件 |
-| `frontend/src/platform.js`、`organization.js` | 登录、角色菜单、待办跳转、组织、审计 |
-| `frontend/src/api.ts` | 统一请求、共享数据类型和状态名称 |
-| `frontend/src/projects.js`、`assessment.js`、`scoring.js`、`reports.js`、`performance.js` | 项目、答卷、异常、计分、报告、绩效与九宫格 |
-| `backend/app/assessment.py` | 项目、题本、评价关系、问卷、回收与进度 |
-| `backend/app/results.py` | 异常答卷、计分、报告、审核与发送 |
-| `backend/app/delivery.py` | 自动开放调度、OA 投递队列、幂等与失败处理 |
-| `backend/app/auth.py`、`organization.py` | 登录、权限、组织同步、审计 |
-| `backend/app/integrations.py` | 泛微适配边界、模型 API 及模板降级 |
-| `backend/app/models.py`、`schemas.py` | 持久化模型、输入验证与外部数据结构 |
-| `compose.yaml`、`.env.example` | PostgreSQL、API、Nginx 整体部署 |
-| [功能对照](docs/功能与验收/功能对照.md)、[B组换版前流程与验收](docs/接口文档/B组测评/换版前流程与验收.md) | 功能与验收 |
-| [四人优化分工与接口约定](docs/开发与交付/四人优化分工与接口约定.md)、[接口与部署](docs/开发与交付/接口与部署.md) | 开发与交付 |
-| [项目资料](docs/项目资料/README.md) | 需求评审、会议纪要、排期与分工、产品原型和泛微对接资料 |
 
 ## Docker Compose
 
@@ -75,6 +41,14 @@ docker compose up -d --build
 
 Compose 默认绑定服务器本地的 `8080`，A 在公网上线时使用经批准的 HTTPS 反代转发到该端口。正式环境使用独立数据库、关闭演示身份、设置安全 Cookie，并配置真实 SSO、组织与通知适配器。数据库首次启动创建表，后续升级须先补数据库迁移。
 
-## 验证
+## 验证与打包
 
-前端使用 Node 22.18+，执行 `npm.cmd run typecheck`、`npm.cmd test` 和 `npm.cmd run test:e2e`（含构建，可设置 `$env:PLAYWRIGHT_CHANNEL="chrome"`）。后端从 `backend` 运行 `python -m unittest discover -s tests`，回归脚本使用临时 SQLite 库。
+在 `backend` 用项目虚拟环境执行 `python -m unittest discover -s tests`。在 `frontend` 执行 `npm run typecheck`、`npm test`、`npm run test:e2e`。最后一条命令构建页面，先跑模拟接口测试，再启动临时 FastAPI 服务做端到端验证。浏览器默认用 Playwright Chromium，也可设置 `PLAYWRIGHT_CHANNEL=chrome`。`SENDEX_PYTHON` 可指定后端解释器，`SENDEX_SHOTS` 可指定布局截图目录。原型对照单独执行 `npm run test:reference`。
+
+发布版号以 [VERSION](VERSION) 为准。Git 工作区干净且依赖装好后，在 Windows x64 的 Python 3.13 虚拟环境中运行以下命令。将示例路径换为已校验的 Mac 修复版依赖包。
+
+```powershell
+.\backend\.venv\Scripts\python.exe tools/package_connected.py ..\releases --mac-kit "D:\kits\Sandex360-Mac.zip"
+```
+
+新建的 `v<版本号>` 目录含三个 ZIP、`manifest.json`、`SHA256.txt` 和 `files.csv`。同一目录拒绝覆盖。脚本可以用 `--target windows`、`--target mac` 或 `--target source` 单独打包。重新发布时递增版号并先提交代码。源码包可用于开发和测试，重新制作发行包要在对应的 Git 工作树中执行。
