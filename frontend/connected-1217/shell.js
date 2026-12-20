@@ -11,7 +11,7 @@ import { plans, archives, changes } from './development.js'
 import { compare, templates, detail, jobs, listing } from './results.js'
 import { catalog, overview, progress, reviewRelations, rules, scores, inventory } from './projects.js'
 import {frame} from './core/frame.js'
-import {inCore,isManagement,isCatalog} from './core/routes.js'
+import {inCore,isManagement,isCatalog,isOperations,isAdministration} from './core/routes.js'
 import {messages, tasks} from './core/work.js'
 import {summary, history, team, comparison, teamBox} from './core/analysis.js'
 import {projectDetail} from './core/detail.js'
@@ -120,6 +120,11 @@ export async function start(env){
   }
   if(management)views[page]=async ctx=>(await import('./core/manage/index.js')).manage(ctx)
   if(isCatalog(page,user.role,mobile))views[page]=async ctx=>(await import('./core/catalog/index.js')).catalogPage(ctx)
+  if(isOperations(page,user.role,mobile))views[page]=async ctx=>(await import('./core/operations/index.js')).operations(ctx)
+  if(isAdministration(page,user.role,mobile)){
+    if(page==='rules')labels.rules='报告授权设置'
+    views[page]=async ctx=>(await import('./core/admin/index.js')).administration(ctx)
+  }
   const guards=createLeaveGuards()
   function protect(event){if(!guards.allow()){event.preventDefault();event.returnValue=true}}
   window.addEventListener('beforeunload',protect)

@@ -72,6 +72,7 @@ test('组织批次展示变更字段，审计支持按操作和批次查找', as
     counts:{changed:1,unchanged:1}}
   await mock(page, {'/auth/capabilities':{}, '/auth/me':{id:'h',name:'经办人',role:'hr'},
     '/branding':{name:'Sendex 360',height:32}, '/departments':[], '/messages':[],
+    '/projects':[],
     '/people':[], '/integrations/status':{roster_configured:true,roster_daily:true},
     '/organization/batches':[batch], '/organization/batches/b1':{...batch,total:1,next_cursor:null,
       items:[{user_id:'worker-1',kind:'changed',fields:['manager_id']}]},
@@ -95,9 +96,11 @@ test('组织批次展示变更字段，审计支持按操作和批次查找', as
 
 test('消息投递按任务与作答轮次核对，投递尝试次数独立显示', async ({page}) => {
   await mock(page, {'/auth/capabilities':{}, '/auth/me':{id:'h',name:'经办人',role:'hr'},
+    '/branding':{name:'Sendex 360',height:32}, '/projects':[], '/people':[], '/messages':[],
     '/integrations/status':{}, '/deliveries':[{id:'anomaly:t1:2:h',kind:'anomaly_review',
       task_id:'t1',attempt:2,attempts:3,created_at:'2026-12-16',status:'sent',recipient_id:'h'}]})
   await page.goto('/?page=deliveries')
+  await page.getByRole('button',{name:'更多筛选'}).click()
   await page.getByLabel('任务 ID').fill('t1')
   await page.getByLabel('作答轮次').fill('2')
   const next = page.waitForRequest(r=>r.url().includes('/api/deliveries?'))
@@ -105,7 +108,7 @@ test('消息投递按任务与作答轮次核对，投递尝试次数独立显�
   const params = new URL((await next).url()).searchParams
   expect(params.get('task_id')).toBe('t1')
   expect(params.get('attempt')).toBe('2')
-  const row = page.locator('tr').filter({hasText:'anomaly_review'})
+  const row = page.locator('tr').filter({hasText:'异常答卷'})
   await expect(row).toContainText('t1 / 第 2 轮')
   await expect(row.getByText('3',{exact:true})).toBeVisible()
 })

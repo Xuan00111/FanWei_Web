@@ -1,0 +1,132 @@
+/* Desktop user administration, project settings and generation logs. */
+.adm .adm-title{margin:2px 0 16px}
+.adm .s-heading .s-tools,.adm .adm-actions>span,.adm .adm-brand .s-tools>span,.adm .adm-line>span,.adm .adm-batch{color:var(--muted);font-size:13px}
+.adm .adm-title h2{font-size:19px}
+.adm .adm-title+.s-stats{margin:0 0 26px}
+.adm .s-heading .s-count,.adm .s-tab .s-count{margin-left:6px;vertical-align:1px}
+.adm main .s-heading+.s-stats{margin-top:16px}
+.adm .adm-filters{margin:16px 0;gap:12px;font-size:13px}
+.adm .adm-filters select{min-width:114px;max-width:180px}
+.adm .adm-filters .op-search{flex:1;max-width:360px}
+.adm main .adm-filters :is(select,input){font-size:14px}
+.adm main .adm-filters .op-search input{width:100%}
+#app.adm .adm-filters>input[type=date]{width:156px}
+.adm .adm-filters .btn{white-space:nowrap}
+.adm .adm-divider{display:inline-block;vertical-align:middle;height:13px;margin:0 12px;border-right:1px solid var(--line)}
+.adm main .s-table .btn.adm-name{font-size:14px;font-weight:600;color:var(--text)}
+.adm main .s-table .btn.adm-name:hover{color:var(--brand);text-decoration:underline}
+.adm .adm-users td:first-child{width:14%}
+.adm .adm-users tr td{height:58px;padding-block:7px}
+.adm .adm-status{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.adm .adm-status:before{content:'';display:inline-block;background:#94ac2f;flex:none;width:7px;height:7px;border-radius:50%}
+.adm .adm-status.off:before{background:#a6b2c2}
+.adm .adm-matrix :is(th,td):not(:first-child){text-align:center}
+.adm .adm-yes{color:var(--brand)}
+.adm .s-dialog.adm-wide{max-width:min(94vw,960px)}
+.adm .adm-profile{background:#f5f8fd;border-radius:8px;padding:15px 18px;margin-bottom:24px}
+.adm .adm-profile>span{display:grid;place-items:center;border-radius:50%;background:#e4effc;color:var(--brand);font-size:21px;font-weight:600;width:48px;height:48px}
+.adm .adm-profile strong{font-size:18px;margin-right:12px}
+.adm .adm-profile small{margin-top:5px}
+.adm .adm-cols{display:grid;gap:clamp(24px,3.4vw,60px);grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr)}
+.adm .adm-cols .op-info{grid-template-columns:92px minmax(0,1fr);font-size:14px;border:none}
+.adm .adm-cols .op-info dt{background:none;padding-left:0}
+.adm .adm-cols .op-info dd{padding-inline:0}
+.adm .adm-cols .s-heading+.adm-check{margin:18px 0}
+.adm .adm-officers details.card{border:0;box-shadow:none;margin:0;padding:0}
+.adm .adm-officers summary{display:none}
+.adm #officeForm{margin-top:14px}
+.adm #officeProject{max-width:100%}
+.adm #officePeople,.adm .adm-picker,.adm .s-dialog .b-roster{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:360px;overflow:auto;margin-top:12px}
+.adm .adm-picker label,.adm .b-roster label{font-size:13px;border-radius:6px;padding:10px;background:#f6f8fc;cursor:pointer}
+.adm .adm-picker label:has(:checked),.adm .b-roster label:has(:checked){background:#eaf2fd;color:var(--brand)}
+.adm .s-dialog .mx-error{color:#a6311c}
+.adm .s-dialog .tools{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
+.adm .adm-check{display:inline-flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.adm .adm-check input{flex:none;margin:0}
+.adm .adm-note,.adm .adm-batch{display:flex;gap:9px;align-items:flex-start;background:#f4f8fd;color:#4e647d;line-height:1.7;padding:12px 15px;margin:16px 0;border-radius:6px;font-size:13px}
+.adm .adm-note svg{flex:none;width:16px;height:16px;margin-top:3px;color:var(--brand)}
+.adm .adm-note:first-child{margin-top:0}
+.adm .adm-empty{text-align:center;padding:64px 20px}
+.adm .adm-empty .s-tools{justify-content:center}
+.adm .adm-blank{display:grid;justify-items:center;gap:12px;padding:64px 20px;text-align:center;border-block:1px solid var(--line);color:var(--muted);font-size:13px}
+.adm .adm-blank strong{font-size:16px;color:var(--text)}
+.adm .adm-blank .s-symbol{display:grid;width:52px;height:52px;border-radius:50%}
+.adm .adm-grid,.adm .adm-notices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 32px;margin-top:20px}
+.adm .adm-grid.parameters{grid-template-columns:repeat(3,minmax(0,1fr))}
+.adm .adm-grid.watermark{align-items:end}
+.adm .adm-grid.watermark .adm-note{margin:0}
+.adm .adm-grid .s-field{margin:0}
+.adm .adm-grid .adm-span{grid-column:1/-1}
+.adm .adm-grid :is(input:not([type=checkbox]),select,textarea),.adm .adm-cols .s-field input,.adm .adm-notices :is(input,select,textarea){width:100%}
+.adm .adm-grid textarea,.adm .adm-notices textarea{resize:vertical;line-height:1.65}
+.adm .adm-notices{gap:32px 48px}
+.adm .adm-notices .s-field{margin:14px 0 0}
+.adm .adm-notices .s-heading{margin:0}
+.adm .adm-notices form{min-width:0}
+.adm .adm-notices small[data-dirty]{margin-top:6px}
+.adm main small[data-dirty]{color:#966004}
+.adm main .adm-tabs{margin:-8px 0 26px;gap:24px}
+.adm main .adm-tabs .s-tab{padding-bottom:15px;font-size:15px}
+.adm .adm-tabs .s-tools{margin-bottom:7px}
+.adm .adm-tabs .s-tab.adm-edited:after{content:'';height:6px;width:6px;background:#c88417;border-radius:50%;display:inline-block;vertical-align:top;margin-left:3px}
+.adm main[data-view=settings] [data-editor]:not(.live-form){min-height:calc(100dvh - 165px);display:flex;flex-direction:column;gap:10px}
+.adm .adm-actions{background:white;border-top:1px solid var(--line);padding:14px 0 4px;position:sticky;bottom:0;margin-top:22px;z-index:3}
+.adm [data-view=settings] .adm-actions{margin-top:auto}
+.adm .adm-actions>span svg{width:16px;margin-right:5px}
+.adm .adm-brand .s-field{margin-top:20px;gap:9px}
+.adm .adm-brand [name=height]{max-width:116px}
+.adm .adm-brand .s-tools{align-items:flex-end}
+.adm .adm-brand .s-tools>span{margin-bottom:8px}
+.adm .adm-upload{display:flex;align-items:center;gap:18px;min-height:110px;padding:14px 16px;border:1px dashed #c4d1df;border-radius:7px;flex-wrap:wrap}
+.adm .adm-upload>div{min-width:0;overflow-wrap:anywhere}
+.adm .adm-upload [data-image]{width:130px;height:74px;display:grid;place-items:center;background:repeating-conic-gradient(#f1f4f8 0 25%,#fff 0 50%) 0/16px 16px}
+.adm .adm-upload .btn{position:relative;overflow:hidden}
+.adm .adm-upload .btn:focus-within{outline:2px solid var(--brand)}
+#app.adm .adm-upload [name=logo]{position:absolute;inset:0;opacity:0;cursor:pointer}
+.adm .adm-upload .s-tools{align-items:center;margin-top:9px}
+.adm .adm-brand p{margin:22px 0 11px}
+.adm .adm-brand p small{display:inline;margin-left:12px}
+.adm .adm-brand img,.adm .adm-brand .brand-logo{max-width:100%;object-fit:contain}
+.adm .adm-preview{border:1px solid var(--line);border-top:4px solid #174678;border-radius:7px;overflow:hidden}
+.adm .adm-preview [data-preview]{flex-wrap:nowrap;padding:18px 22px;min-height:68px;overflow-wrap:anywhere}
+.adm .adm-preview [data-preview]>:first-child{max-width:40%;flex:none}
+.adm .adm-preview strong{border-left:1px solid #9bb1c566;padding-left:20px;font-size:17px}
+.adm .adm-preview>div+div{margin:0 22px;padding:11px 0 16px;border-top:1px solid var(--line);color:var(--muted)}
+.adm .adm-preview.dark{background:#164373;color:white;border:none;display:flex;align-items:center;justify-content:space-between;padding-right:24px;min-height:104px}
+.adm .adm-scope .s-metric strong{font-size:15px;display:block;margin-top:6px}
+.adm .adm-service{padding:17px 0;border-bottom:1px solid var(--line)}
+.adm .adm-service b{min-width:120px}
+.adm .adm-service button{min-width:136px}
+.adm .adm-kind{display:inline-flex;gap:8px;align-items:center;font-weight:600}
+.adm .adm-kind svg{background:#f0f5fc;color:var(--brand);width:28px;height:28px;border-radius:6px;padding:5px}
+.adm .adm-requests td:nth-child(5){min-width:150px;width:20%}
+.adm .adm-requests td{overflow-wrap:anywhere}
+.adm .adm-clamp{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.adm .adm-batch{align-items:center;margin:12px 0}
+.adm #batchResult:not(:empty){margin:12px 0;line-height:1.8;background:#f3f8e4;border-radius:6px;padding:12px;overflow-wrap:anywhere}
+.adm #batchResult b{margin-right:20px}
+.adm .adm-logs td:nth-child(2){max-width:220px}
+.adm .adm-rules{grid-template-columns:minmax(0,1.85fr) minmax(318px,1fr);gap:36px}
+.adm .adm-rules aside .s-stats{padding:13px 0;margin-bottom:8px;text-align:center}
+.adm .adm-rules aside .s-metric{justify-content:center;padding:0 10px}
+.adm .adm-rules aside .s-metric strong{font-size:22px;color:var(--brand);margin:0}
+.adm .adm-rules aside .s-heading:not(:first-child){margin-top:26px}
+.adm .adm-rules aside select{width:100%;margin:14px 0}
+.adm .adm-line{display:grid;grid-template-columns:102px minmax(0,1fr);margin:18px 0;align-items:baseline}
+.adm .adm-line small{margin-top:5px}
+.adm .adm-chip{display:inline-flex;align-items:center;gap:7px;background:#eaf3fc;color:var(--brand);padding:4px 9px;border-radius:5px;font-size:13px}
+.adm .adm-chip .btn svg{width:14px;height:14px}
+.adm .adm-levels{margin-top:9px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.adm .adm-levels input{width:132px}
+.adm .adm-levels input:disabled{background:#f3f6f9}
+.adm .adm-line .s-tools{gap:10px}
+@media (max-width:1280px){
+  .adm .adm-filters,.adm main .adm-tabs{gap:10px}
+  .adm .adm-filters select{min-width:96px}
+  .adm .adm-rules{gap:24px}
+  .adm .adm-divider{margin:0 7px}
+  .adm .adm-cols .op-info{grid-template-columns:78px minmax(0,1fr)}
+  .adm .adm-upload{gap:12px}
+  .adm .adm-preview strong{font-size:15px;padding-left:10px}
+  .adm .adm-title h2{font-size:17px}
+}

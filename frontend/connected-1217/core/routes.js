@@ -5,7 +5,15 @@ export const isManagement=(page,role,mobile=false)=>!mobile&&['hr','admin'].incl
 export const isCatalog=(page,role,mobile=false)=>!mobile&&['hr','admin'].includes(role)
   &&['people','model','qbank'].includes(page)
 
+export const isOperations=(page,role,mobile=false)=>!mobile&&['hr','admin'].includes(role)
+  &&['notify','deliveries','audit','import','export'].includes(page)
+
+export const isAdministration=(page,role,mobile=false)=>!mobile&&['hr','admin'].includes(role)
+  &&['users','settings','changes','rules','jobs'].includes(page)
+
 export function inCore(page,role,mobile=false){
+  if(isAdministration(page,role,mobile))return true
+  if(isOperations(page,role,mobile))return true
   if(isCatalog(page,role,mobile))return true
   if(isManagement(page,role,mobile))return true
   if(page==='reports')return role==='employee'||role==='manager'
