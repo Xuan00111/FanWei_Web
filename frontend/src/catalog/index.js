@@ -1,4 +1,5 @@
 import {request} from '../shared/ui.js'
+import {prioritizeProjectModel} from './common.js'
 import './catalog.css'
 
 export async function catalogPage(ctx){
@@ -27,8 +28,6 @@ export async function catalogPage(ctx){
   }
   const [models,banks,projects,settings,module]=await Promise.all([request('/competency-models'),request('/banks'),
     request('/projects'),request('/settings/dictionary'),page==='model'?import('./models.js'):import('./banks.js')])
-  const byBank=new Map(banks.map(v=>[v.id,v.model?.id]))
-  const first=projects.map(p=>byBank.get(p.bank_id)).find(Boolean)
-  if(first)models.sort((a,b)=>Number(b.id===first)-Number(a.id===first))
+  prioritizeProjectModel(models,banks,projects)
   return module.renderPage(ctx,{models,banks,projects,dictionary:settings.data})
 }

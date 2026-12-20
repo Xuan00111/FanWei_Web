@@ -1,6 +1,6 @@
 /* Data import and export */
-.op .op-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin:16px 0 20px}
-.op .op-cards.op-two{grid-template-columns:1fr 1fr;margin-bottom:30px}
+.op .op-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin:16px 0 20px}
+.op .op-cards.op-two{margin-bottom:30px}
 .op button.op-card{display:flex;gap:13px;align-items:center;text-align:left;padding:17px;min-width:0;border:1px solid #d2dce8;border-radius:7px;min-height:83px}
 .op .op-two button.op-card{min-height:92px}
 .op .op-card b{font-size:15px}
@@ -9,9 +9,7 @@
 .op .op-card i svg{width:12px;height:12px;stroke-width:3}
 .op .op-card[aria-pressed=true],.op .op-card:hover{background:#f5faff;border-color:#245a98;color:var(--brand)}
 .op .op-card[aria-pressed=true] i{color:white;background:var(--brand);border-color:var(--brand)}
-.op .op-card:nth-child(2) .s-symbol{background:#f0f6da;color:#617918}
-.op .op-card:nth-child(3) .s-symbol{background:#fff5d6;color:#976100}
-.op .op-card:nth-child(4) .s-symbol{background:#ebeff7;color:#536d94}
+.op .op-card[data-arg=reports] .s-symbol{background:#ebeff7;color:#536d94}
 .op .op-two .op-card:nth-child(2) .s-symbol{background:#ffede4;color:#a34830}
 .op .op-scopes,.op .op-export-options{display:grid;grid-template-columns:1.35fr 1fr 1fr auto;align-items:end;gap:18px;margin:17px 0 24px}
 .op .op-scopes:has(>small){grid-template-columns:1fr 1.6fr auto;align-items:center}

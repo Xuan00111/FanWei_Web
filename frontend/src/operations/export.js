@@ -8,12 +8,10 @@ import './transfer.css'
 
 const kinds=[
   ['scores','匿名统计','已开放的测评分数','compare'],
-  ['relations','关系汇总','各阶段被评价人数','users'],
-  ['progress','进度汇总','发卷和回收数量','progress'],
   ['reports','报告状态汇总','报告各状态数量','my-report']
 ]
 const groups=[['project','按项目'],['department','按部门'],['position','按岗位']]
-const flags={relations:'待指定、待审核、已退回、待统一发卷、已发卷',progress:'已发卷人数、应收、已交、待交',reports:'未生成、草稿、待审核、待确认、待发送、已开放'}
+const reportStatuses='未生成、草稿、待审核、待确认、待发送、已开放'
 
 function choose(ctx,title,values,ids,commit,max){
   const selected=new Set(ids.length?ids:values.map(([id])=>id))
@@ -76,7 +74,7 @@ export async function render(ctx){
     $('[data-scopes]').innerHTML=dropdown('测评项目（可多选）','selectPeriods',projectText)+
       (scores?field('部门 / 团队',select('department','部门范围',[['','全部部门'],...departments.map(k=>[k,k])],dept))+
         dropdown('被评价者','selectMembers',people.length?'已选 '+people.length+' 人':'全部被评价者（'+allMembers.length+'）'):
-        '<small>关系、进度和报告汇总按整个项目导出，仅含人数和数量。</small>')+b('重置筛选','resetExports','','subtle')
+        '<small>按整个项目统计各状态的报告数量，不含个人分数。</small>')+b('重置筛选','resetExports','','subtle')
     $('[data-kinds]').innerHTML=kinds.map(([key,name,desc,icon])=>
       `<button type="button" aria-label="${name}" class="op-card" data-act="exportMode" data-arg="${key}" aria-pressed="${kind===key}">
       <span class="s-symbol">${ico(icon)}</span><span><b>${name}</b><small>${desc}</small></span><i>${ico('check')}</i></button>`).join('')
@@ -119,10 +117,12 @@ export async function render(ctx){
         const selectedProjects=scope()
         eligible=selectedProjects.filter(p=>p.participants.length>=minimum).length
         host.innerHTML=table(['测评项目','被评价者','导出指标','状态'],selectedProjects.map(p=>[e(p.name),
-          p.participants.length+' 人',flags[kind],limited(p.participants.length)]),'暂无项目','keep')
+          p.participants.length+' 人',reportStatuses,limited(p.participants.length)]),'暂无项目','keep')
       }
       $('[data-eligible]').textContent=eligible+' 组达到样本量要求'
-      host.insertAdjacentHTML('beforeend','<small class="op-note">有效样本少于 '+minimum+' 人的分组不导出。指标样本不足时显示为 —。生成和下载时均由服务端核验权限。</small>')
+      const note=scores?'每组至少需要 '+minimum+' 名被评价者。人数不足的组不导出，单项有效人数不足时显示为“—”。':
+        '被评价者少于 '+minimum+' 人的项目不导出。'
+      host.insertAdjacentHTML('beforeend','<small class="op-note">'+note+'生成和下载时均会核验权限。</small>')
       if(eligible)payload=body
       generate.disabled=!payload
     }catch(err){
@@ -149,7 +149,10 @@ export async function render(ctx){
   action('resetExports',()=>{group='project';selected=defaults();scopeChange()})
   action('exportMode',key=>{kind=key;void draw()})
   action('exportGroup',key=>{group=key;void draw()})
-  action('exportHelp',()=>modal(ctx,'导出规则','<p>匿名统计只使用已开放、获授权的报告。同一人在同一项目只统计最新已开放版本。关系、进度及报告状态仅汇总整个项目。</p><p class="s-help">统计文件包含系统水印、导出人和时间。答卷原始数据单独按项目下载，含被评人编号，不含评价人身份。</p>'))
+  action('exportHelp',()=>modal(ctx,'导出规则',`<p><b>匿名统计</b>　每个项目单独统计。同一名被评价者只计入你有权查看的最新一份已开放报告。可按项目、部门或岗位计算综合分和各能力项的平均分。</p>
+    <p>人数按被评价者计算。分组人数低于预览所示门槛时，整组不导出。单项有效人数不足时，该项显示为“—”。统计文件不列出被评价者和评价人的姓名、工号或逐题答案。</p>
+    <p><b>报告状态汇总</b>　按整个项目统计每名被评价者最新一份报告的状态，未生成报告的人员单独计数。</p>
+    <p class="s-help">统计文件包含系统水印、导出人和时间。答卷原始数据单独按项目下载，含被评人编号，不含评价人身份。</p>`))
   action('makeExport',async()=>{
     if(!payload)throw Error('请先核对预览范围。')
     const body=payload,names=scope().map(p=>p.name).join('、'),label=fileLabel(body.kind)

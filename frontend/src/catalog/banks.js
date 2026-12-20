@@ -1,6 +1,6 @@
 import * as dom from '../shared/dom.js'
 import {e,b,ico,request,enc,badge,empty,select,table,day,tab,sec} from '../shared/ui.js'
-import {search,has,ver,label,template,available,state,modal,button,submit,menus,openVersion,attachVersionActions} from './common.js'
+import {search,has,ver,label,template,available,state,modal,button,submit,availabilityButton,attachVersionActions} from './common.js'
 import {editBank} from './bankEditor.js'
 import {preview} from './preview.js'
 
@@ -23,7 +23,7 @@ export function renderPage(ctx,catalog){
   const matchesFilters=v=>matching(v)&&(!filter.status||status(v)===filter.status)&&has(filter.term,label(v),v.audience,'V'+v.version)
   const edition=v=>e(label(v))+' · 第 '+v.version+' 版'
   const canPublish=v=>!v.published&&available(v)&&(!v.model||available(v.model))
-  const publish=v=>canPublish(v)?b('发布','publishBank',v.id,'subtle'):''
+  const publish=v=>canPublish(v)?b('发布','publishBank',v.id,'sm primary'):''
   const editor=(v,mid,upload=false,i)=>editBank(ctx,catalog,v,mid,upload,refresh,i)
   const edit=(v,i=0)=>editor(v,v.model?.id||'',false,i)
   function updateUrl(){
@@ -51,8 +51,12 @@ export function renderPage(ctx,catalog){
       `<b>${e(v.name)}</b>${refs.length?b(ico('project')+' '+refs.length+' 个项目引用','bankProjects',v.id,'subtle ct-refs'):''}`,
       ver(v),`<div class="s-tools">${state(v)}${v.draft?'':v.published?'<small>已发布</small>':badge('待发布','warn')}</div>`,
       `<b>${n}</b> <small title="量表题 + 开放题">${scale} + ${n-scale}</small>`,e(v.audience||'通用'),day(v.created_at),
-      `<div class="s-tools ct-operations">${b('查看题目','viewBank',v.id,'subtle')}${n?b('预览','previewBank',v.id,'subtle'):''}
-      ${publish(v)}${b(v.draft?'继续编辑':'复制为新版本','copyBank',v.id,'subtle')}${menus('',openVersion(v,'bank'))}</div>`]
+      `<div class="ct-bank-actions" role="group" aria-label="${e(label(v))} 操作">
+        <span>${b('查看题目','viewBank',v.id,'sm')}${n?b('预览','previewBank',v.id,'sm'):''}
+          ${b(v.draft?'继续编辑':'复制为新版本','copyBank',v.id,'sm')}</span>
+        <span>${publish(v)}${availabilityButton(v,'bank')}
+          ${b('删除','deleteBank',v.id,'sm ct-danger',' title="删除题本版本 · '+e(label(v))+'"')}</span>
+      </div>`]
   }
   function drawList(){
     const filtered=banks.filter(matchesFilters)
@@ -72,7 +76,7 @@ export function renderPage(ctx,catalog){
     const rows=v.items.flatMap((q,i)=>{
       if((code&&q.competency_code!==code)||!has(questionTerm,q.id,q.prompt,q.dimension,q.category,q.competency_code))return []
       const anchor=m&&q.competency_code?`<a href="${e(modelLink(m,q.competency_code))}">${e(q.competency_code)} · ${e(q.dimension)}</a>`:e(q.dimension)
-      return [[e(q.id),kind(q),anchor,e(q.prompt),`<div class="s-tools ct-operations">${b('预览','tryQuestion',i,'subtle')}${b('编辑','editQuestion',i,'subtle')}</div>`]]
+      return [[e(q.id),kind(q),anchor,e(q.prompt),`<div class="s-tools ct-operations">${b('预览','tryQuestion',i,'sm')}${b('编辑','editQuestion',i,'sm')}</div>`]]
     })
     $('[data-matches]').textContent=rows.length+' / '+v.items.length+' 题'
     $('[data-questions-list]').innerHTML=table(['题号','题型','能力项 / 维度','题目陈述','操作'],rows,'未找到题目。','keep ct-items')

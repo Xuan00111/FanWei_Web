@@ -79,8 +79,14 @@ test('电脑端模型与题本模板导入，绑定到准确版本并发布，�
   expect(bank.items[0]).toMatchObject({model_id:model.id,competency_code:'R201'})
   const row=page.locator('tr').filter({hasText:name})
   await expect(row).toContainText('待发布')
+  await expect(row.locator('summary')).toHaveCount(0)
   await row.getByRole('button',{name:'发布',exact:true}).click()
   await expect(row).toContainText('已发布')
+  for(const [action,state] of [['停用','已停用'],['启用','已启用']]){
+    await row.getByRole('button',{name:action,exact:true}).click()
+    await expect(row).toContainText(state)
+    await expect(row.locator('[data-act=toggleBank]')).toHaveAttribute('data-arg',bank.id)
+  }
   await page.goto('/?page=model&id='+model.id+'&code=R201')
   await page.locator('.ct-book a').first().click()
   await expect(page.locator('[name=code]')).toHaveValue('R201')
@@ -104,6 +110,16 @@ test('电脑端模型与题本模板导入，绑定到准确版本并发布，�
 test('电脑端模型草稿可补全，旧版切换、停用和启用均保留版本',async({page})=>{
   page.on('dialog',d=>d.accept())
   await openAs(page,'u13','model')
+  const cards=page.locator('.ct-card')
+  const order=()=>cards.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-arg')))
+  await expect(btn(page,'停用模型')).toBeVisible()
+  const initial=await order()
+  await btn(page,'停用模型').click()
+  await expect(btn(page,'启用模型')).toBeVisible()
+  expect(await order()).toEqual(initial)
+  await btn(page,'启用模型').click()
+  await expect(btn(page,'停用模型')).toBeVisible()
+  expect(await order()).toEqual(initial)
   await btn(page,'新建能力模型').click()
   await page.locator('#bModelName').fill('草稿补全验收')
   await page.locator('dialog [data-new-cat]').click()
@@ -124,13 +140,37 @@ test('电脑端模型草稿可补全，旧版切换、停用和启用均保留�
   const model=await save(page,'competency-models')
   await expect(versions).toHaveValue(model.id)
   await expect(versions.locator('option')).toHaveCount(2)
-  for(const state of ['已停用','已启用']){
-    await page.locator('.ct-revisions summary').click()
-    await page.locator('[data-act=toggleModel]').click()
+  for(const [action,state] of [['停用模型','已停用'],['启用模型','已启用']]){
+    const toggle=btn(page,action)
+    await expect(toggle).toBeVisible()
+    await expect(toggle).toHaveAttribute('data-arg',model.id)
+    await toggle.click()
     await expect(current).toContainText(state)
+    await expect(versions).toHaveValue(model.id)
   }
   await versions.selectOption(draftId)
   await expect(current).toContainText('草稿')
+  await expect(page.locator('[data-act=toggleModel]')).toHaveCount(0)
   await expect(page.locator('.ct-leaves')).toContainText('还没有能力项')
   for(const id of [model.id,draftId])expect((await page.request.delete('/api/competency-models/'+id)).ok()).toBeTruthy()
+})
+
+test('题本操作直接显示，侧栏展开及窄屏均可操作，取消停用不提交',async({page})=>{
+  await openAs(page,'u13','qbank')
+  const list=page.locator('#bankVersions')
+  const row=list.getByRole('row').filter({has:page.locator('[data-act=viewBank][data-arg=QB-LEAD-V10]')})
+  await expect(list.locator('summary')).toHaveCount(0)
+  await expect(row.getByRole('group').getByRole('button')).toHaveText(['查看题目','预览','复制为新版本','停用','删除'])
+  for(const width of [1440,1240,1161,1024,900]){
+    await page.setViewportSize({width,height:900})
+    const clipped=await list.evaluate(el=>Array.from(el.querySelectorAll('.s-scroll, .ct-bank-actions, .ct-bank-actions button'))
+      .some(item=>item.clientWidth===0||item.scrollWidth>item.clientWidth+1||item.getBoundingClientRect().right>innerWidth))
+    expect(clipped,'屏幕宽度 '+width).toBe(false)
+  }
+  const updates:string[]=[]
+  page.on('request',r=>{if(r.method()==='PUT')updates.push(r.url())})
+  page.once('dialog',d=>d.dismiss())
+  await row.getByRole('button',{name:'停用',exact:true}).click()
+  await expect(row).toContainText('已启用')
+  expect(updates).toEqual([])
 })

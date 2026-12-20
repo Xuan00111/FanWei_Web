@@ -5,6 +5,11 @@ import {catalogVersion} from '../shared/api.ts'
 export const ver=x=>e(catalogVersion(x))
 export const label=x=>x.name+' · '+catalogVersion(x)
 export const available=x=>!x.draft&&x.active!==false
+export function prioritizeProjectModel(models,banks,projects){
+  const byBank=new Map(banks.map(v=>[v.id,v.model?.id]))
+  const first=projects.map(p=>byBank.get(p.bank_id)).find(Boolean)
+  if(first)models.sort((a,b)=>Number(b.id===first)-Number(a.id===first))
+}
 export const state=x=>x.draft?badge('草稿','warn'):available(x)?badge('已启用','ok'):badge('已停用','gray')
 export const search=(name,placeholder,value='')=>`<label class="ct-search">${ico('search')}<input type="search" name="${name}" aria-label="${placeholder}" placeholder="${placeholder}" value="${e(value)}"></label>`
 export const has=(query,...values)=>values.filter(x=>x!=null).join(' ').toLowerCase().includes(query.trim().toLowerCase())
@@ -45,7 +50,7 @@ export function modal(ctx,title,body,actions='',wide=false){
   return {d,save,watch,close,setDirty,report}
 }
 export function menus(title,items){
-  return `<details class="s-menu ct-menu"><summary aria-label="${e(title||'更多操作')}">${title?e(title)+ico('down'):ico('more')}</summary><div>${items}</div></details>`
+  return `<details class="s-menu ct-menu"><summary>${e(title)}${ico('down')}</summary><div>${items}</div></details>`
 }
 export function attachVersionActions(ctx,kind,rows,refresh){
   const model=kind==='model',root=model?'/competency-models/':'/banks/'
@@ -66,10 +71,12 @@ export function attachVersionActions(ctx,kind,rows,refresh){
     dom.toast('已删除'+noun+'版本')
   })
 }
-export function openVersion(row,kind){
-  const title=kind==='model'?'模型':'题本',suffix=kind==='model'?'Model':'Bank'
-  return (row.draft?'':b(row.active===false?'启用版本':'停用版本','toggle'+suffix,row.id,'subtle'))+
-    b('删除'+title+'版本','delete'+suffix,row.id,'subtle ct-danger')
+export function availabilityButton(row,kind){
+  if(row.draft)return ''
+  const model=kind==='model',enable=row.active===false
+  const text=(enable?'启用':'停用')+(model?'模型':'')
+  return b((model?ico('power'):'')+text,model?'toggleModel':'toggleBank',row.id,
+    'sm '+(enable?'ct-enable':'ct-disable'),' title="'+e(text+' · '+label(row))+'"')
 }
 export function onUpload(container,read){
   const file=container.querySelector('input[type=file]'),box=container.querySelector('[data-drop]'),info=container.querySelector('[data-filename]')

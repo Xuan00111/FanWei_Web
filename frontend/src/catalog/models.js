@@ -1,5 +1,5 @@
 import {e,b,ico,request,sec,badge,empty,count,uniq,day,table} from '../shared/ui.js'
-import {template,search,has,ver,state,menus,modal,openVersion,attachVersionActions,available,label} from './common.js'
+import {template,search,has,ver,state,menus,modal,availabilityButton,attachVersionActions,available,label,prioritizeProjectModel} from './common.js'
 import {editModel} from './modelEditor.js'
 
 const categories=m=>uniq([...(m.categories||[]),...m.items.map(v=>v.category)])
@@ -18,6 +18,7 @@ export function renderPage(ctx,catalog){
   }
   async function refresh(mid=id){
     const [newModels,newBanks]=await Promise.all([request('/competency-models'),request('/banks')])
+    prioritizeProjectModel(newModels,newBanks,catalog.projects)
     models.splice(0,models.length,...newModels);banks.splice(0,banks.length,...newBanks)
     choose(mid,code)
   }
@@ -64,7 +65,8 @@ export function renderPage(ctx,catalog){
           <span>适用序列　${e(m.audience||'通用')}</span><small>${linked(m).length?'题本已引用，':''}修改将生成新版本</small>
           <div class="s-tools s-right">${b('编辑信息','editModel',m.id,'subtle')}
           ${available(m)?`<a class="btn sm" href="${e(bankUrl(m)+'&action=bind')}">绑定题本</a>`:''}
-          ${menus('更多',b('查看版本信息','modelInfo',m.id,'subtle')+openVersion(m,'model'))}</div>
+          ${availabilityButton(m,'model')}
+          ${menus('更多',b('查看版本信息','modelInfo',m.id,'subtle')+b('删除模型版本','deleteModel',m.id,'subtle ct-danger'))}</div>
         </div><div class="ct-split"><aside>${sec('能力结构',b(ico('plus')+' 新增能力维度','newDimension','','subtle'))}
           ${search('itemQuery','搜索维度、名称或编码',term)}<div data-structure></div></aside><section data-item></section></div>`:
           empty('暂无模型。请先新建或导入能力模型。'))

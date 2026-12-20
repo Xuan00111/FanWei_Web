@@ -157,8 +157,8 @@ export async function compare(ctx){
   const format=value=>value==null?'—':Number(value).toFixed(2)
   const summary=exporting&&managed.length?card('项目统计',select('summaryPid','选择项目',managed.map(p=>[p.id,p.name]),ctx.project)+
     tools(answerExport(action,el=>dataFor(el).get('summaryPid'),'primary'),'<small>已提交答卷的逐题明细，含被评人编号，不含评价人身份。</small>')+
-    tools(b('关系汇总','exportStats','relations'),b('进度汇总','exportStats','progress'),b('报告状态汇总','exportStats','reports'),
-      '<span aria-live="polite"></span>')+'<p class="live-note">项目汇总仅列人数和数量。提交下载时会重新校验经办权限与样本量。</p>'):''
+    tools(b('报告状态汇总','exportStats','reports'),'<span aria-live="polite"></span>')+
+    '<p class="live-note">报告状态按整个项目汇总，仅列人数和数量。下载时会重新校验经办权限与样本量。</p>'):''
   const nav=staff&&group!=='person'?tools(b('生成匿名统计文件','exportStats','scores','primary'),'<span aria-live="polite"></span>'):''
   if(!data.items.length)return summary+filter+empty('当前范围没有已开放且有权查看的报告。')
   const bands=[...new Set(data.items.map(i=>i.bank))]
