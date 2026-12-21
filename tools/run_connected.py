@@ -99,7 +99,14 @@ def serve(data: Path, port: int, open_browser: bool, check: bool = False, stdin:
                     time.sleep(.3)
         threading.Thread(target=launch, daemon=True).start()
     with listener:
-        server.run(sockets=[listener])
+        if stdin and sys.platform == "win32":
+            # Edge can reset a socket as a page closes. On Windows the proactor
+            # may then skip server detach and leave the test runner waiting forever.
+            import asyncio
+            with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                runner.run(server.serve(sockets=[listener]))
+        else:
+            server.run(sockets=[listener])
 
 
 if __name__ == "__main__":
