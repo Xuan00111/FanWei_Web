@@ -11,7 +11,7 @@ from app.core.db import Base, identifier, timestamp
 from app.core.models import Participant, Project, QuestionBank, Score, Task
 from app.scoring.review import SubmissionReview
 from app.scoring.calculator import ALGORITHM, score_items, scoring_settings
-from app.assessment.policy import scoring_rules
+from app.assessment.policy import no_down_subjects, scoring_rules
 from app.scoring.rules import fingerprint
 
 
@@ -75,6 +75,7 @@ def load_inputs(db, project, subject=None):
         grouped[task.subject_id].append((task, review))
     common = [project.id, project.status, bank.id, bank.version, fingerprint(bank.items), rules, ALGORITHM]
     inputs = {}
+    without_reports = no_down_subjects(db, project)
     for person, group in grouped.items():
         tasks, samples, signatures = [], [], []
         for task, review in group:
@@ -85,7 +86,7 @@ def load_inputs(db, project, subject=None):
             signatures.append([task.rater_id, task.answers])
             if status == "valid":
                 tasks.append(task)
-        effective = scoring_settings(scoring_rules(db, project, person))
+        effective = scoring_settings(scoring_rules(db, project, person, without_reports))
         # Preserve pre-integration fingerprints for subjects without an override.
         person_inputs = common if effective == rules else [*common, effective]
         version = fingerprint([person_inputs, person, samples, signatures])

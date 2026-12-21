@@ -69,7 +69,8 @@ def notify_report(db, project, report, grant, batch, mode):
     grant.notification_id = f"report:{report.id}:{identifier()}"
     url = link_to("my-report", report.id)
     title, message = notice_text(project, "report", project.notice_templates.get("report", ""),
-        subject=db.get(User, report.subject_id).name, end=project.end_at, 报告链接=url)
+        subject=db.get(User, report.subject_id).name, end=project.end_at, 报告链接=url,
+        读者姓名=db.get(User, grant.recipient_id).name)
     mail.queue(db, project, "report", grant.recipient_id, grant.notification_id, report=report, batch=batch)
     enqueue(db, grant.notification_id, "report_release", grant.recipient_id, {
         "batch_id": batch, "project_id": project.id, "report_id": report.id, "version": report.version,

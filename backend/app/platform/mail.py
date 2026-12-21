@@ -215,6 +215,13 @@ def assignment_deadline(db, project):
     return f"{day} 24:00（北京时间）"
 
 
+def assignment_limits(project):
+    rules = project.rules
+    minimum = rules.get("relation_min", {})
+    return (f"上级 1 人、平级至少 {minimum.get('peer', 0)} 人、下属至少 {minimum.get('down', 0)} 人，"
+              f"含本人自评共不超过 {rules.get('max_raters', 25)} 人。")
+
+
 def render(db, job):
     from app.assessment.policy import deadline
 
@@ -229,13 +236,10 @@ def render(db, job):
     org = " · ".join(filter(None, (subject.department, entry.position if entry else "")))
     who = subject.name + (f"（{org}）" if org else "")
     if event in ("launch", "assignment"):
-        rules = project.rules
-        minimum = rules.get("relation_min", {})
-        limits = (f"上级 1 人、平级至少 {minimum.get('peer', 0)} 人、下属至少 {minimum.get('down', 0)} 人，"
-                  f"含本人自评共不超过 {rules.get('max_raters', 25)} 人。")
+        limits = assignment_limits(project)
         text = (f"您尚未为{subject.name}指定评价人。\n" if event == "assignment" else "")
         text += f"请在 {assignment_deadline(db, project)} 前为{subject.name}指定 360 评价人。{limits}"
-        if rules.get("allow_exemption", True):
+        if project.rules.get("allow_exemption", True):
             text += "\n人员结构无法满足要求时，可在系统内提交豁免申请，由 HR 审核。"
         action, url = "进入指定", link_to("todo", sid, project=project.id)
     elif event == "report":
@@ -304,7 +308,7 @@ def schedule(db, project, policy, now):
             if manager:
                 queue(db, project, "assignment", manager.id, f"{person.subject_id}:{day}",
                       subject=person.subject_id, policy=policy)
-    if "answer" in events:
+    if "answer" in events and (not project.start_at or datetime.fromisoformat(project.start_at) <= now):
         tasks = select(Task).join(Participant, (Participant.project_id == Task.project_id) &
                                    (Participant.subject_id == Task.subject_id)).where(
             Task.project_id == project.id, Task.status == "pending", Participant.review == "approved")

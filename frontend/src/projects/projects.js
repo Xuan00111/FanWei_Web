@@ -36,6 +36,7 @@ export function projectRows(ctx,projects,banks){
   const find=s=>main.querySelector(s)
   const config=p=>`<div class="s-config"><div><small>题本版本</small>${e(books.get(p.bank_id)||p.bank_id)}</div>
     <div><small>计分权重</small>${Object.entries(p.rules.weights||{}).map(([k,v])=>e(relationName[k])+' '+v+'%').join('　')}</div>
+     ${p.rules.no_down_weights?'<div><small>无下属权重</small>'+['up','self','peer'].map(k=>e(relationName[k])+' '+p.rules.no_down_weights[k]+'%').join('　')+'</div>':''}
     <div><small>报告读者预设</small>${e(describePreset(p.reader_rule,p.participants))}</div>
     <div><small>报告开放</small>${p.send_mode==='auto'?'自动开放':'手动开放'}
       <small>发布时间</small>${p.status==='draft'?'未发布':day(p.published_at,false,true)}</div></div>`
@@ -57,6 +58,7 @@ export function projectRows(ctx,projects,banks){
       <td data-label="答卷回收率"><div>${meter(submitted,assigned,'')}</div></td>
       <td data-label="负责人">${e(staff.join('、')||'—')}</td>
       <td data-label="操作"><div class="s-tools">${go('详情','projects')} ${edit}
+        ${launch&&p.status==='active'?b('关闭项目','closeProject',p.id,'subtle'):''}
         <a title="通知与提醒" aria-label="通知与提醒" href="?page=notify&amp;project=${enc(p.id)}">${ico('notify')}</a>
         <details class="s-menu"><summary>更多${ico('down')}</summary><div>
           ${launch?b('复制项目','copyProject',p.id,'subtle'):''}${draft&&launch?b('发布项目','publish',p.id,'subtle'):''}

@@ -66,7 +66,7 @@ export function renderPage(ctx,catalog){
     $('[data-quantity]').textContent=visible.filter(g=>g.model).length+' 个模型版本 · '+filtered.length+' 个题本版本'
     $('#bankVersions').innerHTML=visible.map(({model:m,versions})=>{
       const title=m?`<a href="${e(modelLink(m))}">${e(m.name)}</a> <small>${ver(m)}</small>　${state(m)}`:'未绑定模型'
-      const tools=!m||available(m)?b(ico('import')+' 导入题本','importBank',m?.id||'','sm')+b(ico('plus')+' 新建题本版本','newBank',m?.id||'','sm primary'):''
+      const tools=!m||available(m)?b(ico('import')+' 导入题本','importBank',m?.id||'','sm primary'):''
       return '<section class="ct-group">'+sec(title+' <small>'+versions.length+' 个版本</small>',tools)+
         table(['题本名称','版本','状态','题目数','适用对象','创建时间','操作'],versions.sort(byVersion).map(bankRow),'此模型版本还没有关联题本。','keep ct-versions')+'</section>'
     }).join('')||empty('没有符合条件的题本。')
@@ -104,7 +104,7 @@ export function renderPage(ctx,catalog){
       ${select('status','题本状态',[['','全部状态'],['published','已发布'],['pending','待发布'],['draft','草稿'],['off','已停用']],filter.status)}
       ${b('重置','clearBanks','','subtle')}<small class="s-right" data-quantity></small></div><div id="bankVersions"></div>
       <p class="s-help">题目数按量表题和开放题分别统计。已发布项目沿用原版本。
-        ${models.length&&!banks.some(v=>!v.model)&&filter.model!=='unbound'?b('导入未绑定题本','importBank','','subtle')+'　'+b('新建未绑定题本','newBank','','subtle'):''}</p>`)
+        ${models.length&&!banks.some(v=>!v.model)&&filter.model!=='unbound'?b('导入未绑定题本','importBank','','subtle'):''}</p>`)
     if(showing)drawQuestions()
     else drawList()
     updateUrl()
@@ -118,9 +118,8 @@ export function renderPage(ctx,catalog){
     const {d,close,save}=modal(ctx,'绑定题本',`<h3>${e(label(m))}</h3>
       <p class="s-help">从已有题本复制新版本，按维度和能力项名称匹配。原有题本和项目保持不变。</p>
       ${select('source','复制来源',[['','选择已有题本'],...banks.filter(v=>v.items.length).map(v=>[v.id,label(v)])])}`,
-      button('导入题本','data-import')+button('新建题本版本','data-create')+submit('复制并核对'))
+      button('导入题本','data-import')+submit('复制并核对'))
     d.querySelector('[data-import]').onclick=()=>{close();editor(null,m.id,true)}
-    d.querySelector('[data-create]').onclick=()=>{close();editor(null,m.id)}
     save(()=>{
       const source=get(d.querySelector('select').value)
       if(!source)throw Error('请选择要复制的题本。')
@@ -149,7 +148,6 @@ export function renderPage(ctx,catalog){
   action('previewBank',id=>preview(ctx,get(id),forBank(get(id))))
   action('tryQuestion',i=>preview(ctx,selected,forBank(selected),Number(i)))
   action('editQuestion',i=>edit(selected,Number(i)))
-  action('newBank',mid=>editor(null,mid))
   action('importBank',mid=>editor(null,mid,true))
   action('copyBank',id=>edit(get(id)))
   action('bankProjects',id=>{

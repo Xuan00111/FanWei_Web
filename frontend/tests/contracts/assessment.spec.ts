@@ -5,6 +5,7 @@ async function mock(page: Page, role: string, endpoints: Record<string,unknown>)
     '/branding':{name:'Sendex 360'}, '/preferences':{autosave:1}, '/tasks':[],
     '/tasks/workspace':{assignments:[],managed:[],progress:[]}, '/messages':{items:[]},
     '/settings/dictionary':{data:{categories:[],levels:[]}},'/competency-models':[],
+    '/project-notification-defaults':{messages:{},mail:{company:'simulated',sender:'company'}},
     '/project-drafts':[], '/settings/parameters':{data:{max_raters:12}},
     ...Object.fromEntries(['task','assignment','reminder','report'].map(k=>['/notification-templates/'+k,{data:{}}])),
     ...endpoints,
@@ -54,7 +55,7 @@ test('发布前保存项目含达标直发、被评人和阈值', async ({page})
   await page.getByText('下一步',{exact:true}).click()
   await page.locator('[name=bank]').selectOption('v')
   await page.locator('#bSearch').fill('示例对象')
-  await page.locator('#bOptions input').check()
+  await page.locator('#bMatches [data-add-person=s]').click()
   await page.getByText('6 报告与授权',{exact:true}).click()
   await page.getByText('保存项目草稿').click()
   await expect.poll(() => calls.length).toBe(1)

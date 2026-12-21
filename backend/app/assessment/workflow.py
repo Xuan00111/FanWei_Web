@@ -157,10 +157,14 @@ def issue_tasks(db, project: Project, tasks: list[Task], *, return_reason=""):
         end = max(project.end_at or "", extensions.get(task.id, ""))
         mail.queue(db, project, "return" if return_reason else "release", task.rater_id,
                    f"{task.id}:{task.attempt}", task=task, reason=return_reason, policy=policy)
+        notice = task_notice(project, task, names[task.subject_id], end)
+        if return_reason:
+            notice["title"] = f"【{project.name}】答卷退回重填"
+            notice["message"] = f"请重新作答。退回原因：{return_reason}。\n" + notice["message"]
         enqueue(db, f"task:{task.id}:{task.attempt}", "task_create", task.rater_id, {
             "task_id": task.id, "project_id": project.id, "attempt": task.attempt,
             **({"channel": channel} if channel != "oa" else {}),
-            **task_notice(project, task, names[task.subject_id], end),
+            **notice,
         })
 
 def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str, title: str = "", *, channel="oa"):

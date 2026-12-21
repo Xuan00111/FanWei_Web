@@ -78,6 +78,31 @@ class Connected(TestCase):
         self.login(SUBJECT)
         self.assertNotIn("published_at", self.call("GET", path))
 
+    def test_published_roster_decides_weights_even_after_transfer(self):
+        self.staff()
+        alt = {"up": 40, "self": 30, "peer": 30}
+        body = dict(name="组织快照", bank_id="demo-bank", participants=[SUBJECT,"subject-two"],
+                    rules={"no_down_weights": alt}, end_at="2099-06-30T04:00:00Z")
+        self.call("POST", "/projects", {**body,"rules":{"no_down_weights":{**alt,"up":39}}}, 422)
+        with self.sessions.begin() as db:
+            db.get(User, "rater-demo").manager_id = SUBJECT
+            db.add(User(id="former", name="离职人员", department="测试部", active=False, manager_id="subject-two"))
+        project = self.call("POST", "/projects", body, 201)
+        path = "/projects/" + project["id"]
+        self.call("POST", path + "/publish")
+        with self.sessions.begin() as db:
+            db.get(User, "rater-demo").manager_id = "subject-two"
+        # No one has answered. Only the second subject had no active direct reports.
+        self.assertEqual(self.call("GET", path+"/relations/"+SUBJECT)["weights"], project["rules"]["weights"])
+        self.assertEqual(self.call("GET", path+"/relations/subject-two")["weights"], {**alt, "down":0})
+
+    def test_fixed_hour_uses_beijing_calendar_day(self):
+        from datetime import datetime
+        from app.assessment.api import reminder_due
+        nine = datetime.fromisoformat("2030-01-02T01:00:00+00:00")
+        self.assertTrue(reminder_due("2030-01-03T11:00:00+00:00", nine, 1, {"local_hour":9}))
+        self.assertFalse(reminder_due("2030-01-03T16:00:00+00:00", nine, 1, {"local_hour":9}))
+
     def test_project_notice_defaults_follow_the_current_task(self):
         self.staff()
         templates = {}
@@ -95,7 +120,8 @@ class Connected(TestCase):
         self.login("manager-demo")
         assignment = next(m for m in self.call("GET", "/messages")["items"] if m["id"].startswith("relation-remind:"))
         self.assertIn("周明", assignment["message"])
-        self.assertIn("2099-06-30 12:00", assignment["message"])
+        self.assertRegex(assignment["message"], r"\d{4}-\d{2}-\d{2} 24:00（北京时间）")
+        self.assertNotIn("2099-06-30 12:00", assignment["message"])
         self.assertIn("?page=todo&id=subject-one&project=" + project["id"], assignment["message"])
         self.call("PUT", rel, {"assignments": self.call("GET", rel)["assignments"]})
         self.staff()

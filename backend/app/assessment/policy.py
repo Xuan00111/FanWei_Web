@@ -64,11 +64,28 @@ def expiry_map(db, project):
     return dict(db.execute(select(SlotWindow.task_id, SlotWindow.until).join(Task)
                            .where(Task.project_id == project.id)).all())
 
-def scoring_rules(db, project, subject):
+def no_down_subjects(db, project):
+    if not project.rules.get("no_down_weights"):
+        return set()
+    from app.platform.directory import Publication
+    snapshot = db.get(Publication, project.id)
+    if not snapshot:
+        return set()
+    # A missing answer or a later transfer must never change the scoring group.
+    managers = {u["manager_id"] for uid, u in snapshot.roster.items()
+                if u["active"] and u["manager_id"] != uid}
+    return snapshot.roster.keys() - managers
+
+
+def scoring_rules(db, project, subject, without_reports=None):
     if central(project):
         record = db.get(StaffingDecision, (project.id, subject))
         if record and record.weights:
             return {**project.rules, "weights": record.weights}
+    if without_reports is None:
+        without_reports = no_down_subjects(db, project)
+    if subject in without_reports:
+        return {**project.rules, "weights": {**project.rules["no_down_weights"], "down": 0}}
     return project.rules
 
 def validate_candidates(db, project, subject, choices):

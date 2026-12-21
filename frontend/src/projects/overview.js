@@ -5,6 +5,14 @@ import {projectRows} from './projects.js'
 
 export async function overview(ctx){
   ctx.projectRows=(rows,banks)=>ctx.refreshProjects?ctx.refreshProjects():projectRows(ctx,rows,banks)
+  ctx.action('closeProject',async id=>{
+    if(!ctx.guards.allow())throw new Error('请先暂存或保存正在编辑的项目')
+    const p=await request('/projects/'+enc(id))
+    if(p.status!=='active')throw new Error('项目状态已变化，请刷新列表')
+    if(!confirm('确认关闭「'+p.name+'」？关闭后停止收卷，已交答卷保留。计分或生成报告后不能重新启用。'))return
+    await request('/projects/'+enc(id)+'/close','POST')
+    reload()
+  })
   let reopening
   const dialog=()=>ctx.main.querySelector('#reopenProject')
   ctx.action('showReopen',async id=>{

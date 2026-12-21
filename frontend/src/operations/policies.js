@@ -30,7 +30,23 @@ function mailSettings(config,mail){
     <p class="s-help">管理员在 mail.local.json 配置发件账号。${mail.personal_key?'本人配置键为 '+e(mail.personal_key)+'。':''}本机地址仅能在本机打开，正式发送前请核对系统网址。</p>`
 }
 
-export function strategies(ctx,config,mail){
+export function strategyValues(panel){
+  const find=name=>panel.querySelector('[name="'+name+'"]')
+  const payload=Object.fromEntries(events.map(([k])=>[k+'_channel',find(k+'_channel').value]))
+  for(const key of ['assignment_daily','answers_daily'])payload[key]=find(key).checked
+  for(const key of ['days_before','assignment_days_before'])payload[key]=reminderDays(find(key).value)
+  payload.local_hour=find('local_hour').value===''?null:Number(find('local_hour').value)
+  payload.cooldown_hours=Number(find('cooldown_hours').value)
+  payload.answer_relations=[...panel.querySelectorAll('[name=answer_relations]:checked')].map(el=>el.value)
+  if(!payload.answer_relations.length)throw Error('请至少选择一种催作答关系。')
+  return {...payload,...mailValues(panel)}
+}
+
+export function relationFields(t,defaults){
+  return `<div class="op-pair">${Object.entries(wording).map(([k,title])=>area(k,title,t[k]||defaults[k])).join('')}</div>`
+}
+
+export function strategies(ctx,config,mail,embedded=false){
   const {p,flags}=ctx
   const channels=[['off','停用'],['inbox','仅站内'],['oa',flags.demo?'站内 + OA（模拟）':'站内 + OA']]
   const warning=p.status==='closed'?'项目已关闭，自动催办暂停。':!p.end_at?'项目未设置截止时间，暂时不能开启每日催办或提前提醒。':''
@@ -50,14 +66,14 @@ export function strategies(ctx,config,mail){
         <div class="s-tools op-audience"><b>自动催作答对象</b>${Object.entries(relations).map(([k,label])=>check('answer_relations',label,!config.answer_relations||config.answer_relations.includes(k),k)).join('')}</div>
       </div></div>
       ${mailSettings(config,mail)}
-      ${footer('saveAutoNotices','保存自动策略','data-saved')}</section>`
+      ${embedded?'':footer('saveAutoNotices','保存自动策略','data-saved')}</section>`
 }
 export function templates({p}){
   const t=p.notice_templates||{},defaults=p.task_message_defaults||{}
   return `<section class="op-config" id="projectTemplates">
     ${sec('发卷与催作答正文',anchor('全局模板','settings'))}
     <p class="op-note">可插入 {被评价人}、{项目名}、{截止时间}。轮次由系统补充，清空后保存可恢复默认正文。</p>
-    <div class="op-pair">${Object.entries(wording).map(([k,title])=>area(k,title,t[k]||defaults[k])).join('')}</div>
+    ${relationFields(t,defaults)}
     ${sec('标题与通用内容')}<p class="op-note">项目模板仅影响后续发送，已经发出的通知保持不变。</p>
     <div class="op-pair">${Object.entries(noticeNames).map(([k,label])=>`<div>
       ${text(k+'_title',label+'标题',t[k+'_title'],'maxlength="80"')}
@@ -91,15 +107,7 @@ export function bindPolicies(ctx){
     })
   }
   connect('#autoNotices','saveAutoNotices',async panel=>{
-    const find=name=>panel.querySelector('[name="'+name+'"]')
-    const payload=Object.fromEntries(events.map(([k])=>[k+'_channel',find(k+'_channel').value]))
-    for(const key of ['assignment_daily','answers_daily'])payload[key]=find(key).checked
-    for(const key of ['days_before','assignment_days_before'])payload[key]=reminderDays(find(key).value)
-    payload.local_hour=find('local_hour').value===''?null:Number(find('local_hour').value)
-    payload.cooldown_hours=Number(find('cooldown_hours').value)
-    payload.answer_relations=[...panel.querySelectorAll('[name=answer_relations]:checked')].map(el=>el.value)
-    if(!payload.answer_relations.length)throw Error('请至少选择一种催作答关系。')
-    const saved=await request(base+'/reminder-schedule','PUT',{...payload,...mailValues(panel)})
+    const saved=await request(base+'/reminder-schedule','PUT',strategyValues(panel))
     mailSaved(panel,saved)
     panel.querySelector('[data-saved]').textContent='策略已保存，后续触发时生效'
   })

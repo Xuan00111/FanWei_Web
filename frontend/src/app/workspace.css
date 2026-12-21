@@ -81,11 +81,27 @@ body[data-device=mobile] .live .phone{max-width:100%;box-shadow:none}
 .live #autoNotices .live-note{padding:8px 10px;background:var(--bg);border-radius:6px}
 .live #reopenProject input{display:block;margin:6px 0;width:100%}
 
-#bProject :is(#bDept,#bPosition,#bSearch) {
+#bMatches { max-height: 14rem; overflow: auto; max-width: 42rem; padding: 6px; border: 1px solid var(--line); border-radius: 8px }
+#bMatches > div { display:flex; align-items:center; gap:12px; padding:4px; flex-wrap:wrap }
+#bProject .b-filters {display:grid; grid-template-columns: 3em 1fr; gap:10px; margin-bottom:12px}
+#bProject .b-filters div {display:flex; flex-wrap:wrap; gap:6px 16px; max-height:9rem; overflow:auto}
+#bProject .b-filters label {display:flex; align-items:center; gap:5px}
+#bProject #bSearch {
   flex: 0 1 auto; width: auto; max-width: min(100%, 18rem); min-width: 9rem;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 #bProject #bSearch { width: 14rem; }
+#bProject .op-channel-row select { flex: 0 0 48%; width: 48%; min-width: 0 }
+#bProject .op-pair { align-items: end }
+#bProject .op-pair .s-field { margin-top: 0 }
+#bProject .op-pair > select { align-self: end; height: 42px }
+#bProject .adm-line label.adm-check { display: inline-flex; align-items: center; gap: 7px }
+#bProject .adm-line input[type=radio] { width: auto; min-height: 0; margin: 0 }
+#bProject .adm-levels input { width: 10rem }
+#bProject .report-mode input[type=datetime-local] { width: min(100%,22rem) }
+@media (max-width: 1040px) {
+  #bProject .op-policy-grid, #bProject .op-pair { grid-template-columns: minmax(0,1fr) }
+}
 #bProject .b-notice-help {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
   color: var(--muted); font-size: 13px; line-height: 1.6;

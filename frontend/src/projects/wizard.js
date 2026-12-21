@@ -1,6 +1,7 @@
 import * as dom from '../shared/dom.js'
 import {request,e,b,enc,field,area,date,card,toast} from '../shared/forms.js'
 import {noticeKey,noticeNames} from '../shared/notices.js'
+import {strategies,strategyValues,relationFields} from '../operations/policies.js'
 import {personPicker} from '../analysis/selector.js'
 
 const steps=['基本信息','对象与题本','评价规则与通知模板','计分规则','异常问卷判定规则','报告与授权']
@@ -10,7 +11,9 @@ function snapshot(el){
   const data={person:[]}
   for(const field of inputs(el)){
     const key=field.name
-    if(field.type==='checkbox'){
+    if(field.type==='radio'){
+      if(field.checked)data[key]=field.value
+    }else if(field.type==='checkbox'){
       data[key]??=[]
       if(field.checked)data[key].push(field.value)
     }else data[key]=field.value
@@ -22,7 +25,7 @@ function snapshot(el){
 
 export async function wizard(ctx){
   const {main,action,guards}=ctx
-  const [drafts,params,...notices]=await Promise.all([request('/project-drafts'),request('/settings/parameters'),
+  const [defaults,drafts,params,...notices]=await Promise.all([request('/project-notification-defaults'),request('/project-drafts'),request('/settings/parameters'),
     ...Object.keys(noticeNames).map(k=>request('/notification-templates/'+k))])
   let selected, resume, step=1, current, baseline, pending=false, locked=false
   const form=()=>main.querySelector('#bProject')
@@ -47,6 +50,7 @@ export async function wizard(ctx){
       ['项目名称',e(f.get('name'))||'未填'],['题本版本',e(bank)],['截止时间',e(f.get('end'))||'未填'],
       ['被评人数',f.getAll('person').length],['名单与发卷',e(node.querySelector('.b-policy').textContent)],
       ['报告开放',f.get('reportMode')==='auto'?'满足条件后自动开放':'HR 手动开放'],['开放时间',e(f.get('reportAt'))||'未指定'],
+      ['无下属权重（上级 / 自评 / 平级）', ['up','self','peer'].map(k=>e(f.get(k+'NoDown'))+'%').join(' / ')],
       ['评分权重', ['up','self','peer','down'].map(k=>e(f.get(k+'Weight'))+'%').join(' / ')]])+
       '<p>权重按上级、自评、平级、下属排列。核对项目后，仍需单独确认发布。</p>'
   }
@@ -66,7 +70,7 @@ export async function wizard(ctx){
     const invalid=phase.querySelector(':invalid')
     if(invalid)return invalid.reportValidity()
     if(step===2&&!phase.querySelector('[name=person]:checked'))throw Error('请至少选择一位被评价者')
-    if(step===4&&phase.querySelector('.s-down'))throw Error('四组权重合计须为 100%')
+    if(step===4&&phase.querySelector('.s-down'))throw Error('常规权重和无下属权重须分别合计为 100%')
     show(step+1)
   })
   action('stepTo',n=>show(n))
@@ -102,7 +106,7 @@ export async function wizard(ctx){
     return drafts.length?card('未完成的向导',ctx.grid(['名称','进度','暂存时间','操作'],drafts.map(d=>[
       e(d.fields.name||'未命名项目'),e(steps[Math.min(d.step,lastStep)-1]),date(d.updated),b('继续填写','resumeDraft',d.id)+b('删除草稿','removeDraft',d.id)]))):''
   }
-  function open(container,mode,source,setSubjects){
+  function open(container,mode,source,setSubjects,policy){
     current=container
     locked=mode==='editProject'
     selected=resume
@@ -137,16 +141,30 @@ export async function wizard(ctx){
     const score=document.createElement('section')
     score.innerHTML='<h3>计分规则</h3>'
     score.append(weights.previousElementSibling,weights)
-    const weightStatus=document.createElement('p')
+    const noDown=relation.querySelector('.b-no-down')
+    score.append(noDown)
     const total=()=>{
-      const n=[...weights.querySelectorAll('input')].reduce((v,el)=>v+Number(el.value),0)
-      weightStatus.textContent='合计 '+Number(n.toFixed(2))+'%'
-      weightStatus.className=Math.abs(n-100)<1e-8?'s-up':'s-down'
+      for(const group of [weights,noDown]){
+        const n=[...group.querySelectorAll('input')].reduce((v,el)=>v+Number(el.value),0)
+        const status=group.nextElementSibling
+        status.textContent='合计 '+Number(n.toFixed(2))+'%'
+        status.className=Math.abs(n-100)<1e-8?'s-up':'s-down'
+      }
     }
-    weights.oninput=total;total()
-    score.append(weightStatus)
+    for(const group of [weights,noDown])group.after(document.createElement('p'))
+    score.oninput=total
     relation.insertAdjacentHTML('beforeend','<h3>通知模板</h3>')
+    relation.classList.add('op')
+    access.classList.add('adm')
     relation.append(templates)
+    const schedule=policy?.[0]??{days_before:[7,2,1],assignment_daily:true,local_hour:9}
+    relation.insertAdjacentHTML('beforeend',`<details class="op-config"><summary>按评价关系设置发卷与催作答正文</summary>
+      <p>可使用 {被评价人}、{项目名}、{截止时间}。留空使用默认正文。</p>
+      ${relationFields(source?.notice_templates||{},defaults.messages)}</details>
+      <h3>自动通知策略</h3>
+      <p>发布时通知主管在 3 个工作日内指定评价人，实际发卷时邀请作答。仅催办未完成的任务。</p>
+      <p>异常答卷通知项目 HR，退回时告知评价人原因。报告开放后仅通知获授权的读者。邮件按事件单独生成正文。</p>
+      ${strategies({flags:ctx.flags||{},p:{status:'draft',end_at:true}},schedule,policy?.[1]??defaults.mail,true)}`)
     reader.querySelector('summary').textContent='授权对象（可组合）'
     reader.open=true
     access.insertAdjacentHTML('afterbegin','<h3>报告与授权</h3>')
@@ -192,7 +210,9 @@ export async function wizard(ctx){
       for(const node of inputs(el)){
         if(node.closest('label')?.hidden)continue
         const val=selected.fields[node.name]
+        if(val===undefined&&node.closest('#autoNotices'))continue
         if(node.type==='checkbox')node.checked=Array.isArray(val)&&val.includes(node.value)
+        else if(node.type==='radio')node.checked=node.value===(val||'manual')
         else if(typeof val==='string')node.value=val
       }
       el.querySelector('[name=readerAll]').dispatchEvent(new Event('input',{bubbles:true}))
@@ -221,8 +241,9 @@ export async function wizard(ctx){
     total()
     baseline=version()
     show(selected?.step||1)
+    return selected?.fields
   }
-  return {open,html:'<div id="savedDrafts">'+list()+'</div>',
+  return {open,markReady(){baseline=version()},html:'<div id="savedDrafts">'+list()+'</div>',
     pickSubjects(roster,tree,chosen,scope,commit){
       const rows=roster.map(u=>{
         const path=[], seen=new Set()
@@ -239,6 +260,10 @@ export async function wizard(ctx){
     showInvalid(el){show(el.querySelector(':invalid')?.closest('[data-phase]')?.dataset.phase||1)},
     complete(body,values){
       for(const key of ['task_title','report_title','report'])body.templates[key]=values.get(key)
+      for(const [key,value] of Object.entries(defaults.messages)){
+        body.templates[key]=values.get(key)===value?'':values.get(key)
+      }
+      body.notification_schedule=strategyValues(form().querySelector('#autoNotices'))
     },
     async saved(project){
       history.replaceState(null,'','?page=projects&focus='+enc(project.id))

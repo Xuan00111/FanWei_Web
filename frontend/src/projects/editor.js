@@ -2,7 +2,10 @@ import {localTime} from '../shared/forms.js'
 import * as dom from '../shared/dom.js'
 import { catalogVersion, request, relationName, defaultWeights, operationKey } from '../shared/api.ts'
 import { dimensionSummary } from '../catalog/bankTemplate.js'
-import { readerControls, readPreset, readerInput, describePreset } from '../reports/readerRules.js'
+import '../administration/admin.css'
+import '../operations/operations.css'
+import { readerFields, openingFields, bindReaders } from '../administration/rules.js'
+import { readPreset, readerInput, describePreset } from '../reports/readerRules.js'
 import '../assessment/assessment.css'
 import { answerExport } from '../management/answerExport.js'
 import { reviewFields, summarizeChecks } from './projectReview.js'
@@ -30,10 +33,15 @@ export async function projects(ctx) {
   const project = id => list.find(p => p.id === id)
   const version = id => banks.find(b => b.id === id)
   const deptKey = u => u.department_id || ('dept:' + (u.department || ''))
-  const positions = [...new Set(roster.map(u => u.position).filter(Boolean))]
+  const manual = new Set(), excluded = new Set()
+  const filters = {position:new Set(), level:new Set()}
+  function selectOne(id, on) {
+    if (on) { manual.add(id); excluded.delete(id); chosen.add(id) }
+    else { manual.delete(id); excluded.add(id); chosen.delete(id) }
+  }
   const personLabel = u => [u.name, u.department, u.position && '岗位 ' + u.position,
     u.level && '职级 ' + u.level, u.employee_no && '工号 ' + u.employee_no, u.id].filter(Boolean).join(' · ')
-  let editing
+  let editing, updateReaders
   let chosen = new Set()
   let people = new Map()
   let visible = []
@@ -74,22 +82,26 @@ export async function projects(ctx) {
     if (!self && states.every(state => state === 'off')) return 'off'
     return 'ind'
   }
-  function syncDepartmentFilters() {
-    const dept = find('#bDept')
-    const roots = [...checkedOrgs].filter(id => !checkedOrgs.has(treeNodes.get(id).parent_id))
-    if (!roots.length) dept.value = ''
-    else if (roots.length === 1 && nodeState(roots[0]) === 'on') dept.value = roots[0]
-    else dept.querySelector('[data-partial]').selected = true
-    dept.title = dept.selectedOptions[0].text
-
-    const position = find('#bPosition')
-    const previous = position.value
-    const available = new Set(roster.filter(u => checkedOrgs.has(deptKey(u))).map(u => u.position))
-    const jobs = checkedOrgs.size ? positions.filter(job => available.has(job)) : positions
-    position.replaceChildren(new Option('全部岗位', ''), ...jobs.map(job => new Option(job, job)))
-    if (jobs.includes(previous)) position.value = previous
+  function syncDepartmentFilters(confirmed, filtersOnly = false) {
+    const pool = checkedOrgs.size ? roster.filter(u => checkedOrgs.has(deptKey(u))) : roster
+    if (!filtersOnly) for (const [key, selected] of Object.entries(filters)) {
+      const choices = new Set(pool.map(u => u[key]).filter(Boolean))
+      for (const value of selected) if (!choices.has(value)) selected.delete(value)
+      find('[data-filter-box="'+key+'"]').innerHTML = [...choices].map(v =>
+        `<label><input type="checkbox" data-filter="${key}" value="${esc(v)}" ${selected.has(v)?'checked':''}> ${esc(v)}</label>`).join('') || '暂无数据'
+    }
+    visible = checkedOrgs.size || filters.position.size || filters.level.size
+      ? pool.filter(u => Object.entries(filters).every(([key,set]) => !set.size || set.has(u[key]))) : []
+    if (confirmed) {
+      const batch = new Set(visible.map(u => u.id))
+      for (const id of manual) if (!confirmed.has(id)) manual.delete(id)
+      for (const id of confirmed) if (!batch.has(id)) manual.add(id)
+      for (const id of batch) confirmed.has(id) ? excluded.delete(id) : excluded.add(id)
+    }
+    chosen = new Set([...manual, ...visible.map(u=>u.id).filter(id=>!excluded.has(id))])
     renderTree()
     renderList()
+    resetPreview()
   }
   function renderTree() {
     const box = find('#bOrgTree')
@@ -114,7 +126,9 @@ export async function projects(ctx) {
     box.querySelectorAll('input[data-ind="1"]').forEach(el => { el.indeterminate = true })
   }
   function setSubjects(ids) {
-    chosen = new Set(ids)
+    manual.clear()
+    for (const id of ids) manual.add(id)
+    chosen = new Set(manual)
     renderList()
   }
   function renderSelected() {
@@ -137,20 +151,22 @@ export async function projects(ctx) {
     hidden.innerHTML = [...chosen].filter(id => !shown.has(id)).map(id =>
       `<input type="checkbox" name="person" value="${esc(id)}" checked hidden>`).join('')
     renderSelected()
+    updateReaders?.([...chosen].map(id=>people.get(id)).filter(Boolean))
   }
   function renderList() {
     const box = find('#bOptions')
     if (!box) return
     const keyword = find('#bSearch').value.trim().toLowerCase()
-    const position = find('#bPosition').value
-    const filtering = checkedOrgs.size || position || keyword
-    visible = filtering ? roster.filter(u =>
-      (!checkedOrgs.size || checkedOrgs.has(deptKey(u))) && (!position || u.position === position) &&
-      (!keyword || personLabel(u).toLowerCase().includes(keyword))) : []
+    const matches = find('#bMatches')
+    matches.hidden = !keyword
+    matches.innerHTML = keyword ? roster.filter(u => personLabel(u).toLowerCase().includes(keyword)).map(u =>
+      `<div><span>${esc(personLabel(u))}</span><button type="button" class="btn sm" data-add-person="${esc(u.id)}" ${manual.has(u.id)?'disabled':''}>${manual.has(u.id)?'已加入':'加入'}</button></div>`
+    ).join('') || '没有匹配的人员' : ''
+    const filtering = checkedOrgs.size || filters.position.size || filters.level.size
     box.innerHTML = visible.length
       ? visible.map(u => `<label title="${esc(personLabel(u))}"><input type="checkbox" name="person" value="${esc(u.id)}" ${chosen.has(u.id) ? 'checked' : ''}>
         ${esc(u.name)}</label>`).join('')
-      : `<p class="hint">${filtering ? '没有匹配的人员。' : '请勾选部门、选择岗位或输入关键词。'}</p>`
+      : `<p class="hint">${filtering ? '没有匹配的人员。' : '勾选部门、岗位或职级后自动加入匹配人员，可逐人取消。'}</p>`
     syncChosen()
   }
   function form(p = {}, copy = false) {
@@ -170,11 +186,12 @@ export async function projects(ctx) {
       <label>截止时间<input required name="end" type="datetime-local" value="${copy ? '' : localTime(p.end_at)}"></label></div>
       <p id="bBankBreakdown">${esc(dimensionSummary(version(p.bank_id)?.items || []))}</p>
       <label>测评目的<textarea maxlength="1500" name="purpose">${esc(p.purpose)}</textarea></label>
-      <h3>2　被评人</h3><div class="tools"><input type="search" aria-label="搜索人员" placeholder="姓名、岗位、职级或编号" id="bSearch">
-      <select id="bDept" aria-label="筛选部门"><option value="">全部部门</option>
-        <option data-partial disabled hidden>按组织树筛选</option>
-        ${[...treeNodes.values()].map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>
-      <select id="bPosition" aria-label="筛选岗位"><option value="">全部岗位</option>${positions.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}</select>
+      <h3>2　被评人</h3><label>单独添加人员 <input type="search" aria-label="搜索人员" placeholder="姓名、工号或编号" id="bSearch"></label>
+      <div id="bMatches" hidden></div>
+      <p>批量选择 · 同类条件可多选，结果与单独添加的人员合并去重。</p>
+      <div class="b-filters"><b>岗位</b><div id="bPosition" data-filter-box="position"></div>
+        <b>职级</b><div id="bLevel" data-filter-box="level"></div></div>
+      <div class="tools">
       ${ctx.wizard ? btn('按组织选择','chooseSubjects',null,'primary',' type="button"') : ''}
       ${btn('选中筛选结果','selectPeople','yes','', ' type="button"')}${btn('移除筛选结果','selectPeople','no','', ' type="button"')}</div>
       <div class="b-picker">
@@ -194,14 +211,18 @@ export async function projects(ctx) {
       <p id="otherFloor" hidden></p>
       <p>各组权重合计须为 100%</p><div class="b-fields b-four">
       ${Object.entries(relationName).map(([k,v]) => number(k+'Weight', v+'权重 %', rules.weights?.[k] ?? defaultWeights[k],0,100,0.01)).join('')}</div>
+      <div class="b-no-down">
+        <h3>无下属管理者计分权重</h3>
+        <p>按项目发布时的在职直属下属名单判断。下属未交卷或调岗不会改变适用规则。</p>
+        <div class="b-fields">${Object.entries({up:40,self:30,peer:30}).map(([k,v]) =>
+          number(k+'NoDown',relationName[k]+'权重 %',rules.no_down_weights?.[k] ?? v,0,100,0.01)).join('')}</div>
+      </div>
       <h3>4　异常判定与通知</h3>${reviewFields(rules, !!p.id)}
       <div class="b-fields">${templates(p.notice_templates)}</div>
-      ${readerControls(copy ? null : p.reader_rule, roster, personLabel)}
-      <div class="b-fields report-mode">
-        <label>报告开放方式<select name="reportMode"><option value="manual">HR 手动开放</option>
-          <option value="auto" ${!copy && p.send_mode==='auto' ? 'selected' : ''}>满足条件后自动开放</option></select></label>
-        <label>计划开放时间（可选）<input name="reportAt" type="datetime-local" value="${copy?'':localTime(p.open_at)}"></label>
-      </div>
+      <details id="readerSetup" class="adm-rules"><summary>报告读者预设</summary>
+        ${readerFields(copy ? null : p.reader_rule)}
+      </details>
+      <div class="report-mode">${openingFields(copy ? {} : p,'reportMode','reportAt')}</div>
       <p class="b-policy">读者预设决定可选对象。报告经审核、客户确认并核对授权名单后，才按项目设置开放。自动开放时间留空时，满足条件即可开放。</p></form>
       <div class="tools">${btn('保存项目草稿','createProject')}${btn('保存并核对发布','reviewDraft',null,'primary')}</div>`
   }
@@ -233,20 +254,18 @@ export async function projects(ctx) {
     ctx.wizard.pickSubjects(roster, treeNodes, chosen, scope, ids => {
       if (el !== find('#bProject')) return
       resetPreview()
-      chosen = new Set(ids)
-      if (checkedOrgs.size !== departments.size || [...departments].some(id => !checkedOrgs.has(id))) {
-        checkedOrgs.clear()
-        for (const id of departments) {
-          checkedOrgs.add(id)
-          revealDepartment(id)
-        }
-        find('#bSearch').value = ''
+      checkedOrgs.clear()
+      for (const id of departments) {
+        checkedOrgs.add(id)
+        revealDepartment(id)
       }
-      syncDepartmentFilters()
+      filters.position.clear()
+      filters.level.clear()
+      syncDepartmentFilters(new Set(ids))
     })
   })
   action('removePerson', id => {
-    chosen.delete(String(id))
+    selectOne(String(id), false)
     resetPreview()
     renderList()
   })
@@ -257,33 +276,41 @@ export async function projects(ctx) {
       find('#bBankBreakdown').textContent = dimensionSummary(version(e.target.value)?.items || [])
     if (e.target.matches('#bProject [name=bank], .review-settings input')) updateChecks()
     if (e.target.matches('#bProject [name]')) resetPreview()
-    if (e.target.matches('#bSearch,#bPosition')) renderList()
+    if (e.target.matches('#bSearch')) renderList()
   })
   main.addEventListener('change', event => {
     const target = event.target
-    if (target.id === 'bDept') {
-      checkedOrgs.clear()
-      if (target.value) {
-        checkBranch(target.value, true)
-        revealDepartment(target.value)
-      }
-      syncDepartmentFilters()
+    if (target.matches('[data-filter]')) {
+      const set = filters[target.dataset.filter]
+      if (target.checked) set.add(target.value)
+      else set.delete(target.value)
+      syncDepartmentFilters(null, true)
       return
     }
     const org = target.closest?.('#bOrgTree input[data-org]')
     if (org) {
       checkBranch(org.dataset.org, org.checked)
+      if (!checkedOrgs.size) {
+        filters.position.clear()
+        filters.level.clear()
+      }
       syncDepartmentFilters()
       return
     }
     if (target.matches?.('#bOptions input[name=person]')) {
-      if (target.checked) chosen.add(target.value)
-      else chosen.delete(target.value)
+      selectOne(target.value, target.checked)
       resetPreview()
-      syncChosen()
+      renderList()
     }
   })
   main.addEventListener('click', event => {
+    const add = event.target.closest('[data-add-person]')
+    if (add) {
+      selectOne(add.dataset.addPerson, true)
+      resetPreview()
+      renderList()
+      return
+    }
     const toggle = event.target.closest?.('[data-org-toggle]')
     if (!toggle) return
     const id = toggle.dataset.orgToggle
@@ -294,24 +321,36 @@ export async function projects(ctx) {
   action('selectPeople', choice => {
     resetPreview()
     for (const person of visible) {
-      if (choice === 'yes') chosen.add(person.id)
-      else chosen.delete(person.id)
+      selectOne(person.id, choice === 'yes')
     }
     renderList()
   })
-  for (const name of ['editProject','copyProject','newProject']) action(name, id => {
+  for (const name of ['editProject','copyProject','newProject']) action(name, async id => {
     const p = project(id)
     if (ctx.wizard && !ctx.guards.allow() && !confirm('切换项目将放弃尚未暂存的内容，继续？')) return
+    const policy = ctx.wizard && name === 'editProject' ? await Promise.all(
+      ['reminder-schedule','mail-status'].map(key=>request('/projects/'+enc(id)+'/'+key))) : null
     editing = name === 'editProject' ? p : null
     chosen = new Set(name === 'copyProject' ? [] : (p?.participants || []).map(u => u.id))
     people = new Map([...(p?.participants || []), ...roster].map(u => [u.id, u]))
     checkedOrgs.clear()
     expandedOrgs.clear()
+    manual.clear()
+    for (const id of chosen) manual.add(id)
+    excluded.clear()
+    filters.position.clear()
+    filters.level.clear()
     const el = find('#bDraft')
+    updateReaders = null
     el.innerHTML = form(p, name === 'copyProject')
-    renderTree()
-    renderList()
-    ctx.wizard?.open(el, name, p, setSubjects)
+    syncDepartmentFilters()
+    const restored = ctx.wizard?.open(el, name, p, setSubjects, policy)
+    const manualIds = new Set(restored?.manual || editing?.participants.filter(u=>u.manual_only).map(u=>u.id))
+    updateReaders = bindReaders(ctx,find('#bProject'),roster,{
+      reader_rule: restored ? {specified_ids:restored.readerId} : editing?.reader_rule,
+      participants:[...chosen].map(id=>({...people.get(id),id,manual_only:manualIds.has(id)}))
+    },resetPreview)
+    ctx.wizard?.markReady()
     el.hidden = false
     resetPreview()
     updateChecks()
@@ -338,6 +377,8 @@ export async function projects(ctx) {
       throw new Error('人数上限须容纳自评、直属上级及各组最低人数')
     const weights = Object.fromEntries(Object.keys(relationName).map(k => [k, n(k+'Weight')]))
     if (Math.abs(Object.values(weights).reduce((a,b) => a+b,0) - 100) > 1e-8) throw new Error('四组权重合计须为 100%')
+    const no_down_weights = Object.fromEntries(['up','self','peer'].map(k => [k, n(k+'NoDown')]))
+    if (Math.abs(Object.values(no_down_weights).reduce((a,b) => a+b,0) - 100) > 1e-8) throw new Error('无下属权重合计须为 100%')
     const source = editing || project(el.dataset.source)
     const body = {
       expected_rules_version: editing?.rules_version,
@@ -345,7 +386,7 @@ export async function projects(ctx) {
       start_at: toISO(data.get('start')), end_at: toISO(data.get('end')), automatic_relationships: editing?.automatic_relationships ?? true,
       templates: notices(data, source?.notice_templates), reader_rule: readPreset(data),
       rules: { ...source?.rules, central_release: !!editing?.rules.central_release,
-        allow_exemption: editing?.rules.allow_exemption ?? true, weights, min_other_raters: n('minOther'), max_raters: n('max'),
+        allow_exemption: editing?.rules.allow_exemption ?? true, weights, no_down_weights, min_other_raters: n('minOther'), max_raters: n('max'),
         relation_min: { up: 1, peer: n('peer'), down: n('down') }, uniform_ratio: n('ratio')/100,
         check_speed: data.has('check_speed'), check_uniform: data.has('check_uniform'),
         check_missing: data.has('check_missing'), missing_ratio: n('missingRatio')/100,
@@ -365,12 +406,16 @@ export async function projects(ctx) {
       editing = saved
       el.dataset.source = saved.id
       const mode = data.get('reportMode'), open = data.get('reportAt')
-      if (mode !== (saved.send_mode || 'manual') || open !== localTime(saved.open_at)) {
+      const openAt = open ? new Date(open+'+08:00').toISOString() : null
+      const manualPeople = data.getAll('manual')
+      const changed = saved.participants.some(u => !!u.manual_only !== manualPeople.includes(u.id))
+      const timeChanged = (openAt || saved.open_at) && Date.parse(openAt) !== Date.parse(saved.open_at)
+      if (changed || mode !== (saved.send_mode || 'manual') || timeChanged) {
         try {
           if (!saved.policy_version) throw Error('未返回授权版本，请刷新后核对')
           const configured = await request('/projects/' + enc(saved.id) + '/send-policy','PUT',{
-            mode, open_at: toISO(open), expected_policy_version: saved.policy_version,
-            manual_people: saved.participants.filter(u => u.manual_only).map(u => u.id)
+            mode, open_at: openAt, expected_policy_version: saved.policy_version,
+            manual_people: manualPeople
           })
           list[list.indexOf(saved)] = editing = saved = configured
         } catch (err) {

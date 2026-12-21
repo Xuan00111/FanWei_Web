@@ -54,6 +54,20 @@ class RunFlow(CProjectCase):
     def calculate(self):
         return self.api("POST", PROJECT + "/score")["calculated"]
 
+    def test_snapshot_weights_flow_to_score_history(self):
+        from app.platform.directory import Publication
+        alt = {"up": 45, "self": 30, "peer": 25}
+        with self.sessions.begin() as db:
+            p = db.get(Project, "demo-project")
+            p.rules = {**p.rules, "no_down_weights": alt}
+            db.merge(Publication(project_id=p.id, roster={
+                "subject-one":{"manager_id":"manager-demo", "active":True},
+                "rater-demo":{"manager_id":"subject-one", "active":False}}))
+        self.calculate()
+        first, = self.api("GET", HISTORY)
+        self.assertEqual(first["weights"], {**alt, "down":0})
+        self.assertTrue(first["current"])
+
     def test_reuse_and_report_source_survive_reweighting(self):
         self.assertEqual(self.calculate(), 3)
         self.calculate()

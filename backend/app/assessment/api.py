@@ -27,7 +27,7 @@ from app.core.models import AnswerArchive, EmployeeProfile, Score, Delivery, Par
 from app.platform import mail
 from app.assessment.workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, AssignmentSchedule, direct_manager, issue_tasks,
     notify_assignment, rule_summary, TASK_MESSAGES, task_notice)
-from app.assessment.policy import (ActiveClock, BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
+from app.assessment.policy import (scoring_rules, ActiveClock, BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
     central, check_pilot, deadline, expiry_map, tick, validate_candidates, validate_weights)
 from app.scoring.review import assess_submission, correction_for
 from app.scoring.rules import check_review_items, fingerprint
@@ -192,6 +192,17 @@ class WorkspaceQuestion(Question):
     max_chars: int = Field(default=2000, ge=1, le=2000)
 
 class WorkspaceRules(Rules):
+    no_down_weights: dict[str, float] | None = None
+
+    @model_validator(mode="after")
+    def check_no_down(self):
+        weights = self.no_down_weights
+        if weights is not None and (set(weights) != {"up", "self", "peer"}
+                or not all(0 <= w <= 100 for w in weights.values())
+                or abs(sum(weights.values()) - 100) > 1e-8):
+            raise ValueError("无下属权重须包含上级、自评、平级，合计 100%")
+        return self
+
     central_release: bool = False
     allow_exemption: bool = True
     max_raters: int = Field(default=25, ge=2, le=25)
@@ -213,6 +224,7 @@ class WorkspaceBankInput(BankInput):
         return super().unique_questions()
 
 class WorkspaceProjectInput(ProjectInput):
+    notification_schedule: ReminderScheduleInput | None = None
     participants: list[str] = Field(max_length=500)
     partial: bool = False
     reader_rule: ReaderRule | None = None
@@ -444,6 +456,8 @@ def save_draft(db, actor, payload, project):
     db.add_all(Participant(project_id=project.id, subject_id=key) for key in ids - existing.keys())
     db.merge(ProjectSetup(project_id=project.id, purpose=payload.purpose.strip(),
                           automatic_relationships=payload.automatic_relationships))
+    if payload.notification_schedule is not None:
+        apply_schedule(db, project, payload.notification_schedule, actor)
     audit(db, actor.id, "创建项目" if creating else "修改项目草稿", project.id)
     db.commit()
     return project_view(db, project, actor)
@@ -513,6 +527,8 @@ def publish_project(project: str, key: RetryKey = None, db: Session = Depends(da
         raise HTTPException(409, "请先核对组织关系：" + "；".join(f"{i['subject']}（{i['reason']}）" for i in issues))
     snapshot = Publication(project_id=project, roster=roster(db))
     db.add(snapshot)
+    db.flush()
+    assignment_due = mail.assignment_deadline(db, row)
     policy = notification_policy(db, project)
     launch = policy.get("launch_channel", "oa")
     for person, manager, name in invitations:
@@ -520,7 +536,8 @@ def publish_project(project: str, key: RetryKey = None, db: Session = Depends(da
         if launch == "off":
             continue
         notify_assignment(db, row, person.subject_id, manager, f"assignment:{project}:{person.subject_id}",
-            f"请为{name}指定评价人。", channel=launch)
+            f"{manager.name}，您好！请在 {assignment_due} 前为{name}指定《{row.name}》的评价人。"
+            f"{mail.assignment_limits(row)}", channel=launch)
     waiting = len(invitations) if launch != "off" or "launch" in policy.get("email_events", []) else 0
     row.status = "active"
     audit(db, actor.id, "发布测评项目", project, f"已排队 {waiting} 条指定待办")
@@ -563,6 +580,15 @@ def reminder_schedule(project: str, db: Session = Depends(database), _: User = D
 @router.get("/projects/{project}/mail-status")
 def mail_status(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
     owner = notification_policy(db, project).get("mail_owner", "company")
+    return sender_options(actor, owner)
+
+
+@router.get("/project-notification-defaults")
+def notification_defaults(actor: User = Depends(initiator)):
+    return {"mail": sender_options(actor, "company"), "messages": TASK_MESSAGES}
+
+
+def sender_options(actor, owner):
     personal = "hr:" + actor.id if actor.role == "hr" else None
     return {"company": mail.readiness("company"), "personal": mail.readiness(personal) if personal else None,
             "personal_key": personal, "sender": "company" if owner == "company" else
@@ -572,6 +598,13 @@ def mail_status(project: str, db: Session = Depends(database), actor: User = Dep
 @router.put("/projects/{project}/reminder-schedule")
 def save_reminder_schedule(project: str, payload: ReminderScheduleInput, db: Session = Depends(database), actor: User = Depends(staff)):
     config = locked_project(db, project)
+    changed = apply_schedule(db, config, payload, actor)
+    db.commit()
+    return changed
+
+
+def apply_schedule(db, config, payload, actor):
+    project = config.id
     changed = {}
     extra = payload.model_dump(exclude={"days_before", "assignment_days_before"}, exclude_unset=True)
     sender = extra.pop("email_sender", "keep")
@@ -602,7 +635,6 @@ def save_reminder_schedule(project: str, payload: ReminderScheduleInput, db: Ses
         db.merge(model(project_id=project, days_before=days))
         changed[name] = days
     audit(db, actor.id, "设置自动提醒", project, str(changed))
-    db.commit()
     return changed
 
 @router.put("/projects/{project}/send-policy")
@@ -710,7 +742,7 @@ def relations(project: str, subject: str, db: Session = Depends(database), actor
             "unavailable_count": sum(item.rater_id not in ids for item in assignments),
         "central_release": central(config), "allow_exemption": config.rules.get("allow_exemption", True),
         "reasons": decision.reasons if decision else {}, "feedback": decision.feedback if decision else "",
-        "weights": (decision.weights if decision and decision.weights else config.rules["weights"]) if project_staff(db, actor, project) else None,
+        "weights": scoring_rules(db, config, subject)["weights"] if project_staff(db, actor, project) else None,
         "revisions": {t.rater_id: t.revision for t in group_tasks(db, project, subject)
                       if t.rater_id in ids and t.relation in {"peer", "down"}} if row.review == "approved" and can_assign(db, actor, subject) else {},
         "can_assign": can_assign(db, actor, subject), "project_status": config.status,
@@ -1090,6 +1122,14 @@ def remind(project: str, subject: str | None = None, task_id: str | None = None,
     audit(db, actor.id, "催办答卷", project, f"{queued} 项；{skipped} 项在催办间隔内跳过")
     return op.commit({"queued": queued, "skipped": skipped})
 
+def reminder_due(end, now, advance, window):
+    due = datetime.fromisoformat(end)
+    if window.get("local_hour") is not None:
+        # At a fixed hour the day is a Beijing calendar day, even for evening deadlines.
+        return (due.astimezone(mail.ZONE).date() - now.astimezone(mail.ZONE).date()).days == advance
+    return timedelta() <= now - (due - timedelta(days=advance)) < timedelta(days=1)
+
+
 def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, delivery=None, daily=None):
     query = select(Task, User.name).join(User, User.id == Task.subject_id).where(
         Task.project_id == row.id, Task.status == "pending", Task.subject_id.in_(approved))
@@ -1113,7 +1153,7 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
             if task_id:
                 raise HTTPException(409, "该任务已截止")
             continue
-        if scheduled_day and not (timedelta() <= now - (datetime.fromisoformat(end) - timedelta(days=scheduled_day)) < timedelta(days=1)):
+        if scheduled_day and not reminder_due(end, now, scheduled_day, policy):
             continue
         prefix = f"answer-remind:{row.id}:{task.id}:{task.attempt}:"
         suffix = f"{int(datetime.fromisoformat(end).timestamp())}:auto-{scheduled_day}" if scheduled_day else identifier()
@@ -1168,8 +1208,7 @@ def apply_scheduled_reminders():
             if project.status != "active":
                 continue
             now = datetime.now(timezone.utc)
-            if project.start_at and datetime.fromisoformat(project.start_at) > now:
-                continue
+            started = not project.start_at or datetime.fromisoformat(project.start_at) <= now
             assignment = db.get(AssignmentSchedule, project_id)
             config = db.get(ReminderWindow, project_id)
             window = config.config if config else {}
@@ -1186,24 +1225,24 @@ def apply_scheduled_reminders():
                             for p in participants(db, project_id) if p.review in {"draft", "returned"})
                 if count:
                     audit(db, "system", "每日指定提醒", project_id, str(count))
-            if window.get("answers_daily"):
+            if started and window.get("answers_daily"):
                 approved = {p.subject_id for p in participants(db, project_id) if p.review == "approved"}
                 count, _ = queue_answer_reminders(db, project, approved, daily=day_key)
                 if count:
                     audit(db, "system", "每日作答提醒", project_id, str(count))
             if assignment and end > now:
                 for day in assignment.days_before:
-                    if timedelta() <= now - (end - timedelta(days=day)) < timedelta(days=1):
+                    if reminder_due(project.end_at, now, day, window):
                         queued = sum(assignment_job(db, project, p, day=day) == "queued"
                                      for p in participants(db, project_id) if p.review in {"draft", "returned"})
                         if queued:
                             audit(db, "system", "自动催办指定评价人", project_id, f"截止前 {day} 天，共 {queued} 项")
             schedule = db.get(ReminderSchedule, project_id)
-            if not schedule:
+            if not schedule or not started:
                 continue
             deadlines = {project.end_at, *expiry_map(db, project).values()}
-            days = {day for day in schedule.days_before if any(timedelta() <=
-                now - (datetime.fromisoformat(end) - timedelta(days=day)) < timedelta(days=1) for end in deadlines)}
+            days = {day for day in schedule.days_before if any(
+                reminder_due(end, now, day, window) for end in deadlines)}
             for day in sorted(days):
                 approved = {person.subject_id for person in participants(db, project_id) if person.review == "approved"}
                 queued, _ = queue_answer_reminders(db, project, approved, scheduled_day=day)
@@ -1237,7 +1276,7 @@ def assignment_job(db, row, person, expected=None, day=None, channels=None):
     group_name = {"up": "上级", "peer": "平级", "down": "下属", "self": "自评"}
     missing = "、".join(f"{group_name[k]}还差 {count} 人" for k, count in gaps.items())
     title, template = notice_text(row, "assignment", row.notice_templates.get("assignment_reminder", "").strip(),
-        subject=subject.name, end=row.end_at, 上级姓名=manager.name, 下属姓名=subject.name,
+        subject=subject.name, end=row.end_at, 截止日期=mail.assignment_deadline(db, row), 上级姓名=manager.name, 下属姓名=subject.name,
         指定链接=link_to("todo", subject.id, project=row.id))
     notify_assignment(db, row, subject.id, manager, key,
         "\n".join(filter(None, (f"请为{subject.name}指定评价人。", missing, template))),
