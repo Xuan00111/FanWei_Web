@@ -1,12 +1,14 @@
 import hashlib
+from base64 import urlsafe_b64encode
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -114,8 +116,10 @@ def discovery(client: httpx.Client):
     response = client.get(f"{settings.sso_issuer}/.well-known/openid-configuration")
     response.raise_for_status()
     metadata = response.json()
-    keys = ("authorization_endpoint", "token_endpoint", "userinfo_endpoint")
-    if metadata.get("issuer") != settings.sso_issuer or not all(str(metadata.get(k, "")).startswith("https://") for k in keys):
+    keys = ("authorization_endpoint", "token_endpoint", "userinfo_endpoint", "jwks_uri")
+    if (not isinstance(metadata, dict) or metadata.get("issuer") != settings.sso_issuer or
+            not all(isinstance(metadata.get(k), str) and metadata[k].startswith("https://")
+                    and urlsplit(metadata[k]).hostname for k in keys)):
         raise HTTPException(502, "OIDC 元数据不符合配置")
     return metadata
 
@@ -139,29 +143,99 @@ def notice_query(page: str, item: str, project: str = "") -> str:
     return urlencode(params)
 
 
+def close_previous(request, db):
+    value = request.cookies.get(COOKIE)
+    login = db.get(Login, sha(value)) if value else None
+    if login:
+        db.delete(login)
+        db.commit()
+
+
+def sign_in_error(status, message):
+    # Use local messages only. Never display provider data, codes or callback parameters.
+    response = HTMLResponse(
+        '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<title>登录提示 · 360 人才测评系统</title>'
+        '<main style="max-width:32rem;margin:12vh auto;padding:1.5rem;font:1rem/1.7 sans-serif;color:#203d57">'
+        '<h1>未完成登录</h1><p>' + message + '</p>'
+        '<a href="/api/auth/sso/start">重新登录</a>　<a href="/">返回首页</a></main></html>',
+        status_code=status, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    response.delete_cookie(COOKIE)
+    response.delete_cookie("assessment_sso")
+    return response
+
+
+def required_text(data, field):
+    value = data.get(field) if isinstance(data, dict) else None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(field)
+    return value
+
+
+def verified_subject(client, metadata, tokens, nonce, access_token):
+    raw = required_text(tokens, "id_token")
+    header = jwt.get_unverified_header(raw)
+    if header.get("alg") != "RS256":
+        raise ValueError("alg")
+    keys = client.get(metadata["jwks_uri"])
+    keys.raise_for_status()
+    keyset = keys.json()
+    if not isinstance(keyset, dict) or not isinstance(keyset.get("keys"), list):
+        raise ValueError("jwks")
+    matches = [k for k in keyset["keys"] if isinstance(k, dict) and k.get("kty") == "RSA"
+               and k.get("use", "sig") == "sig" and k.get("alg", "RS256") == "RS256"
+               and ("kid" not in header or k.get("kid") == header["kid"])]
+    if len(matches) != 1:
+        raise ValueError("kid")
+    key = jwt.PyJWK.from_dict(matches[0], algorithm="RS256")
+    claims = jwt.decode(raw, key=key, algorithms=["RS256"], issuer=settings.sso_issuer,
+                        audience=settings.sso_client_id,
+                        options={"require": ["iss", "aud", "sub", "exp", "iat", "nonce"]})
+    audience = claims["aud"]
+    multiple = isinstance(audience, list) and len(audience) > 1
+    if ("azp" in claims or multiple) and claims.get("azp") != settings.sso_client_id:
+        raise ValueError("azp")
+    if not secrets.compare_digest(required_text(claims, "nonce").encode(), nonce.encode()):
+        raise ValueError("nonce")
+    if "at_hash" in claims:
+        digest = hashlib.sha256(access_token.encode("ascii")).digest()[:16]
+        if not secrets.compare_digest(urlsafe_b64encode(digest).rstrip(b"=").decode(), required_text(claims, "at_hash")):
+            raise ValueError("at_hash")
+    return required_text(claims, "sub")
+
+
 @router.get("/sso/start")
-def start_sso(page: str = "", id: str = "", project: str = ""):
-    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
-    from base64 import urlsafe_b64encode
+def start_sso(request: Request, page: str = "", id: str = "", project: str = "", db: Session = Depends(database)):
+    close_previous(request, db)
+    state, verifier, nonce = (secrets.token_urlsafe(32) for _ in range(3))
     challenge = urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     try:
         with httpx.Client(timeout=10) as client:
             endpoint = discovery(client)["authorization_endpoint"]
+    except HTTPException as exc:
+        return sign_in_error(exc.status_code, "登录服务配置暂不可用，请联系平台管理员。")
     except (ValueError, httpx.HTTPError):
-        raise HTTPException(502, "无法读取泛微 OIDC 配置")
+        return sign_in_error(502, "无法连接登录服务，请稍后重试。")
     query = urlencode({"client_id": settings.sso_client_id, "response_type": "code",
         "redirect_uri": f"{settings.public_url}/api/auth/sso/callback", "scope": "openid profile",
-        "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
-    response = RedirectResponse(f"{endpoint}{'&' if '?' in endpoint else '?'}{query}")
+        "state": state, "nonce": nonce, "code_challenge": challenge, "code_challenge_method": "S256"})
+    response = RedirectResponse(f"{endpoint}{'&' if '?' in endpoint else '?'}{query}", headers={"Cache-Control": "no-store"})
     target = notice_query(page, id, project)
-    response.set_cookie("assessment_sso", f"{state}.{verifier}.{target}", httponly=True, secure=settings.secure_cookie, samesite="lax", max_age=300)
+    response.delete_cookie(COOKIE)
+    response.set_cookie("assessment_sso", f"{state}.{verifier}.{nonce}.{target}", httponly=True,
+                        secure=settings.secure_cookie, samesite="lax", max_age=300)
     return response
 
+
 @router.get("/sso/callback")
-def finish_sso(request: Request, code: str, state: str, db: Session = Depends(database)):
-    flow = request.cookies.get("assessment_sso", "").split(".", 2)
-    if len(flow) != 3 or not secrets.compare_digest(flow[0], state):
-        raise HTTPException(400, "SSO 状态已失效")
+def finish_sso(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(database)):
+    close_previous(request, db)
+    flow = request.cookies.get("assessment_sso", "").split(".", 3)
+    if len(flow) != 4 or not state or not secrets.compare_digest(flow[0].encode(), state.encode()):
+        return sign_in_error(400, "本次登录已失效，请重新登录。")
+    if error or not code:
+        return sign_in_error(400, "已取消登录或未获授权，请重新登录。")
     try:
         with httpx.Client(timeout=12) as client:
             metadata = discovery(client)
@@ -170,20 +244,25 @@ def finish_sso(request: Request, code: str, state: str, db: Session = Depends(da
                 "client_id": settings.sso_client_id, "client_secret": settings.sso_client_secret,
                 "redirect_uri": f"{settings.public_url}/api/auth/sso/callback", "code_verifier": flow[1]})
             response.raise_for_status()
-            token = response.json()["access_token"]
+            tokens = response.json()
+            token = required_text(tokens, "access_token")
+            subject = verified_subject(client, metadata, tokens, flow[2], token)
             identity = client.get(metadata["userinfo_endpoint"], headers={"Authorization": f"Bearer {token}"})
             identity.raise_for_status()
-            user_id = str(identity.json()[settings.sso_identity_claim])
-    except (ValueError, KeyError, httpx.HTTPError):
-        raise HTTPException(502, "泛微身份验证未完成")
+            profile = identity.json()
+            if required_text(profile, "sub") != subject:
+                raise ValueError("sub")
+            user_id = required_text(profile, settings.sso_identity_claim)
+    except (ValueError, KeyError, TypeError, OverflowError, jwt.PyJWTError, httpx.HTTPError, HTTPException):
+        return sign_in_error(502, "身份验证未通过，请重试。若仍无法登录，请联系平台管理员。")
     user = db.get(User, user_id)
     if user is None or not user.active:
-        raise HTTPException(403, "账号尚未映射到平台人员")
-    params = parse_qs(flow[2])
+        return sign_in_error(403, "此账号尚未关联在职人员，请联系平台管理员核对。")
+    params = parse_qs(flow[3])
     target = notice_query(params.get("page", [""])[0], params.get("id", [""])[0],
                           params.get("project", [""])[0])
     location = "/?" + target if target else "/"
-    response = RedirectResponse(location)
+    response = RedirectResponse(location, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     open_session(response, db, user)
     response.delete_cookie("assessment_sso")
     return response

@@ -1,11 +1,14 @@
 """Exercise the OA boundary with an isolated database and no external accounts."""
 
+import time
 import unittest
 from dataclasses import replace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -84,28 +87,120 @@ class PrototypeRoster(OASetup, unittest.TestCase):
 class OAIntegration(OASetup, unittest.TestCase):
     populate = staticmethod(seed)
 
-    def test_single_sign_on_restores_only_local_targets(self):
-        metadata = {"authorization_endpoint": "https://oa.example/authorize",
-                    "token_endpoint": "https://oa.example/token",
-                    "userinfo_endpoint": "https://oa.example/userinfo"}
-        with patch("app.platform.auth.discovery", return_value=metadata), patch("app.platform.auth.httpx.Client") as factory:
+    def sign_in(self, target=None, changes=None, profile=None, omit_token=False, cancel=False, wrong_key=False):
+        issuer = "https://login.example"
+        metadata = {"issuer": issuer, "authorization_endpoint": issuer + "/authorize",
+                    "token_endpoint": issuer + "/token", "userinfo_endpoint": issuer + "/userinfo",
+                    "jwks_uri": issuer + "/keys"}
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        published = rsa.generate_private_key(public_exponent=65537, key_size=2048) if wrong_key else key
+        jwk = jwt.algorithms.RSAAlgorithm.to_jwk(published.public_key(), as_dict=True)
+        with patch("app.platform.auth.settings", replace(settings, demo=True, secure_cookie=False,
+                   sso_issuer=issuer, sso_client_id="test", sso_identity_claim="userId")), \
+                patch("app.platform.auth.httpx.Client") as factory:
             provider = factory.return_value.__enter__.return_value
-            provider.post.return_value.json.return_value = {"access_token": "local-test"}
-            provider.get.return_value.json.return_value = {"sub": "manager-demo"}
-            for target in (
-                {"page": "todo", "id": "E.01+甲", "project": "p-1"},
-                {"page": "rel-hr", "id": "subject-one", "project": "demo-project"},
-                {"page": "survey", "id": "a" * 32},
-                {"page": "my-report", "id": "b" * 32},
-                {"page": "https://other.example", "id": "c" * 32},
-            ):
-                start = self.client.get("/api/auth/sso/start", params=target)
-                state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
-                result = self.client.get("/api/auth/sso/callback", params={"code": "test", "state": state})
-                location = urlsplit(result.headers["location"])
-                self.assertEqual((location.netloc, location.path), ("", "/"))
-                expected = {} if target["page"].startswith("https") else target
-                self.assertEqual({k: v[0] for k, v in parse_qs(location.query).items()}, expected)
+            payloads = {issuer + "/.well-known/openid-configuration": metadata,
+                        issuer + "/keys": {"keys": [dict(jwk, kid="test")]},
+                        issuer + "/userinfo": profile or {"sub": "sample", "userId": "manager-demo"}}
+            provider.get.side_effect = lambda url, **kwargs: httpx.Response(
+                200, json=payloads[url], request=httpx.Request("GET", url))
+            start = self.client.get("/api/auth/sso/start", params=target or {})
+            args = parse_qs(urlsplit(start.headers["location"]).query)
+            params = {"state": args["state"][0]}
+            if cancel:
+                params["error"] = "access_denied"
+            else:
+                params["code"] = "test"
+                claims = {"iss": issuer, "aud": "test", "sub": "sample", "iat": int(time.time()),
+                          "exp": int(time.time()) + 300, "nonce": args["nonce"][0], **(changes or {})}
+                tokens = {"access_token": "local-test"}
+                if not omit_token:
+                    tokens["id_token"] = jwt.encode(claims, key, algorithm="RS256", headers={"kid": "test"})
+                provider.post.return_value.json.return_value = tokens
+            return self.client.get("/api/auth/sso/callback", params=params)
+
+    def test_single_sign_on_restores_only_local_targets(self):
+        for target in (
+            {"page": "todo", "id": "E.01+甲", "project": "p-1"},
+            {"page": "rel-hr", "id": "subject-one", "project": "demo-project"},
+            {"page": "survey", "id": "a" * 32},
+            {"page": "my-report", "id": "b" * 32},
+            {"page": "https://other.example", "id": "c" * 32},
+        ):
+            result = self.sign_in(target)
+            self.assertEqual(result.status_code, 307)
+            self.assertEqual(self.client.get("/api/auth/me").json()["id"], "manager-demo")
+            location = urlsplit(result.headers["location"])
+            self.assertEqual((location.netloc, location.path), ("", "/"))
+            expected = {} if target["page"].startswith("https") else target
+            self.assertEqual({k: v[0] for k, v in parse_qs(location.query).items()}, expected)
+
+    def test_identity_must_match_signed_token_and_flow(self):
+        for changes in ({"iss": "https://other.example"}, {"aud": "other"}, {"exp": 1},
+                        {"nonce": "expired"}, {"sub": "different"}, {"azp": "other"},
+                        {"at_hash": "different"}, {"aud": ["test", "second"]}):
+            with self.subTest(fields=list(changes)):
+                self.assertEqual(self.sign_in(changes=changes).status_code, 502)
+                self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
+        self.assertEqual(self.sign_in(wrong_key=True).status_code, 502)
+        self.assertEqual(self.sign_in(omit_token=True).status_code, 502)
+        self.assertEqual(self.sign_in(profile={"sub": "sample", "userId": None}).status_code, 502)
+
+    def test_cancel_and_unmatched_switch_end_previous_session(self):
+        from app.core.models import Login
+        from app.platform.auth import sha
+        for options, status in (({"cancel": True}, 400),
+                                ({"profile": {"sub": "sample", "userId": "unmapped"}}, 403)):
+            self.login("hr-demo")
+            previous = sha(self.client.cookies.get("assessment_session"))
+            result = self.sign_in(**options)
+            self.assertEqual(result.status_code, status)
+            self.assertIn("重新登录", result.text)
+            self.assertNotIn("assessment_sso", self.client.cookies)
+            self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
+            with self.sessions() as db:
+                self.assertIsNone(db.get(Login, previous))
+        self.assertEqual(self.client.get("/api/auth/sso/callback").status_code, 400)
+
+    def test_sync_preserves_missing_fields_and_grants_but_respects_explicit_removal(self):
+        from app.core.db import timestamp
+        from app.core.models import Report
+        from app.platform.directory import DirectoryEntry
+        from app.platform.roster_sync import synchronize
+        from app.reports.grants import Grant, has_grant
+        self.login("admin-demo")
+        person = {"id": "subject-one", "name": "周明", "department": "生产管理部"}
+        def sync(row, daily=False):
+            with patch("app.platform.integrations.httpx.get", return_value=httpx.Response(
+                    200, json={"people": [row]}, request=httpx.Request("GET", "https://example.invalid/people"))):
+                if daily:
+                    with self.sessions() as db:
+                        self.assertEqual(synchronize(db, "daily", day="2026-12-21"), {"imported": 1})
+                else:
+                    self.client.post("/api/organization/sync").raise_for_status()
+
+        sync(dict(person, department_id="D01", position="工程师", manager_id="manager-demo"))
+        with self.sessions.begin() as db:
+            report = Report(project_id="demo-project", subject_id="subject-one", version=1,
+                            status="published", content={}, score={}, source="test")
+            db.add(report)
+            db.flush()
+            db.add(Grant(report_id=report.id, recipient_id="manager-demo", recipient_type="manager",
+                         status="active", granted_by="hr-demo", granted_at=timestamp()))
+        for daily in (False, True):
+            sync(person, daily)
+            with self.sessions() as db:
+                entry = db.get(DirectoryEntry, "subject-one")
+                self.assertEqual((entry.position, entry.department_id), ("工程师", "D01"))
+                self.assertEqual(db.get(User, "subject-one").manager_id, "manager-demo")
+                self.assertTrue(has_grant(db, report, "manager-demo"))
+        sync(dict(person, manager_id=None))
+        sync(dict(person, manager_id="manager-demo"))
+        with self.sessions() as db:
+            self.assertEqual(db.get(Grant, (report.id, "manager-demo")).status, "revoked")
+        sync(dict(person, department_id="D02"))
+        with self.sessions() as db:
+            self.assertIsNone(db.get(User, "subject-one").manager_id)
 
     def test_submit_resend_and_withdraw_are_scoped_by_attempt(self):
         self.login("hr-demo")

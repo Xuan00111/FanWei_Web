@@ -19,6 +19,11 @@ export async function render(ctx){
   const matrix=await request('/roles')
   const rows=[...people.values()],keys=Object.keys(matrix)
   const list=keys.map(k=>rows.filter(u=>u.role===k).length)
+  const managers=new Set(rows.filter(u=>u.active&&u.manager_id).map(u=>u.manager_id))
+  const pending=admin?rows.filter(u=>u.active&&u.role==='employee'&&managers.has(u.id)):[]
+  const review=pending.length?note('有 '+pending.length+' 位直属上级尚无指定评价人的权限。请核对汇报关系，确认后点击姓名授予主管角色。'+
+    pending.slice(0,8).map(u=>link(u.name,'people',u.id,'','btn subtle')).join(' ')+
+    (pending.length>8?' 其余人员见下方“待核对主管”标记。':'')):''
   const all=uniq(Object.values(matrix).flat())
   const overview=stats(...keys.map((k,i)=>metric(roles[k],list[i],'人',icons[i],tones[i])))
   action('roleMatrix',()=>{
@@ -73,14 +78,14 @@ export async function render(ctx){
       (!f.department||f.department===u.department)&&has(f.keyword,u.name,u.id,u.employee_no,u.department,u.position)),
     show=>table(['姓名 / 工号','部门','岗位','层级','状态','平台角色','数据范围','操作'],show.map(u=>[
       b(e(u.name),'personPermissions',u.id,'subtle adm-name')+'<small>'+e([u.employee_no,u.id].filter(Boolean).join('　·　'))+'</small>',
-      e(u.department),e(u.position||'—'),e(u.level||'—'),status(u),e(roles[u.role]),e(scopes[u.role]),
+      e(u.department),e(u.position||'—'),e(u.level||'—'),status(u),e(roles[u.role])+(pending.includes(u)?badge("待核对主管"):""),e(scopes[u.role]),
       (admin?link(u.id===ctx.user.id?'角色详情':'角色授权','people',u.id,'','btn subtle')+'<i class="adm-divider"></i>':'')+
         b(admin?'导出限制':'详情','personPermissions',u.id,'subtle')
     ]),'没有符合条件的人员。','keep adm-users'),found=>{main.querySelector('.s-heading .s-count').textContent=found.length})
     if(id)main.querySelector('[data-person-entry]').click()
     else if(admin&&query.get('action')==='officers')main.querySelector('[data-act=manageOfficers]').click()
   }
-  return heading+overview+sec('人员权限 '+count(rows.length),ico('org')+' 账号与部门信息来自组织名册')+
+  return heading+overview+review+sec('人员权限 '+count(rows.length),ico('org')+' 账号与部门信息来自组织名册')+
     filters(search('keyword','姓名、工号、账号、部门或岗位')+selectAll('department','部门',Object.fromEntries(departments))+
       selectAll('role','角色',roles)+selectAll('state','状态',{true:'在职',false:'停用'}))+listHost+
     (id?b('查看用户','personPermissions',id,'',' hidden data-person-entry'):'')

@@ -156,3 +156,27 @@ test('电脑端报告记录按结果筛选，草稿生成入口保留跨页勾�
   await btn(page,'清空选择').click()
   await expect(btn(page,'批量生成所选报告')).toBeDisabled()
 })
+
+test('管理员从主管待核对提示进入人员详情，确认授权后提示消失',async({page})=>{
+  await open(page,'users','u14')
+  const endpoint='/api/people/u1/role'
+  expect((await page.request.put(endpoint+'?role=employee&expected_role=manager')).ok()).toBeTruthy()
+  try{
+    await page.reload()
+    const review=page.locator('.adm-note a[href="?page=people&id=u1"]')
+    await expect(review).toHaveAttribute('href','?page=people&id=u1')
+    await review.click()
+    const role=page.locator('dialog [name=personRole]')
+    await expect(role).toHaveValue('employee')
+    await role.selectOption('manager')
+    page.once('dialog',d=>d.accept())
+    const saved=page.waitForResponse(r=>r.url().includes(endpoint)&&r.request().method()==='PUT')
+    await btn(page,'保存角色').click()
+    expect((await saved).ok()).toBeTruthy()
+    await page.goto('/?page=users')
+    await expect(page.locator('main')).toContainText('人员权限')
+    await expect(page.locator('.adm-note a[href="?page=people&id=u1"]')).toHaveCount(0)
+  }finally{
+    await page.request.put(endpoint+'?role=manager')
+  }
+})

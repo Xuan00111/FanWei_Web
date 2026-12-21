@@ -73,7 +73,9 @@ def apply_rows(db, rows, operator, previous=None):
     for row in rows:
         if previous is None or row.id not in previous or "manager_id" in row.model_fields_set:
             hierarchy[row.id] = row.manager_id
-        elif previous[row.id]["department"] != row.department:
+        elif (previous[row.id]["department"] != row.department or
+              (row.department_id and previous[row.id]["department_id"] != row.department_id)):
+            # Do not carry an unconfirmed reporting line across a department transfer.
             hierarchy[row.id] = None
     for row in rows:
         seen, person = set(), row.id
@@ -157,7 +159,7 @@ def synchronize(db, operator, rows=None, day=None, expected_revision=None):
         if current != baseline or (expected_revision is not None and expected_revision != (current or "initial")):
             raise HTTPException(409, "拉取期间组织数据已变化，请重新同步")
         before = snapshot(db)
-        apply_rows(db, rows, operator if not day else None, before if source == "import" else None)
+        apply_rows(db, rows, operator if not day else None, before)
         batch.counts, batch.changes = differences(rows, before, snapshot(db))
         if batch.changes:
             reconcile(db, operator)
