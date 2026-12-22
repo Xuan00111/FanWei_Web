@@ -210,6 +210,47 @@ class InternalChecks(unittest.TestCase):
             self.assertEqual(db.get(User,"test-6").role,"employee")
             self.assertIsNone(db.get(ac.Account,"test-6").approved_at)
 
+    def test_shared_manager_peers(self):
+        for n in range(2, 6):
+            self.activate(n)
+        self.login(self.other, "T002")
+        bank = self.call("/banks", {"name": "互评题本", "unified": True, "items": [
+            {"id": "q1", "dimension": "沟通", "prompt": "及时同步工作进展。"}]}, 201, self.other)
+        project = self.call("/projects", {
+            "name": "跨部门平级互评", "bank_id": bank["id"], "participants": ["test-2", "test-3"],
+            "end_at": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+            "rules": {"relation_min": {"up": 1, "down": 0, "peer": 1}},
+        }, 201, self.other)
+        path = "/projects/" + project["id"]
+        self.call(path + "/publish", client=self.other)
+        # Test-2 and test-3 report to test-1. Test-5 joins them only after publication.
+        with SessionLocal.begin() as db:
+            db.get(User, "test-5").manager_id = "test-1"
+        for subject, peer in (("test-2", "test-3"), ("test-3", "test-2")):
+            url = path + "/relations/" + subject
+            data = self.call(url, method="GET")
+            candidates = {p["id"]: p for p in data["candidates"]}
+            self.assertNotIn("test-5", candidates)
+            self.assertEqual(candidates[peer]["org_relation"], "peer")
+            self.assertTrue(candidates[peer]["can_peer"])
+            self.assertFalse(candidates[peer]["can_down"])
+            for relation in ("peer", "up", "down"):
+                rows = self.call(url + "/candidates?relation=" + relation, method="GET")["items"]
+                self.assertEqual(next(p["selectable"] for p in rows if p["id"] == peer), relation == "peer")
+            fixed = data["assignments"]
+            self.call(url, {"assignments": fixed + [{"rater_id": peer, "relation": "down"}]}, 403, method="PUT")
+            self.call(url, {"assignments": fixed + [{"rater_id": "test-5", "relation": "peer"}]}, 403, method="PUT")
+            choices = fixed + [{"rater_id": peer, "relation": "peer"}]
+            self.call(url + "?submit=false", {"assignments": choices}, method="PUT")
+            self.assertEqual(self.call(url, {"assignments": choices}, method="PUT")["review"], "review")
+            if subject == "test-2":
+                with SessionLocal.begin() as db:
+                    db.get(User, peer).manager_id = None
+                self.call(url + "/approve", status=409, client=self.other)
+                with SessionLocal.begin() as db:
+                    db.get(User, peer).manager_id = "test-1"
+            self.assertEqual(self.call(url + "/approve", client=self.other)["review"], "approved")
+
     def test_cross_department_project(self):
         for n in range(2,6):
             self.activate(n)
@@ -229,18 +270,27 @@ class InternalChecks(unittest.TestCase):
         with SessionLocal() as db:
             current=roster(db)
             self.assertTrue(permitted(current,"test-5","test-3","test-2"))
-            self.assertFalse(permitted(current,"test-5","test-4","test-2"))
+            self.assertTrue(permitted(current,"test-5","test-4","test-2", "peer"))
+            self.assertFalse(permitted(current,"test-5","test-4","test-2", "down"))
             self.assertTrue(all(job.payload["channel"]=="inbox" for job in db.scalars(select(Delivery))))
         manager = TestClient(app)
         self.login(manager,"T003")
         url=path+"/relations/test-5"
+        candidates = {p["id"]: p for p in self.call(url, client=manager, method="GET")["candidates"]}
+        self.assertTrue(candidates["test-4"]["can_peer"])
+        self.assertFalse(candidates["test-4"]["can_down"])
         assignments=[{"rater_id":"test-5","relation":"self"},{"rater_id":"test-3","relation":"up"}]
-        self.call(url,{"assignments":assignments+[{"rater_id":"test-4","relation":"peer"}]},403,manager,"PUT")
+        self.call(url,{"assignments":assignments+[{"rater_id":"test-2","relation":"peer"}]},403,manager,"PUT")
+        self.call(url,{"assignments":assignments+[{"rater_id":"test-4","relation":"down"}]},403,manager,"PUT")
+        assignments.append({"rater_id":"test-4","relation":"peer"})
         self.call(url,{"assignments":assignments},200,manager,"PUT")
-        self.assertEqual(hr(path+"/issue")["queued"],2)
+        self.assertEqual(hr(path+"/issue")["queued"],3)
         employee = TestClient(app)
         self.login(employee,"T005")
-        for client,score in [(manager,4),(employee,3)]:
+        peer = TestClient(app)
+        self.addCleanup(peer.close)
+        self.login(peer, "T004")
+        for client,score in [(manager,4),(employee,3),(peer,5)]:
             task = next(entry for entry in client.get("/api/tasks").json() if entry["project_id"]==project["id"])
             target = "/tasks/"+task["id"]
             self.call(target, status=404, client=manager if client==employee else employee, method="GET")

@@ -57,7 +57,11 @@ export type CurrentUser = Person & {
   user_id: string
   roles: string[]
   permissions: string[]
-  scope: { assignment: 'all' | 'direct' | 'none'; cross_department: 'disabled' | 'synthetic_only' | 'direct_manager' }
+  scope: {
+    assignment: 'all' | 'direct' | 'none'
+    cross_department: 'disabled' | 'synthetic_only' | 'direct_manager'
+    cross_department_peers?: 'same_manager'
+  }
   synced_at: string | null
   org_snapshot_id: string | null
 }
