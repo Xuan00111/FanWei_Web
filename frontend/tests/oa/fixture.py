@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import secrets
+import ssl
+import httpx
 import sys
 import tempfile
 import threading
@@ -45,8 +47,10 @@ def run(folder):
     for name in list(os.environ):
         if name.startswith(("DATABASE_", "OA_", "AI_", "SSO_", "BOOTSTRAP_", "MAIL_", "SMTP_")):
             del os.environ[name]
+    exchange = "--token" in sys.argv
     os.environ.update(DATABASE_URL="sqlite:///" + (folder / "test.sqlite3").as_posix(), DEMO_MODE="false",
-                      COOKIE_SECURE="true", PUBLIC_URL=app_url, OA_JWT_ENABLED="true",
+                      COOKIE_SECURE="true", PUBLIC_URL=app_url, OA_JWT_ENABLED=str(not exchange),
+                      OA_TOKEN_ENABLED=str(exchange), OA_TOKEN_SECRET=secrets.token_urlsafe(32),
                       OA_ENTRY_URL=f"https://localhost:{port}/launch", OA_JWT_KEY=secrets.token_hex(32),
                       OA_OP_CODE="test", OA_OP_COCODE="org")
     sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend/tests")]
@@ -68,9 +72,21 @@ def run(folder):
                       STARTTIME=datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S"),
                       EXPIRETIMEBYMINUTES=1)
         params = {k:request.query_params.get(k,"") for k in ("page","id","project","device")}
-        params["JWT_OBJ"] = jwt.encode(claims, settings.oa_jwt_key, algorithm="HS256")
+        endpoint = "jwt"
+        if exchange:
+            with httpx.Client(verify=ssl.create_default_context(cafile=str(crt)), trust_env=False) as client:
+                response = client.post(app_url + "/api/auth/sso/token",
+                                       headers={"Authorization": "Bearer " + settings.oa_token_secret},
+                                       json={"employee_no": "0007", **params})
+                response.raise_for_status()
+            endpoint = "token/login"
+            if response.json()["login_url"] != app_url + "/api/auth/sso/" + endpoint:
+                raise ValueError("unexpected destination")
+            params = {"token": response.json()["token"]}
+        else:
+            params["JWT_OBJ"] = jwt.encode(claims, settings.oa_jwt_key, algorithm="HS256")
         inputs = "".join(f'<input type="hidden" name="{k}" value="{html.escape(v)}">' for k,v in params.items())
-        return HTMLResponse(f'<form action="{app_url}/api/auth/sso/jwt" method="post">{inputs}</form>'
+        return HTMLResponse(f'<form action="{app_url}/api/auth/sso/{endpoint}" method="post">{inputs}</form>'
                             '<script>document.forms[0].submit()</script>', headers={"Cache-Control":"no-store"})
 
     app.mount("/", StaticFiles(directory=ROOT / "frontend/dist", html=True))

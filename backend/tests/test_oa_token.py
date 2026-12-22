@@ -1,15 +1,22 @@
 """Local-only acceptance for OA service issuance and cross-origin browser handoff."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 import secrets
+from tempfile import TemporaryDirectory
+from threading import Barrier
 from dataclasses import replace
 from unittest import TestCase
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
 
 from test_oa import OASetup, app, seed
 from app.core.config import settings
-from app.core.models import EmployeeProfile, Login, User
+from app.core.db import Base
+from app.core.models import Audit, EmployeeProfile, Login, User
+from app.demo.prototype import DIRECTORY_MARKER
 from app.platform import oa_token, oa_login
 
 ISSUE = "/api/auth/sso/token"
@@ -102,6 +109,38 @@ class TokenLogin(OASetup, TestCase):
         with self.sessions.begin() as db:
             db.get(EmployeeProfile,"rater-demo").employee_no = "0008"
         self.assertEqual(self.login_token(raw).status_code,401)
+
+    def test_startup_rejects_trial_data(self):
+        with self.sessions.begin() as db:
+            db.add(Audit(actor="demo", action=DIRECTORY_MARKER, reference="prototype-1217"))
+        with patch("app.main.settings", self.cfg), patch("app.main.SessionLocal", self.sessions), \
+                patch("app.main.engine", self.sessions.kw["bind"]):
+            with self.assertRaisesRegex(RuntimeError, "禁止将演示库直接接入 OA"):
+                with TestClient(app):
+                    self.fail("trial data accepted")
+
+    def test_two_workers_only_one_redemption(self):
+        with TemporaryDirectory() as folder:
+            engine = create_engine("sqlite:///" + (Path(folder) / "worker.db").as_posix())
+            try:
+                Base.metadata.create_all(engine)
+                sessions = sessionmaker(engine)
+                with sessions.begin() as db:
+                    db.add(User(id="sample", name="示例", department="示例", role="employee"))
+                    db.flush()
+                    db.add(EmployeeProfile(user_id="sample", employee_no="0007"))
+                with sessions() as db:
+                    raw = oa_token.issue(db, "0007", "/")
+                barrier = Barrier(2)
+                def redeem():
+                    with sessions.begin() as db:
+                        barrier.wait(timeout=5)
+                        return oa_token.redeem(db, raw) is not None
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    results = [pool.submit(redeem) for _ in range(2)]
+                    self.assertEqual(sum(task.result() for task in results), 1)
+            finally:
+                engine.dispose()
 
     def test_configuration(self):
         self.assertTrue(oa_login.ready(self.cfg))

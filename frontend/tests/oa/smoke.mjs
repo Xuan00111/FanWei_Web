@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import assert from 'node:assert/strict'
 import {fileURLToPath} from 'node:url'
 
-const child=spawn(process.env.SENDEX_PYTHON||'python',[fileURLToPath(new URL('./fixture.py',import.meta.url))],
+const child=spawn(process.env.SENDEX_PYTHON||'python',[fileURLToPath(new URL('./fixture.py',import.meta.url)),...process.argv.slice(2)],
   {stdio:['pipe','pipe','inherit'],windowsHide:true})
 const done=once(child,'exit')
 let browser
@@ -16,6 +16,8 @@ try{
     const mobile=device==='mobile'
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:mobile?{width:390,height:844}:{width:1440,height:960}})
     const page=await context.newPage()
+    const urls=[]
+    page.on('request',req=>urls.push(req.url()))
     const path=mobile?'/mobile.html':'/'
     const dest=new URL(links[device])
     const query='?page=survey&id='+dest.searchParams.get('id')
@@ -28,6 +30,12 @@ try{
       }
       await page.getByText('开始作答',{exact:true}).waitFor({timeout:9000})
       assert.equal(page.url(),links.root+path+query)
+      assert.ok(!urls.some(url=>/[?&](token|jwt_obj)=/i.test(url)))
+      if(process.argv.includes('--token')){
+        assert.ok(urls.includes(links.root+'/api/auth/sso/token/login'))
+        assert.ok(!urls.includes(links.root+'/api/auth/sso/token'))
+      }
+      urls.length=0
       const response=await context.request.get(links.root+'/api/auth/me')
       assert.equal((await response.json()).id,'rater-demo')
       console.log(device,useLink?'OA notification':'login button','-> correct account and survey')

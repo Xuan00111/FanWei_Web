@@ -27,7 +27,7 @@ sudo python3 update.py --apply
 curl -fsS http://127.0.0.1:8000/api/health
 ```
 
-记录脚本打印的 backup- 前缀目录名。脚本短暂停服，切换 api/app、api/VERSION 和 web，启动后检查本机健康接口。普通切换错误或健康检查失败会尝试恢复原文件并重新启动。脚本不替换 service.env、Nginx、虚拟环境及数据库。应用启动会创建缺失的表，包含登录票据去重表 oa_used_tickets。预检和升级均不调用 OA。若服务已配置外部渠道，服务重启后会继续执行现有队列，请在升级前核查。
+记录脚本打印的 backup- 前缀目录名。脚本短暂停服，切换 api/app、api/VERSION 和 web，启动后检查本机健康接口。普通切换错误或健康检查失败会尝试恢复原文件并重新启动。脚本不替换 service.env、Nginx、虚拟环境及数据库。应用启动会创建缺失的表，包含 JWT 去重表 oa_used_tickets 和一次性票据表 oa_login_tickets。预检和升级均不调用 OA。若服务已配置外部渠道，服务重启后会继续执行现有队列，请在升级前核查。
 
 确认原站点电脑端和 /mobile.html 均能打开。现有试用站点升级后仍为试用模式。
 
@@ -36,9 +36,34 @@ curl -fsS http://127.0.0.1:8000/api/health
 - 最新实达配置尚未现场验证。建议保留原试用数据库，在独立业务数据库联调。严禁将含演示人员的数据库切换为真实 OA。保留原服务配置备份。首次业务启动用经授权的管理员工号作为 BOOTSTRAP_ADMIN_ID，按文本保留前导零。仅在空库初始化，已有管理员时不会自动改绑。初始化核对后移除该启动项。
 - 按 oa.env.example 将已确认字段逐项写入仅限维护人员可读的 /etc/sendex360/service.env。设置独立 DATABASE_URL、DEMO_MODE=false、COOKIE_SECURE=true、PUBLIC_URL 为正式 HTTPS 根地址，关闭 OA_DAILY_SYNC，保留邮件模拟开关。确保旧的 OA_DELIVERY_URL 不会投递到其他系统。切勿把模板直接覆盖到配置文件。
 - 原试用站点含 Nginx Basic Auth。保留试用环境隔离。正式入口要由运维确认使用 OA 访问策略，避免再弹试用密码。保留 HTTPS、/api/ 反代、关闭接口访问日志和请求体记录，确认演示接口禁用后再开放业务站点。使用顶层浏览器导航，避免跨站 iframe。变更 Nginx 前先备份并运行 nginx -t。
-- 先配置 OA_JWT_ENABLED=true 及对应字段。收到 E9 注册材料并确认目标环境后再设 OA_E9_ENABLED=true。配置生效需重启 sendex360。错误配置会阻止服务启动。开关启用后请核实 /api/auth/capabilities 返回 demo=false、sso=true。模拟端点及本地测试服务器不在升级包内。
+- 按下文选择 Token 换票或原 JWT 登录，两个登录开关不能同时开启。收到 E9 注册材料并确认目标环境后再设 OA_E9_ENABLED=true。配置生效需重启 sendex360。错误配置会阻止服务启动。开关启用后请核实 /api/auth/capabilities 返回 demo=false、sso=true。模拟端点及本地测试服务器不在升级包内。
 
-### 单点登录约定，待实达确认
+### 推荐联调方式，OA 后台按工号换票
+
+1. 设置 OA_TOKEN_ENABLED=true、OA_JWT_ENABLED=false。OA_ENTRY_URL 填 OA 已登录用户访问的 HTTPS 发起页地址。该页负责取当前会话工号、调用换票接口并输出自动提交表单。若电脑和手机使用不同域名，请先协调到同一个发起页。禁止放开任意来源。
+2. 由维护人员使用密钥管理工具生成独立 32 字节随机值，按无填充 Base64URL 编码为 43 字符。仅写入测评后台 OA_TOKEN_SECRET 和 OA 后台密钥存储，通过安全渠道交接。不要使用 JWT、消息应用、员工或服务器的密码。双方同步轮换，切换前停发并等已有票据过期。
+3. 原试用版反代会清空 Authorization，且 Basic Auth 占用该请求头。请保留试用环境原配置，在独立业务站点上为换票路径单独转发认证头，仅允许 OA 后台出口访问换票接口。以下示例放入业务 HTTPS server，结合实际代理地址、出口限制和限速规则审核。只对服务器换票入口限制 OA 出口，浏览器登录入口沿用业务站点 /api/ 转发。不得将试用环境直接解除保护。
+
+```nginx
+location = /api/auth/sso/token {
+    # 在此添加经核对的 OA 出口 allow 规则，保留最后的 deny all
+    deny all;
+    access_log off;
+    client_max_body_size 4k;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Authorization $http_authorization;
+    proxy_pass http://127.0.0.1:8000;
+}
+```
+
+4. 换票使用 HTTPS POST /api/auth/sso/token，Authorization 为 Bearer 加空格和专用凭据。OA 后台只从已认证会话获取 employee_no，按字符串保留前导零。JSON 示例为 `{"employee_no":"0007","device":"mobile"}`。由消息入口进入时将 device、page、id、project 原样传入，缺省进入电脑首页。200 响应包含 token、expires_in（60 秒）和固定 login_url。禁止缓存和记录请求头、表单、返回体。接口不接受浏览器 Origin 或查询参数。
+5. OA 发起页在顶层浏览器通过 application/x-www-form-urlencoded 表单 POST 至预先核验的 PUBLIC_URL 加 /api/auth/sso/token/login，只有 token 一项。浏览器必须发送与 OA_ENTRY_URL 同源的 Origin，不要用 iframe 或把凭证拼入 URL。成功为 303，签发 8 小时站内会话。若 401 请重新从 OA 获取新票，403 请核对工号、来源和出口白名单，503 请先核对开关。数据库仅存票据摘要，登录时复核账号与工号。开关切换后需重新登录。
+6. 本地在 backend 运行 python -m unittest discover -s tests -p test_oa_token.py。frontend 构建后用 node tests/oa/smoke.mjs --token 模拟换票，去掉 --token 则验证原 JWT 方式。仅使用合成数据，SENDEX_PYTHON 应为已安装后端依赖的 Python，PLAYWRIGHT_CHANNEL 可指定 msedge。上线前另需在真实 OA 电脑和手机端核对跳转与消息回执。
+
+### 备选方式，原 JWT 单点登录
+
+选择原方案时设置 OA_JWT_ENABLED=true、OA_TOKEN_ENABLED=false。
 
 测评系统入口为正式域名下的 /api/auth/sso/jwt。当前按 OA 页面从 OA_ENTRY_URL 同源、以浏览器表单 POST 提交 application/x-www-form-urlencoded 实现，须有匹配的 Origin。签名票据仅放在表单 JWT_OBJ 中。不要把票据拼入 URL。OA_ENTRY_URL 指向 OA 端签发并跳转的页面，不能填测评站点回调地址。
 
