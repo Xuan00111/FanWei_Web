@@ -19,7 +19,7 @@ from app.core.models import Login, Report, User
 from app.core.common import get_or_404, require_project_staff
 
 router = APIRouter(prefix="/auth", tags=["identity"])
-COOKIE = "assessment_session"
+COOKIE = "sendex_internal_session" if settings.internal else "assessment_session"
 
 def sha(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
@@ -30,6 +30,10 @@ def current_user(request: Request, db: Session = Depends(database)) -> User:
     user = db.get(User, login.user_id) if login and login.expires_at > timestamp() else None
     if user is None or not user.active:
         raise HTTPException(401, "请登录")
+    if settings.internal:
+        from app.platform.accounts import usable
+        if not usable(db, user.id):
+            raise HTTPException(401, "请重新登录")
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
         expected = urlsplit(settings.public_url).netloc
@@ -71,11 +75,13 @@ def open_session(response: Response, db: Session, user: User):
 
 @router.get("/capabilities")
 def capabilities():
+    if settings.internal:
+        return {"demo": False, "sso": False, "internal": True}
     return {"demo": settings.demo, "sso": bool(settings.sso_issuer and settings.sso_client_id)}
 
 @router.get("/demo-users")
 def demo_users(db: Session = Depends(database)):
-    if not settings.demo:
+    if settings.internal or not settings.demo:
         raise HTTPException(404)
     users = list(db.scalars(select(User).where(User.active.is_(True)).order_by(User.id)))
     if prototype_directory(db):
@@ -89,7 +95,7 @@ def demo_users(db: Session = Depends(database)):
 
 @router.post("/demo/{user_id}")
 def demo_login(user_id: str, response: Response, db: Session = Depends(database)):
-    if not settings.demo:
+    if settings.internal or not settings.demo:
         raise HTTPException(404)
     user = db.get(User, user_id)
     if user is None or not user.active:
@@ -207,6 +213,8 @@ def verified_subject(client, metadata, tokens, nonce, access_token):
 
 @router.get("/sso/start")
 def start_sso(request: Request, page: str = "", id: str = "", project: str = "", db: Session = Depends(database)):
+    if settings.internal:
+        raise HTTPException(404)
     close_previous(request, db)
     state, verifier, nonce = (secrets.token_urlsafe(32) for _ in range(3))
     challenge = urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
@@ -230,6 +238,8 @@ def start_sso(request: Request, page: str = "", id: str = "", project: str = "",
 
 @router.get("/sso/callback")
 def finish_sso(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(database)):
+    if settings.internal:
+        raise HTTPException(404)
     close_previous(request, db)
     flow = request.cookies.get("assessment_sso", "").split(".", 3)
     if len(flow) != 4 or not state or not secrets.compare_digest(flow[0].encode(), state.encode()):

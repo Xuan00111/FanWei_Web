@@ -25,3 +25,14 @@ test('名册有歧义时拒绝导入，保留真实行号', () => {
   assert.throws(()=>parseRoster([{rows:[head,person]}, {rows:[head,person]}]),/一张/)
   assert.throws(()=>parse(head),/5000/)
 })
+
+test('内部版扩展组织字段，保留分段工号及跨部门主管，拒绝重复工号',()=>{
+  const columns=[...head,'地区','组','职务','英文名']
+  const row=[...person,'总部','销售一组','部员','Taylor']
+  const manager=['mgr','主管','总办','1.0.0']
+  const result=parseRoster([{rows:[columns,row,manager]}],true)
+  assert.equal(result.records[0].team_name,'销售一组')
+  assert.equal(result.records[1].employee_no,'1.0.0')
+  assert.throws(()=>parseRoster([{rows:[columns,row,[],['b','乙','部门','001']]}],true),/第 4 行与第 2 行的工号重复/)
+  assert.throws(()=>parse(columns,row),/不支持/)
+})

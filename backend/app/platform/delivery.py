@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.core.common import locked_project, project_staff, reviewers
+from app.core.config import settings
 from app.reports import grants
 from app.reports import reader_plans
 from app.core.db import SessionLocal, timestamp, identifier
@@ -16,6 +17,8 @@ from app.platform.notice_text import notice_text
 from app.core.models import Delivery, Participant, Project, Report, Task, User
 
 def _enqueue_once(db, key, kind, recipient, payload):
+    if settings.internal and kind != "email" and payload.get("channel") != "off":
+        payload = {**payload, "channel": "inbox"}
     if db.get(Delivery, key) is not None:
         return False
     try:

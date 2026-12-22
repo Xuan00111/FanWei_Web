@@ -6,7 +6,8 @@ import {officerPanel} from './officers.js'
 
 const changes={added:'新增',changed:'变更',disabled:'停用',restored:'恢复',unchanged:'未变化'}
 const fields={name:'姓名',active:'在职状态',department:'部门',department_id:'部门编号',parent_id:'上级部门',
-  position:'岗位',employee_no:'工号',level:'职级',manager_id:'直属上级',email:'企业邮箱'}
+  position:'岗位',employee_no:'工号',level:'职级',manager_id:'直属上级',email:'企业邮箱',
+  region:'地区',team_name:'组',job_title:'职务',english_name:'英文名'}
 const sources={daily:'定时同步',manual:'手动同步',import:'文件导入'}
 const states={running:'处理中',success:'已完成',failed:'失败'}
 const status=u=>`<span class="ct-dot ${u.active?'on':''}">${u.active?'在职':'停用'}</span>`
@@ -31,7 +32,7 @@ function buildTree(units,rows){
   return {tree,roots}
 }
 function rosterImport(ctx){
-  const {d,save,report,close}=modal(ctx,'导入员工花名册',`<p class="s-help">请先替换模板中的 10 名示例员工。人员 ID、姓名和部门必填，直属上级一栏填写对应人员 ID。选填列留空沿用原值，职级不会授予系统权限。</p>
+  const {d,save,report,close}=modal(ctx,'导入员工花名册',`<p class="s-help">请先替换模板中的 10 名示例员工。人员 ID、姓名和部门必填，直属上级一栏填写对应人员 ID。选填列留空沿用原值，职级不会授予系统权限。${ctx.flags.internal?'新增人员须填写唯一工号，可加地区、组、职务和英文名。导入后请到账号管理核准并邀请。':''}</p>
     <div class="s-tools">${template('roster','下载花名册模板')}<input type="file" id="rosterFile" aria-label="员工花名册" accept=".xlsx,.xls,.csv,.json"></div>
     <div id="rosterPreview" hidden></div>`,submit('预检并导入花名册'),true)
   const box=d.querySelector('#rosterPreview'),file=d.querySelector('#rosterFile'),btn=d.querySelector('[data-save]')
@@ -41,7 +42,7 @@ function rosterImport(ctx){
     const source=file.files[0]
     if(!source)throw Error('请先选择 Excel、CSV 或 JSON 花名册。')
     if(!ready||ready.file!==source){
-      const {records,lines}=await readRoster(source)
+      const {records,lines}=await readRoster(source,ctx.flags.internal)
       let plan
       try{plan=await request('/organization/import-preview','POST',records)}
       catch(err){throw rosterHint(err,lines)}
@@ -49,9 +50,12 @@ function rosterImport(ctx){
       const summary='共 '+records.length+' 人　'+breakdown(plan.counts)
       ready={records,file:source,revision:plan.revision,summary}
       box.innerHTML=sec('导入前核对')+'<p>'+e(summary)+'。尚未写入。</p>'+
+        (plan.offline_only?.length?'<p>有 '+plan.offline_only.length+' 人缺少邮箱或共用邮箱，须使用线下码。共用地址的原验证将失效。</p>':'')+
+        (ctx.flags.internal&&plan.counts.disabled?'<p>离职人员的登录、权限和未使用凭证将立即撤销。复职后须重新授权。</p>':'')+
         (records.length>20?'<small>以下预览前 20 人</small>':'')+
-        table(['人员 ID','姓名','部门','岗位','直属上级 ID','状态'],records.slice(0,20).map(u=>
-          [e(u.id),e(u.name),e(u.department),e(u.position||'—'),e(u.manager_id||'—'),u.active==null?'未填':u.active?'在职':'停用']),'','keep')
+        table(['人员 ID','姓名',...(ctx.flags.internal?['工号','邮箱']:[]),'部门','岗位','直属上级 ID','状态'],records.slice(0,20).map(u=>
+          [e(u.id),e(u.name),...(ctx.flags.internal?[e(u.employee_no||'—'),e(u.email||'—')]:[]),
+          e(u.department),e(u.position||'—'),e(u.manager_id||'—'),u.active==null?'未填':u.active?'在职':'停用']),'','keep')
       box.hidden=false;btn.textContent='确认导入';return
     }
     if(!confirm(ready.summary+'。确认导入这批人员记录？'))return
@@ -180,8 +184,8 @@ export async function people(ctx){
     }
     if(ctx.id&&users.has(ctx.id)&&!batch)personDetail(ctx.id)
   }
-  return `<div class="s-strip ct-source"><span class="s-symbol">${ico('org')}</span><div><div class="s-tools"><b>泛微 OA</b>${b(ico('audit')+' 同步记录','syncLog','','subtle')}</div>
-    <div class="s-tools"><small>每日 00:00 自动同步 · ${online?'已启用':'未启用'}</small>${b('OA 维护字段','oaFields','','subtle')}</div></div>
+  return `<div class="s-strip ct-source"><span class="s-symbol">${ico('org')}</span><div><div class="s-tools"><b>${ctx.flags.internal?'内部花名册':'泛微 OA'}</b>${b(ico('audit')+' 同步记录','syncLog','','subtle')}</div>
+    <div class="s-tools">${ctx.flags.internal?'<small>导入仅更新档案，账号须单独核准</small>':'<small>每日 00:00 自动同步 · '+(online?'已启用':'未启用')+'</small>'+b('OA 维护字段','oaFields','','subtle')}</div></div>
     <div class="s-tools s-right">${admin?b('项目经办权限','manageOfficers')+(info.roster_configured?b('从 OA 同步','syncDirectory'):'')+b(ico('import')+' 导入花名册','rosterImport','','primary'):''}
       ${link('人员变动','changes','','','btn')}${b(ico('my-report')+' 同步差异报告','syncDiff')}</div></div>
     <div class="ct-directory"><aside>${sec('组织架构',b('全部收起','foldAll','','subtle'))}

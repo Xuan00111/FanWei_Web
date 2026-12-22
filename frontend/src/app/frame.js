@@ -2,7 +2,7 @@ import {e,ico} from '../shared/ui.js'
 import {unreadCount} from '../workbench/inbox.js'
 import './core.css'
 import './pages.css'
-const iconKeys={inbox:'workbench',tasks:'todo',projects:'project',relations:'rel-hr',scores:'anomaly',
+const iconKeys={inbox:'workbench',tasks:'todo',projects:'project',relations:'rel-hr',scores:'anomaly',accounts:'person',
   reports:'my-report',history:'my-history',team:'team-result',talent:'ninebox',people:'org',changes:'score-adjust'}
 const glyph=(k,staff)=>ico(staff&&k==='reports'?'report-list':iconKeys[k]||k)
 export function frame(env,nav){
@@ -18,6 +18,8 @@ export function frame(env,nav){
     <div><b>${e(user.name)}</b><small>${e([user.department,user.position||nav.role].filter(Boolean).join(' · '))}</small>${switcher}
     <a href="${mobile?'./':'./mobile.html'}?${e(env.query)}">切换至${mobile?'电脑端':'手机端'}</a>
     ${flags.demo?'<a href="?preview=1" target="_blank" rel="noopener">对照原型</a>':''}
+    ${flags.internal?'<a href="?page=password">修改密码</a>':''}
+    ${flags.internal&&user.role==='admin'?'<a href="?page=accounts">账号管理</a>':''}
     <button data-act="logout">${ico('logout')} 退出登录</button></div></details>`
   root.classList.add('sx')
   root.classList.toggle('s-phone',mobile)

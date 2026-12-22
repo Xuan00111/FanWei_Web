@@ -8,6 +8,7 @@ def value(name: str, default: str = "") -> str:
 class Settings:
     database_url: str = value("DATABASE_URL", "sqlite:///./assessment.sqlite3")
     demo: bool = value("DEMO_MODE", "true").lower() == "true"
+    internal: bool = value("SENDEX_INTERNAL").lower() == "true"
     secure_cookie: bool = value("COOKIE_SECURE", "false").lower() == "true"
     public_url: str = value("PUBLIC_URL", "http://localhost:5173").rstrip("/")
     sso_issuer: str = value("SSO_ISSUER").rstrip("/")

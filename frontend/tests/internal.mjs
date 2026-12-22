@@ -1,0 +1,118 @@
+import {chromium, expect} from '@playwright/test'
+import {randomUUID} from 'node:crypto'
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {join} from 'node:path'
+import {createServer} from 'node:net'
+
+const probe=createServer()
+probe.listen(0,'127.0.0.1')
+await once(probe,'listening')
+const port=probe.address().port
+probe.close()
+await once(probe,'close')
+const baseURL='http://127.0.0.1:'+port
+const python=process.env.SENDEX_PYTHON||(process.platform==='win32'?'../backend/.venv/Scripts/python.exe':'../backend/.venv/bin/python')
+const secret=randomUUID()
+const server=spawn(python,['-X','utf8','../backend/tests/internal_site.py',String(port)],{
+  env:{...process.env,INTERNAL_FIXTURE_SECRET:secret},stdio:['pipe','pipe','inherit'],windowsHide:true,
+})
+const done=once(server,'exit')
+let browser
+const snap=async (page,file)=>{
+  if(process.env.INTERNAL_SCREENSHOTS)await page.screenshot({path:join(process.env.INTERNAL_SCREENSHOTS,file+'.png'),fullPage:true})
+}
+try{
+  await Promise.race([once(server.stdout,'data'),done.then(()=>{throw Error('服务未能启动')})])
+  for(let n=0;n<100;n++){
+    if((await fetch(baseURL+'/api/health').catch(()=>null))?.ok)break
+    await new Promise(r=>setTimeout(r,150))
+  }
+  browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||undefined})
+  const failures=[]
+  const view=async (width,height)=>{
+    const page=await browser.newPage({baseURL,viewport:{width,height},locale:'zh-CN'})
+    page.setDefaultTimeout(6500)
+    page.on('pageerror',e=>failures.push(e.message))
+    return page
+  }
+  const desktop=await view(1366,860)
+  const phone=await view(390,844)
+  const login=async(page,id,password)=>{
+    await page.locator('[name=identifier]').fill(id)
+    await page.locator('[name=password]').fill(password)
+    await page.locator('.ia-primary').click()
+    await expect(page.locator('main[data-view]')).toBeVisible()
+  }
+  const action=(scope,name)=>scope.getByRole('button',{name,exact:true}).click()
+  const confirm=async(page,name)=>{
+    await page.getByRole('checkbox',{name:'我已核对人员和本次操作'}).check()
+    await action(page,'确认'+name)
+  }
+  const row=(page,number)=>page.locator('.am-body tr').filter({hasText:number})
+  await desktop.goto('/?preview=1')
+  await expect(desktop.locator('.ia-primary')).toBeVisible()
+  await expect(desktop.getByText(/演示账号|泛微|切换账号/)).toHaveCount(0)
+  await snap(desktop,'login')
+  await login(desktop,'T001',secret)
+  await expect(desktop.locator('.am-body tr')).toHaveCount(5)
+  await expect(desktop.locator('#switchUser')).toHaveCount(0)
+  await snap(desktop,'accounts')
+  await action(row(desktop,'T002'),'邀请注册')
+  await expect(desktop.getByRole('dialog')).toContainText('该邮箱关联多人')
+  await snap(desktop,'detail')
+  await action(desktop,'关闭')
+  await action(row(desktop,'T004'),'邀请注册')
+  await action(desktop,'签发线下激活码')
+  await confirm(desktop,'首次注册')
+  const code=await desktop.locator('input.am-code').inputValue()
+  await action(desktop,'已交付，关闭')
+  await phone.goto('/mobile.html?page=tasks')
+  await action(phone,'首次注册')
+  await snap(phone,'phone-registration')
+  const employee=randomUUID()
+  await phone.locator('[name=employee_no]').fill('T004')
+  await phone.locator('[name=code]').fill(code)
+  await phone.locator('[name=password]').fill(employee)
+  await phone.locator('[name=confirmation]').fill(employee)
+  await action(phone,'完成注册')
+  await expect(phone.getByRole('status').first()).toContainText('注册成功')
+  await login(phone,'T004',employee)
+  await expect(phone.locator('main')).toHaveAttribute('data-view','tasks')
+  await expect(phone.locator('a[href="?page=accounts"]')).toHaveCount(0)
+  expect((await phone.request.get('/api/accounts')).status()).toBe(403)
+  await desktop.reload()
+  await action(row(desktop,'T004'),'管理')
+  await action(desktop,'签发重置码')
+  await confirm(desktop,'密码重置')
+  const reset=await desktop.locator('input.am-code').inputValue()
+  await action(desktop,'已交付，关闭')
+  const recovery=await view(390,844)
+  await recovery.goto('/mobile.html')
+  await action(recovery,'忘记密码？')
+  await action(recovery,'已有线下重置码')
+  const changed=randomUUID()
+  for(const [key,value] of Object.entries({employee_no:'T004',code:reset,password:changed,confirmation:changed})){
+    await recovery.locator('[name='+key+']').fill(value)
+  }
+  await action(recovery,'确认重置')
+  await expect(recovery.getByText('密码已重置，请重新登录。')).toBeVisible()
+  expect((await phone.request.get('/api/auth/me')).status()).toBe(401)
+  await login(recovery,'T004',changed)
+  await desktop.setViewportSize({width:390,height:844})
+  await desktop.goto('/mobile.html?page=accounts')
+  await expect(desktop.locator('.am-body tr')).toHaveCount(5)
+  await snap(desktop,'phone-accounts')
+  expect(await desktop.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy()
+  await action(row(desktop,'T004'),'管理')
+  await action(desktop,'停用账号')
+  await confirm(desktop,'停用账号')
+  await expect(row(desktop,'T004')).toContainText('已停用')
+  expect((await recovery.request.get('/api/auth/me')).status()).toBe(401)
+  expect(failures).toEqual([])
+  console.log('内部版双端验收通过，覆盖激活、工号登录、任务回跳、共用邮箱、权限隔离、线下重置、停用和会话撤销。')
+}finally{
+  if(browser)await browser.close()
+  server.stdin.end()
+  await done
+}

@@ -1,5 +1,9 @@
 node_modules/
 dist/
+dist-internal/
+.env.internal
+*.internal.local.json
+*.internal.local.env
 __pycache__/
 *.pyc
 .venv/
