@@ -27,14 +27,24 @@ class PushError(ValueError):
     """Only fixed local messages may appear in delivery diagnostics."""
 
 
-def public_key(cfg):
+def parse_public_key(encoded):
     try:
-        key = serialization.load_der_public_key(base64.b64decode(cfg.oa_e9_public_key, validate=True))
+        key = serialization.load_der_public_key(base64.b64decode(encoded, validate=True))
         if isinstance(key, rsa.RSAPublicKey) and key.key_size >= 2048:
             return key
-    except (ValueError, UnsupportedAlgorithm):
+    except (ValueError, TypeError, UnsupportedAlgorithm):
         pass
-    raise PushError("请核对 OA 应用公钥")
+    raise PushError("请核对 OA 应用公钥（需 RSA 2048 位及以上）")
+
+
+def public_key(cfg):
+    return parse_public_key(cfg.oa_e9_public_key)
+
+
+def accepted_auth(body):
+    # V3 uses both status and code; code=0 alone can accompany status=false.
+    return (isinstance(body, dict) and body.get("status") is True
+            and type(body.get("code")) in (int, str) and body["code"] in (0, "0"))
 
 
 def ready(cfg):
@@ -76,13 +86,14 @@ def send(cfg, kind, number, payload):
     # E9 example contract: pre-registered SPK (base64 DER), encrypted secrit, short-lived token.
     try:
         cipher = public_key(cfg).encrypt(cfg.oa_e9_secret.encode(), padding.PKCS1v15())
-        headers = {"appid": cfg.oa_e9_app, "secret": base64.b64encode(cipher).decode("ascii")}
+        headers = {"appid": cfg.oa_e9_app, "secret": base64.b64encode(cipher).decode("ascii"),
+                   "time": "1800"}
         base = cfg.oa_e9_url + "/api/ec/dev/"
         with httpx.Client(timeout=6, follow_redirects=False, trust_env=False) as client:
             result = client.post(base + "auth/applytoken", headers=headers)
             result.raise_for_status()
             body = result.json()
-            token = body.get("token") if isinstance(body, dict) else None
+            token = body.get("token") if accepted_auth(body) else None
             if not isinstance(token, str) or not re.fullmatch(r"[\x21-\x7e]{1,4096}", token):
                 raise PushError("OA 应用认证失败，请核对注册信息")
             try:
