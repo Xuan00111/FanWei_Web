@@ -39,7 +39,10 @@ function parseEmployeeExport(sheet, headers) {
   return result
 }
 
-export function parseRoster(sheets) {
+const extra = {'地区':'region','组':'team_name','职务':'job_title','英文名':'english_name'}
+
+export function parseRoster(sheets, internal=false) {
+  const accepted = internal ? {...columns,...extra} : columns
   const filled = sheets.filter(s => s.rows.some(row => row.some(v => cell(v))))
   if (filled.length !== 1) throw new Error('请只保留一张填写了人员信息的工作表')
   const [titles,...body] = filled[0].rows
@@ -50,13 +53,14 @@ export function parseRoster(sheets) {
   const fields = Array.from(titles, value => {
     const heading = cell(value).replace(/\s+/g,'').toUpperCase()
     if (!heading) return null
-    if (!Object.hasOwn(columns,heading)) throw new Error('不支持的列名“' + heading + '”，请核对模板')
-    return columns[heading]
+    if (!Object.hasOwn(accepted,heading)) throw new Error('不支持的列名“' + heading + '”，请核对模板')
+    return accepted[heading]
   })
   const names = fields.filter(Boolean)
   if (names.length !== new Set(names).size) throw new Error('表头有重复列名')
   if (required.some(k => !fields.includes(k))) throw new Error('缺少人员 ID、姓名或部门列，请核对表头')
   const ids = new Map()
+  const numbers = new Map()
   const records = []
   const lines = []
   for (const [i, row] of body.entries()) {
@@ -79,6 +83,11 @@ export function parseRoster(sheets) {
     if (required.some(k => !entry[k])) fail('缺少人员 ID、姓名或部门')
     if (entry.manager_id === entry.id) fail('将本人设为了直属上级')
     if (ids.has(entry.id)) fail('与第 ' + ids.get(entry.id) + ' 行的人员 ID 重复')
+    if (internal && entry.employee_no) {
+      if(entry.employee_no.includes('@')) fail('的工号不能包含 @')
+      if(numbers.has(entry.employee_no)) fail('与第 '+numbers.get(entry.employee_no)+' 行的工号重复')
+      numbers.set(entry.employee_no,line)
+    }
     ids.set(entry.id,line)
     lines.push(line)
     records.push(entry)
@@ -87,7 +96,7 @@ export function parseRoster(sheets) {
   return { records, lines }
 }
 
-export async function readRoster(file) {
+export async function readRoster(file, internal=false) {
   if (!file || file.size > 10 * 1024 * 1024) throw new Error('请选择不超过 10 MB 的花名册')
   if (/\.json$/i.test(file.name)) {
     let records
@@ -96,7 +105,7 @@ export async function readRoster(file) {
     return {records, lines:[]}
   }
   const { readSheets } = await import('../shared/workbook.js')
-  return parseRoster(await readSheets(file))
+  return parseRoster(await readSheets(file), internal)
 }
 
 export function rosterHint(error, lines) {

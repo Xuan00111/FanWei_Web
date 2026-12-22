@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError as PoolTimeout
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -23,7 +23,8 @@ from app.core.db import Base, SessionLocal, engine, identifier
 from app.platform.delivery import cycle_once
 from app.platform.roster_sync import daily_sync
 from app.core.models import EmployeeProfile, User
-from app.demo.seed import seed
+if not settings.internal:
+    from app.demo.seed import seed
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,10 @@ async def scheduler(stop: asyncio.Event, run=cycle_once, interval=3):
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    if settings.internal:
+        accounts.check_installation(engine)
+    elif inspect(engine).has_table("internal_installation"):
+        raise RuntimeError("内部版专用数据库，不能用于其他版本")
     oa_token.protect_access_logs()
     if settings.oa_employee_login and not oa_login.ready(settings):
         raise RuntimeError("启用 OA 登录前请关闭演示模式并核对 HTTPS、认证凭据及入口配置")
@@ -53,7 +58,7 @@ async def lifespan(application: FastAPI):
         initialize_boxes(db, settings.demo)
         if settings.demo:
             seed(db)
-        elif bootstrap and not db.scalar(select(User.id).where(User.role == "admin")):
+        elif not settings.internal and bootstrap and not db.scalar(select(User.id).where(User.role == "admin")):
             if settings.oa_employee_login and (not oa_login.valid_employee(bootstrap) or db.scalar(select(User.id).limit(1))):
                 raise RuntimeError("仅允许在空库通过已确认的管理员工号初始化 OA 账号")
             db.add(User(id=bootstrap, name="平台管理员", department="系统管理", role="admin"))
@@ -76,6 +81,10 @@ for module in (auth, organization, assessment, scoring, grants, workspace, devel
                reports, performance, ninebox, officers, catalog, inbox, reader_plans, analysis):
     app.include_router(module.router, prefix="/api")
 
+if settings.internal:
+    from app.platform import accounts, account_api
+    app.include_router(account_api.router, prefix="/api")
+
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
@@ -83,7 +92,16 @@ def health():
 @app.middleware("http")
 async def request_id(request: Request, call_next):
     request.state.request_id = identifier()
+    if settings.internal and request.url.path.startswith("/api/auth/sso/"):
+        return failure(request, 404, "当前站点未启用该入口")
+    if settings.internal and request.method not in ("GET", "HEAD", "OPTIONS"):
+        if request.headers.get("origin", settings.public_url) != settings.public_url:
+            return failure(request, 403, "请求来源不匹配")
     response = await call_next(request)
+    if settings.internal:
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Request-ID"] = request.state.request_id
     if request.url.path.rstrip("/") == oa_token.LOGIN_ROUTE:
         response.headers["Cache-Control"] = "no-store"

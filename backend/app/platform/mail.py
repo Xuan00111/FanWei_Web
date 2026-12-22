@@ -30,8 +30,10 @@ class MailError(Exception):
     """Safe message for the delivery log. Never include provider replies."""
 
 
-def profiles():
-    location = os.getenv("SENDEX_MAIL_CONFIG")
+def profiles(variable="SENDEX_MAIL_CONFIG"):
+    location = os.getenv(variable)
+    if settings.internal and not location:
+        return {}
     path = Path(location) if location else Path(__file__).resolve().parents[3] / "mail.local.json"
     if not location and not path.exists():
         return {}
@@ -47,7 +49,7 @@ def profiles():
 def account(key):
     if settings.demo and os.getenv("SENDEX_MAIL_SIMULATE") == "1":
         return None
-    data = profiles()
+    data = profiles("SENDEX_ACCOUNT_MAIL_CONFIG") if key == "accounts" else profiles()
     if settings.demo and data.get("enabled", False) is False:
         return None
     if data.get("enabled") is not True:
@@ -279,6 +281,11 @@ def prepare(db, job):
     contact = db.get(EmployeeContact, job.recipient_id)
     if not contact or not contact.email:
         raise MailError("花名册缺少企业邮箱，补录后可重试")
+    if settings.internal:
+        from app.platform.accounts import Account
+        recipient = db.get(Account, job.recipient_id)
+        if not recipient or recipient.disabled or recipient.verified_email != contact.email.lower():
+            raise MailError("收件账号未启用或邮箱尚未验证")
     try:
         address = RosterItem.valid_email(contact.email)
         address.encode("ascii")

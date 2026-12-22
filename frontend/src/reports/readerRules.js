@@ -17,7 +17,7 @@ export function readerControls(rule, roster, personLabel) {
   const chosen = new Set(rule?.specified_ids)
   const ids = new Set(roster.map(u => u.id))
   const missing = [...chosen].filter(id => !ids.has(id))
-  return `<details id="readerSetup"><summary>5　报告读者预设（可选）</summary>
+  return `<details id="readerSetup"><summary>5　授权对象预设（可选）</summary>
     <p>可组合选择，也可以只选指定人员。发布后锁定可选范围。复制项目时不带入预设。</p>
     <div class="tools">
       <label><input type="checkbox" name="readerSelf" ${rule?.include_self ? 'checked' : ''}> 被评人本人</label>

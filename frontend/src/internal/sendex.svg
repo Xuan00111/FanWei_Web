@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 163 42">
+  <path fill="#074b9d" d="M3 19a18 18 0 0 1 29-12l-5 6a10.5 10.5 0 1 0 4 11l7 1a18 18 0 0 1-35-6Z"/>
+  <path fill="#94b725" d="m33 9 6 11H26Z"/>
+  <circle cx="21" cy="21" r="4" fill="#074b9d"/>
+  <text x="45" y="30" font-family="Arial,sans-serif" font-weight="700" font-size="29" fill="#073c7e" letter-spacing="-.7">Sendex</text>
+</svg>

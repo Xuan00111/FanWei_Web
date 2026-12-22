@@ -12,18 +12,18 @@ const entry=(title,body)=>`<div class="adm-line"><span>${title}</span><div>${bod
 const person=u=>[u.name,u.employee_no||u.id,u.department,u.position].filter(Boolean).join(' · ')
 const readerType=r=>r.status==='published'||r.grant_revision||r.recipient_count?'保留原名单':r.override?'独立预设':'项目默认'
 
-export const readerFields=rule=>`${sec('默认读者',b(ico('my-history')+' 清除预设','clearReaders','','subtle',' type="button"'))}
+export const readerFields=rule=>`${sec('默认对象',b(ico('my-history')+' 清除预设','clearReaders','','subtle',' type="button"'))}
     ${entry('被评价者',check('readerSelf','被评价者本人',rule?.include_self))}
     ${entry('上级范围',check('readerAll','全部上级',rule?.all_managers)+
       '<div class="adm-levels">'+input('readerLevels','上级层级',rule?.manager_levels.join(','),'maxlength="400" '+(rule?.all_managers?'disabled':''))+
       '<small>第 1 级为直属上级，多级用逗号分隔</small></div>')}
-    ${entry('指定读者','<div data-chips="readerId" class="s-tools"></div>')}
-    ${note('未设置预设时，可在报告确认后逐份选择读者。已有授权的报告保留原名单。')}
+    ${entry('指定对象','<div data-chips="readerId" class="s-tools"></div>')}
+    ${note('未设置默认对象时，可在报告确认后逐份选择授权对象。已有授权的报告保留原名单。')}
 `
 export function openingFields(p,modeKey='mode',dateKey='open'){
   const radio=(mode,name)=>`<label class="adm-check"><input type="radio" name="${modeKey}" value="${mode}" ${(p.send_mode||'manual')===mode?'checked':''}>${name}</label>`
   return `${sec('开放方式','北京时间')}
-    ${entry('开放方式','<div class="s-tools">'+radio('manual','手动开放')+radio('auto','自动开放')+'</div>')}
+    ${entry('开放方式','<div class="s-tools" role="radiogroup" aria-label="开放方式">'+radio('manual','手动开放')+radio('auto','自动开放')+'</div>')}
     ${entry('计划开放时间',input(dateKey,'计划开放时间',p.open_at?time(p.open_at).replace(' ','T'):'','type="datetime-local" step="1"')+
       '<small>留空不限制最早开放时间</small>')}
     ${entry('仅手动开放','<div data-chips="manual" class="s-tools"></div><small>名单内的被评价者不参与自动开放。</small>')}`
@@ -53,7 +53,7 @@ export function bindReaders(ctx,form,roster,p,changed){
   const {action}=ctx
   const sources={readerId:index(roster),manual:index(p.participants)}
   const chosen={readerId:new Set(p.reader_rule?.specified_ids),manual:new Set(p.participants.filter(u=>u.manual_only).map(u=>u.id))}
-  const title={readerId:'指定读者',manual:'仅手动开放的被评价者'}
+  const title={readerId:'指定对象',manual:'仅手动开放的被评价者'}
   const chips=name=>{
     const cards=[...chosen[name]].map(id=>{
       const label=sources[name].get(id)?.name||id+'（已停用）'
@@ -94,7 +94,7 @@ export function bindReaders(ctx,form,roster,p,changed){
     }
     draw()
     save(()=>{
-      if(name==='readerId'&&pending.size>250)throw Error('最多可指定 250 位读者')
+      if(name==='readerId'&&pending.size>250)throw Error('最多可指定 250 位授权对象')
       if([...pending].some(id=>!sources[name].has(id)))throw Error('请移除已停用的人员')
       chosen[name]=pending;chips(name);changed();close()
     })
@@ -113,7 +113,7 @@ function bindRules(ctx,guard,roster,preview){
   action('savePolicy',()=>{
     if(!form.reportValidity())return
     const data=new FormData(form),rule=readPreset(data)
-    if(!confirm('更新后续报告的读者预设和开放方式？已有授权记录的报告保留原范围。'))return
+    if(!confirm('更新后续报告的默认对象和开放方式？已有授权记录的报告保留原范围。'))return
     return guard.save(form,async f=>{
       const saved=await request(base+'/send-policy','PUT',{mode:f.get('mode'),open_at:f.get('open')?new Date(f.get('open')+'+08:00').toISOString():null,
         reader_rule:rule,manual_people:f.getAll('manual'),expected_policy_version:p.policy_version})
@@ -143,7 +143,7 @@ export async function render(ctx){
   const views={
     policy:`<div class="adm-cols adm-rules">${policyForm(p,channels)}<aside>
       ${sec('授权影响',manage)}${summary}<small>共 ${reports.length} 位被评人已有报告，按每人最新版本统计。</small>
-      ${sec('读者预览',badge('已保存的设置','gray'))}${selectReport}<div data-preview-readers aria-live="polite"></div>
+      ${sec('授权对象预览',badge('已保存的设置','gray'))}${selectReport}<div data-preview-readers aria-live="polite"></div>
       </aside></div>`,
     exceptions:sec('单份例外',manage)+note('单独设置的报告优先使用本份预设。可在报告管理中为其他报告设置例外。')+
       table(['被评人','版本','授权范围','审核状态','操作'],overrides.map(r=>[e(r.subject),'V'+r.version,e(describePreset(r.rule,roster)),
@@ -158,15 +158,15 @@ export async function render(ctx){
     async function preview(){
       const ticket=++serial
       if(!picker){
-        box.innerHTML=info([['项目预设',describePreset(p.reader_rule,roster)]])+note('生成报告后可逐份核对候选读者。')
+        box.innerHTML=info([['项目预设',describePreset(p.reader_rule,roster)]])+note('生成报告后可逐份核对候选对象。')
         return
       }
-      box.textContent='正在核对读者…'
+      box.textContent='正在核对授权对象…'
       const r=reports.find(item=>item.id===picker.value)
       try{
         const data=await request('/reports/'+enc(r.id)+'/reader-rule')
         if(ticket!==serial)return
-        box.innerHTML=info([['使用规则',readerType(r)],['候选读者',data.readers.map(row=>row.name).join('、')||'暂无'],
+        box.innerHTML=info([['使用规则',readerType(r)],['候选对象',data.readers.map(row=>row.name).join('、')||'暂无'],
           ['审核状态',stateName[r.status]||r.status],['开放状态',r.status==='published'?'已开放':'未开放']])+
           (data.issues.length?note(e(data.issues.join('、'))):'')+
           note('实际授权请在报告管理中核对。')+b('查看单份设置','singleRule',r.id,'subtle')

@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path, PurePosixPath
 from functools import partial
+from importlib.metadata import distribution
 from subprocess import check_output, run
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
@@ -119,9 +120,16 @@ def windows(archive, ui):
 
 
 def mac(archive, ui, kit):
+    from windows_runtime import package_files
     if not kit or not kit.is_file() or sha(kit) != MAC_HASH:
         raise ValueError("Provide the verified macOS v2 runtime ZIP with --mac-kit")
     payload(archive, "Support/", ui)
+    # The pinned kit predates the auth module's PyJWT import. Only copy a universal wheel.
+    pyjwt = distribution("PyJWT")
+    if "Tag: py3-none-any" not in (pyjwt.read_text("WHEEL") or ""):
+        raise ValueError("A platform-independent PyJWT distribution is required")
+    for rel, source in package_files(pyjwt):
+        add(archive, "Support/packages/" + rel, source.read_bytes())
     with ZipFile(kit) as dep:
         loader_path, = (n for n in dep.namelist() if n.endswith("/Support/launch.py"))
         prefix = loader_path.removesuffix("launch.py")

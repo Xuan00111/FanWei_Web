@@ -481,7 +481,7 @@ def publication_plan(db, row, actor):
     subjects = {u.id: u for u in db.scalars(select(User).where(User.id.in_([p.subject_id for p in people])))}
     managers = {u.id: u for u in db.scalars(select(User).where(
                 User.id.in_([u.manager_id for u in subjects.values() if u.manager_id])))}
-    directory = roster(db) if central(row) else {}
+    directory = roster(db) if central(row) or settings.internal else {}
     invitations, issues = [], []
     for person in people:
         user = subjects[person.subject_id]
@@ -496,6 +496,10 @@ def publication_plan(db, row, actor):
             reason = "直属上级不存在或已停用"
         elif manager.id == user.id:
             reason = "直属上级不能是本人"
+        elif settings.internal and not directory[manager.id]["active"]:
+            reason = "直属上级账号未激活或已停用"
+        elif settings.internal and not directory[user.id]["active"]:
+            reason = "被评人账号未激活或已停用"
         elif manager.role not in {"manager", "hr", "admin"}:
             reason = "直属上级账号角色没有指定权限"
         elif central(row) and not all(permitted(directory, user.id, manager.id, viewer)
@@ -647,7 +651,7 @@ def send_policy(project: str, payload: PolicyChange, db: Session = Depends(datab
         raise HTTPException(409, "授权设置已经变化，请重新核对")
     if "reader_rule" in payload.model_fields_set:
         if not payload.expected_policy_version:
-            raise HTTPException(428, "修改读者预设前请先读取当前版本")
+            raise HTTPException(428, "修改默认对象前请先读取当前版本")
         freeze_granted(db, project)
         save_preset(db, project, payload.reader_rule)
         audit(db, actor.id, "更新读者预设，保留已授权名单", project)

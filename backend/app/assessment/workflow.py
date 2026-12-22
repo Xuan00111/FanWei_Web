@@ -7,6 +7,7 @@ from sqlalchemy import ForeignKey, ForeignKeyConstraint, JSON, UniqueConstraint,
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, identifier, timestamp
+from app.core.config import settings
 from app.platform.delivery import enqueue
 from app.platform.integrations import link_to
 from app.platform.notice_text import notice_text
@@ -113,6 +114,10 @@ def rule_summary(project: Project, assignments):
 def direct_manager(db, subject_id):
     subject = db.get(User, subject_id)
     manager = db.get(User, subject.manager_id) if subject and subject.manager_id else None
+    if settings.internal and manager:
+        from app.platform.accounts import usable
+        if manager.role not in {"manager","hr","admin"} or not usable(db, manager.id):
+            return None
     return manager if manager and manager.active else None
 
 # Relation is the rater's role. The message describes the subject from that rater's perspective.

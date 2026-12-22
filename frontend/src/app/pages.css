@@ -110,6 +110,7 @@
 .sx .s-phases>div:not(:first-child):before,.sx .step-nav button:not(:first-child):before{position:absolute;content:"";height:1px;top:13px;right:calc(50% + 20px);width:calc(100% - 40px);background:#cbd7e5}
 .sx .s-phases>div>span,.sx .step-nav button.btn>span{border-radius:50%;display:grid;place-items:center;height:27px;width:27px;background:white;border:1px solid #cbd7e5}
 .sx .s-phases>div.current,.sx .step-nav .btn.primary{color:var(--brand);font-weight:600}
+.sx .step-nav button.btn:hover{background:none;color:var(--brand)}
 .sx .s-phases>div.current>span,.sx .step-nav button.btn.primary>span{background:var(--brand);color:white;border-color:var(--brand)}
 .sx .s-phases>div.past>span{background:#e6efbd;color:#516600;border-color:transparent}
 .sx .s-totals{display:flex;gap:16px;margin-bottom:18px;flex-wrap:wrap;align-items:center;padding:0 0 18px;border-bottom:1px solid var(--line)}
@@ -129,7 +130,7 @@
 .sx #bProject h3,.sx #bReview h3{padding:2px 0 10px;border-bottom:2px solid var(--line);position:relative;margin:12px 0 15px}
 .sx #bProject h3:after,.sx #bReview h3:after{content:"";height:3px;width:72px;position:absolute;left:0;bottom:-2px;background:var(--lime)}
 .sx #bProject label{display:block;line-height:1.8;margin-bottom:10px}
-.sx #bProject :is(select,input:not([type=checkbox]),textarea){width:100%;display:block;margin:5px 0}
+.sx #bProject :is(select,input:not([type=checkbox],[type=radio]),textarea){width:100%;display:block;margin:5px 0}
 .sx #bProject .tools :is(input[type=search],select){width:auto;max-width:100%}
 .sx #bProject .b-fields{gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .sx #bProject .b-roster{max-height:310px;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:6px}

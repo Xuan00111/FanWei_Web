@@ -1,0 +1,59 @@
+name: sendex-internal
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: sendex_internal
+      POSTGRES_USER: sendex_internal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Internal database password required}
+    volumes:
+      - internal_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sendex_internal -d sendex_internal"]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+    restart: unless-stopped
+    networks: [storage]
+
+  backend:
+    build: ./backend
+    environment:
+      SENDEX_INTERNAL: "true"
+      DEMO_MODE: "false"
+      COOKIE_SECURE: "true"
+      PUBLIC_URL: ${PUBLIC_URL:?Internal HTTPS origin required}
+      DATABASE_HOST: database
+      DATABASE_NAME: sendex_internal
+      DATABASE_USER: sendex_internal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Internal database password required}
+      SENDEX_ACCOUNT_MAIL_CONFIG: /run/sendex-mail/accounts.json
+      SENDEX_MAIL_CONFIG: /run/sendex-mail/notifications.json
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ${INTERNAL_MAIL_DIR:-./private/mail}:/run/sendex-mail:ro
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [storage, site]
+
+  web:
+    image: nginx:alpine
+    ports:
+      - "127.0.0.1:${INTERNAL_WEB_PORT:-18761}:80"
+    volumes:
+      - ./frontend/dist-internal:/usr/share/nginx/html:ro
+      - ./deploy/internal.nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [site]
+
+networks:
+  storage:
+    internal: true
+  site:
+volumes:
+  internal_data:

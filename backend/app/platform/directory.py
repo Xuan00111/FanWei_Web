@@ -116,7 +116,8 @@ def identity(db, user):
     return {"user_id": user.id, "roles": [user.role], "permissions": permissions,
             "department_id": directory_id(user, entry), "position": entry.position if entry else None,
             "scope": {"assignment": "direct" if is_staff(user) or user.role == "manager" else "none",
-                      "cross_department": "synthetic_only" if settings.demo and entry and entry.synthetic else "disabled"},
+                      "cross_department": "direct_manager" if settings.internal else
+                      "synthetic_only" if settings.demo and entry and entry.synthetic else "disabled"},
             "org_snapshot_id": sync.revision if sync else None, "synced_at": sync.synced_at if sync else None}
 
 
@@ -166,7 +167,14 @@ def search_people(db, department_id, keyword, include_children, active_only, sho
 
 
 def roster(db):
-    return {u.id: {"department_id": directory_id(u, e), "manager_id": u.manager_id, "active": u.active,
+    enabled = None
+    if settings.internal:
+        from app.platform.accounts import Account
+        enabled = set(db.scalars(select(Account.user_id).where(
+            Account.disabled.is_(False), Account.password_hash.is_not(None))))
+    return {u.id: {"department_id": directory_id(u, e), "manager_id": u.manager_id,
+                   "active": u.active and (enabled is None or u.id in enabled),
+                   **({"role": u.role} if settings.internal else {}),
                    "position": e.position if e else None, "synthetic": bool(e and e.synthetic)}
             for u, e in db.execute(select(User, DirectoryEntry).outerjoin(DirectoryEntry))}
 
@@ -177,6 +185,8 @@ def permitted(people, subject, key, actor_id):
         return False
     if person["department_id"] == target["department_id"]:
         return True
+    if settings.internal:
+        return key == target.get("manager_id") and person.get("role") in {"manager", "hr", "admin"}
     return (settings.demo and person.get("synthetic") and target.get("synthetic")
             and people.get(actor_id, {}).get("synthetic"))
 
@@ -210,6 +220,8 @@ def candidates(db, project, subject, actor, keyword="", relation=None):
         else:
             valid = relation is None or (relation == "self") == (u.id == subject)
             reason = "SELF_MISMATCH"
+            if settings.internal and relation in ("peer", "down") and u.id == manager_id:
+                valid, reason = False, "RELATION_MISMATCH"
         slots = {}
         if central:
             slots = {"can_peer": u.department == target.department, "can_down": u.manager_id == subject}

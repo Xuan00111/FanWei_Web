@@ -52,7 +52,7 @@ class ReaderRule(BaseModel):
         if len(set(self.manager_levels)) != len(self.manager_levels) or len(set(self.specified_ids)) != len(self.specified_ids):
             raise ValueError("请去掉重复的层级和指定人员")
         if not (self.include_self or self.manager_levels or self.all_managers or self.specified_ids):
-            raise ValueError("请至少选一类读者，或清除预设")
+            raise ValueError("请至少选一类授权对象，或清除预设")
         return self
 
 
@@ -74,7 +74,7 @@ def save_preset(db, project, rule):
 def validate_people(db, rule):
     ids = set(rule.specified_ids)
     if ids and ids != set(db.scalars(select(User.id).where(User.active.is_(True), User.id.in_(ids)))):
-        raise HTTPException(422, "指定读者须为在职人员，请刷新后核对")
+        raise HTTPException(422, "指定对象须为在职人员，请刷新后核对")
 
 
 def resolve(db, row):
@@ -111,7 +111,7 @@ def resolve(db, row):
         if user and user.active:
             include(user, "specified")
         else:
-            issues.append("指定读者已停用")
+            issues.append("指定对象已停用")
     if len(people) > 250:
-        issues.append("单份超过 250 位读者，请分次逐份处理")
+        issues.append("单份报告的授权对象超过 250 人，请逐份处理")
     return people, issues

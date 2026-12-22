@@ -41,6 +41,9 @@ def list_people(request: Request, department_id: str | None = None, keyword: str
 @router.put("/people/{person}/role")
 def set_role(person: str, role: Role, db: Session = Depends(database), actor: User = Depends(admin),
              expected_role: Role | None = None):
+    if settings.internal:
+        from app.platform import accounts
+        accounts.lock_directory(db, actor)
     account = db.scalar(select(User).where(User.id == person).with_for_update())
     if not account:
         raise HTTPException(404, "账号不存在")
@@ -50,9 +53,16 @@ def set_role(person: str, role: Role, db: Session = Depends(database), actor: Us
         raise HTTPException(400, "当前管理员不能移除自己的管理权限")
     previous = account.role
     if previous != role:
+        if settings.internal:
+            login = accounts.locked_account(db, person)
+            if not account.active or not login or login.disabled:
+                raise HTTPException(409, "请先核准在职状态并启用账号")
+            accounts.invalidate(db, person)
         invalidate_officers(db, [person])
         db.execute(delete(ProjectOfficer).where(ProjectOfficer.user_id == person))
     account.role = role
+    if settings.internal:
+        accounts.require_admin(db)
     audit(db, actor.id, "更新权限", person, f"{previous} → {role}")
     db.commit()
     return public_user(account)
@@ -69,6 +79,8 @@ def manual_roster(rows: list[RosterItem], expected_revision: str | None = Query(
 
 @router.post("/organization/sync")
 def sync_roster(db: Session = Depends(database), actor: User = Depends(admin)):
+    if settings.internal:
+        raise HTTPException(404, "内部版使用本企业花名册")
     return synchronize(db, actor.id)
 
 

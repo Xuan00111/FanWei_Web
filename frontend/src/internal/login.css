@@ -1,0 +1,38 @@
+#app.ia-login {font:14px/1.55 "Microsoft YaHei","PingFang SC",sans-serif}
+.ia-login *,.ia-form *{box-sizing:border-box}
+.ia-login .ia-site{font-size:16px;font-weight:650;color:#174e90;letter-spacing:.3px;display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.ia-site span{font-size:12px;color:#235891;background:#eaf2fc;padding:2px 9px;border-radius:4px}
+.ia-title{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.ia-form .ia-title h2{font-size:26px;line-height:1.5}
+.ia-form .ia-title+p{margin:8px 0 0}
+.ia-form.ia-change{width:min(420px,100%);padding:18px 6px;margin:0 auto}
+.ia-form.ia-change p{margin-top:8px;color:#576d86}
+.ia-form .ia-field{display:grid;gap:7px;margin-top:18px;color:#253e5a;text-align:left;font-weight:500}
+.ia-form .ia-control{display:block;position:relative}
+#app .ia-form input{display:block;width:100%;height:46px;background:#fff;color:#14283e;border:1px solid #cbd7e5;border-radius:7px;outline:0;padding:0 13px;font:inherit;font-weight:400;box-shadow:none}
+#app .ia-form input:focus{border-color:#0755b2;box-shadow:0 0 0 3px #0964c61a}
+#app .ia-form .ia-control input{padding-right:60px}
+#app .ia-form button{border:0;background:none;font:inherit;padding:0;cursor:pointer;color:#064899}
+#app .ia-form button:hover{text-decoration:underline}
+#app .ia-form button:disabled{cursor:wait;opacity:.65}
+#app .ia-form .ia-control button{position:absolute;inset:0 0 0 auto;width:55px;font-size:13px;color:#47617e}
+#app .ia-form button.ia-primary{margin:24px 0 0;background:#06499e;color:#fff;border-radius:7px;height:46px;display:block;width:100%;font-weight:600;font-size:16px}
+#app .ia-form button.ia-primary:hover{background:#033b83;text-decoration:none}
+#app .ia-form button.ia-primary+button{display:block;margin:16px 0 0 auto}
+.ia-form [role=status]:not(:empty){font-size:13px;line-height:1.65;margin-top:14px;padding:10px 12px;border-radius:6px;overflow-wrap:anywhere}
+.ia-form .ia-error{color:#a53132;background:#fff2ef}
+.ia-form .ia-success{color:#13634b;background:#edf9f4}
+#app.ia-login.ia-mobile .login-card{grid-template-columns:1fr;max-width:480px;min-height:0}
+.ia-mobile .ev-art{display:none}
+@media(max-width:760px){
+  #app.ia-login{grid-template-rows:60px 1fr 48px}
+  #app.ia-login>header{padding:0 18px}
+  #app.ia-login nav{font-size:13px;gap:14px}
+  #app.ia-login>header img{max-width:112px;max-height:30px}
+  #app.ia-login .login-wrap{padding:18px 14px}
+  #app.ia-login .login-card{grid-template-columns:1fr;width:min(100%,460px);min-height:0}
+  .ia-login .ev-art{display:none}
+  .ia-login .ev-auth{padding:28px 22px}
+  #app .ia-form input{font-size:16px}
+  #app .ia-form input::placeholder{font-size:14px}
+}

@@ -57,7 +57,7 @@ export type CurrentUser = Person & {
   user_id: string
   roles: string[]
   permissions: string[]
-  scope: { assignment: 'all' | 'direct' | 'none'; cross_department: 'disabled' | 'synthetic_only' }
+  scope: { assignment: 'all' | 'direct' | 'none'; cross_department: 'disabled' | 'synthetic_only' | 'direct_manager' }
   synced_at: string | null
   org_snapshot_id: string | null
 }
@@ -65,7 +65,7 @@ export type Page<T> = {items:T[]; total:number; next_cursor:number|null}
 export type Candidate = {user_id:string; display_name:string; department_name:string; selectable:boolean; reason_code:string|null}
 export type Department = {id:string; name:string; parent_id:string|null}
 
-export type Capabilities = {demo:boolean; sso:boolean}
+export type Capabilities = {demo:boolean; sso:boolean; internal?:boolean}
 export type Participant = {id:string; name:string; department:string; review:string; manual_only:boolean}
 export type Weights = {up:number; self:number; peer:number; down:number}
 export const defaultWeights:Weights = {up:30,self:25,peer:20,down:25}

@@ -163,7 +163,7 @@ export async function wizard(ctx){
       ${relationFields(source?.notice_templates||{},defaults.messages)}</details>
       <h3>自动通知策略</h3>
       <p>发布时通知主管在 3 个工作日内指定评价人，实际发卷时邀请作答。仅催办未完成的任务。</p>
-      <p>异常答卷通知项目 HR，退回时告知评价人原因。报告开放后仅通知获授权的读者。邮件按事件单独生成正文。</p>
+      <p>异常答卷通知项目 HR，退回时告知评价人原因。报告开放后仅通知已授权的对象。邮件按事件单独生成正文。</p>
       ${strategies({flags:ctx.flags||{},p:{status:'draft',end_at:true}},schedule,policy?.[1]??defaults.mail,true)}`)
     reader.querySelector('summary').textContent='授权对象（可组合）'
     reader.open=true

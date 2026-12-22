@@ -21,7 +21,7 @@ from app.core.models import Login, Report, User
 from app.core.common import get_or_404, require_project_staff
 
 router = APIRouter(prefix="/auth", tags=["identity"])
-COOKIE = "assessment_session"
+COOKIE = "sendex_internal_session" if settings.internal else "assessment_session"
 
 def sha(value: str) -> str:
     prefix = "oa-jwt:" if settings.oa_jwt_enabled else ""
@@ -35,6 +35,10 @@ def current_user(request: Request, db: Session = Depends(database)) -> User:
     user = db.get(User, login.user_id) if login and login.expires_at > timestamp() else None
     if user is None or not user.active:
         raise HTTPException(401, "请登录")
+    if settings.internal:
+        from app.platform.accounts import usable
+        if not usable(db, user.id):
+            raise HTTPException(401, "请重新登录")
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
         expected = urlsplit(settings.public_url).netloc
@@ -76,11 +80,13 @@ def open_session(response: Response, db: Session, user: User):
 
 @router.get("/capabilities")
 def capabilities():
+    if settings.internal:
+        return {"demo": False, "sso": False, "internal": True}
     return {"demo": settings.demo, "sso": oa_login.ready(settings)}
 
 @router.get("/demo-users")
 def demo_users(db: Session = Depends(database)):
-    if not settings.demo:
+    if settings.internal or not settings.demo:
         raise HTTPException(404)
     users = list(db.scalars(select(User).where(User.active.is_(True)).order_by(User.id)))
     if prototype_directory(db):
@@ -94,7 +100,7 @@ def demo_users(db: Session = Depends(database)):
 
 @router.post("/demo/{user_id}")
 def demo_login(user_id: str, response: Response, db: Session = Depends(database)):
-    if not settings.demo:
+    if settings.internal or not settings.demo:
         raise HTTPException(404)
     user = db.get(User, user_id)
     if user is None or not user.active:
@@ -312,6 +318,8 @@ def employee_login(request: Request, form: dict = Depends(oa_login.ticket_form),
 @router.get("/sso/start")
 def start_sso(request: Request, page: str = "", id: str = "", project: str = "", device: str = "",
               db: Session = Depends(database)):
+    if settings.internal:
+        raise HTTPException(404)
     close_previous(request, db)
     if settings.oa_employee_login:
         if not oa_login.ready(settings):
@@ -340,6 +348,8 @@ def start_sso(request: Request, page: str = "", id: str = "", project: str = "",
 
 @router.get("/sso/callback")
 def finish_sso(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(database)):
+    if settings.internal:
+        raise HTTPException(404)
     close_previous(request, db)
     if settings.oa_employee_login:
         return sign_in_error(400, "登录方式已变更，请从 OA 重新进入。")

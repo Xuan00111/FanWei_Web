@@ -67,9 +67,9 @@ function notifications(templates){
         <small data-dirty hidden>尚未保存</small></form>`
     }).join('')}</div>`
 }
-function services(config){
+function services(config,internal){
   return sec('渠道配置检查',link('消息投递','deliveries'))+note('仅检查本机是否填写了所需配置，不会向外部服务发送请求。')+
-    Object.entries(channels).map(([k,title])=>`<div class="adm-service s-row">${ico(k==='roster'?'org':k==='sso'?'users':'notify')}
+    Object.entries(channels).filter(([key])=>!internal||['email','ai'].includes(key)).map(([k,title])=>`<div class="adm-service s-row">${ico(k==='roster'?'org':k==='sso'?'users':'notify')}
       <b>${title}</b><span aria-live="polite">${ready(config[k+'_configured'])}</span>${b('检查'+title,'checkService',k,'s-right')}</div>`).join('')
 }
 const ready=value=>value==null?badge('待检查','gray'):value?badge('已配置','ok'):badge('未配置','warn')
@@ -118,7 +118,7 @@ export async function render(ctx){
   const titles=admin?{...labels,notice:'通知渠道',services:'接口配置'}:{notice:'通知渠道',parameters:'系统参数'}
   const views={notice:notifications(templates)}
   for(const key of configs)views[key]=globalSettings(key,settings[key],admin)
-  if(admin)views.services=services(config)
+  if(admin)views.services=services(config,ctx.flags.internal)
   const extra=`<div class="s-tools s-right">${anchor(ico('my-history')+' 变更记录','audit')}
     <details class="s-menu"><summary>相关页面 ${ico('down')}</summary><div>${link('报告模板','templates')}${link('消息投递','deliveries')}${link('用户与权限','users')}</div></details></div>`
   ctx.mounted=()=>{

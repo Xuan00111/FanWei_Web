@@ -35,13 +35,18 @@ class SyncBatch(Base):
 
 
 def snapshot(db):
+    extra = {}
+    if settings.internal:
+        from app.platform.accounts import ATTRIBUTES, Employment
+        extra = {item.user_id: {k: getattr(item, k) for k in ATTRIBUTES}
+                 for item in db.scalars(select(Employment))}
     contacts = dict(db.execute(select(EmployeeContact.user_id, EmployeeContact.email)).all())
     query = select(User, DirectoryEntry, EmployeeProfile).outerjoin(
         DirectoryEntry, DirectoryEntry.user_id == User.id).outerjoin(EmployeeProfile, EmployeeProfile.user_id == User.id)
     return {u.id: dict(name=u.name, email=contacts.get(u.id), active=u.active, manager_id=u.manager_id, department=u.department,
                        department_id=directory_id(u, e), parent_id=e.parent_id if e else None,
                        position=e.position if e else None, employee_no=p.employee_no if p else None,
-                       level=p.level if p else None) for u, e, p in db.execute(query)}
+                       level=p.level if p else None, **extra.get(u.id, {})) for u, e, p in db.execute(query)}
 
 
 def differences(rows, before, after):
@@ -73,6 +78,10 @@ def apply_rows(db, rows, operator, previous=None):
     ids = {row.id for row in rows}
     if len(ids) != len(rows) or not rows or len(rows) > 5000:
         raise HTTPException(400, "花名册为空、人数超过限制或员工编号重复")
+    if settings.internal:
+        numbers = [r.employee_no for r in rows if r.employee_no]
+        if len(numbers) != len(set(numbers)):
+            raise HTTPException(409, "名册中有重复工号，请逐人核准后重试")
     existing = {user.id: user for user in db.scalars(select(User))}
     if any(row.manager_id and row.manager_id not in ids and row.manager_id not in existing for row in rows):
         raise HTTPException(400, "花名册引用了不存在的直属上级")
@@ -80,7 +89,7 @@ def apply_rows(db, rows, operator, previous=None):
     for row in rows:
         if previous is None or row.id not in previous or "manager_id" in row.model_fields_set:
             hierarchy[row.id] = row.manager_id
-        elif (previous[row.id]["department"] != row.department or
+        elif not settings.internal and (previous[row.id]["department"] != row.department or
               (row.department_id and previous[row.id]["department_id"] != row.department_id)):
             # Do not carry an unconfirmed reporting line across a department transfer.
             hierarchy[row.id] = None
@@ -108,7 +117,7 @@ def apply_rows(db, rows, operator, previous=None):
     profiles = {p.user_id: p for p in db.scalars(select(EmployeeProfile))}
     for row in rows:
         existing[row.id].manager_id = hierarchy[row.id]
-        if "email" in row.model_fields_set:
+        if "email" in row.model_fields_set and (row.email or not settings.internal):
             db.merge(EmployeeContact(user_id=row.id, email=row.email))
         if not row.model_fields_set.intersection({"employee_no", "level"}):
             continue
@@ -126,6 +135,10 @@ def apply_rows(db, rows, operator, previous=None):
         synthetic = [row.model_dump(exclude_unset=True) for row in rows] == list(people())
     record_import(db, rows, previous=previous, synthetic=synthetic)
     db.flush()
+    if settings.internal:
+        from app.platform.accounts import roster_applied
+        roster_applied(db, rows, existing, previous, operator)
+        db.flush()
     inactive = [r.id for r in rows if not existing[r.id].active]
     if inactive:
         from app.reports.reader_plans import invalidate_officers
@@ -140,8 +153,16 @@ def preview_import(db, operator, rows):
     savepoint = db.begin_nested()
     try:
         apply_rows(db, rows, operator, before)
-        counts, changes = differences(rows, before, snapshot(db))
-        return {"revision": version or "initial", "counts": counts, "changes": changes}
+        after = snapshot(db)
+        counts, changes = differences(rows, before, after)
+        result = {"revision": version or "initial", "counts": counts, "changes": changes}
+        if settings.internal:
+            from app.platform.accounts import frequencies
+            emails = frequencies(db)
+            affected = [row.id for row in rows if not after[row.id]["email"]
+                        or emails[after[row.id]["email"].lower()] > 1]
+            result["offline_only"] = affected
+        return result
     finally:
         savepoint.rollback()
 
@@ -163,6 +184,10 @@ def synchronize(db, operator, rows=None, day=None, expected_revision=None):
         if rows is None:
             rows = fetch_roster()
         current = db.scalar(select(DirectoryVersion.revision).where(DirectoryVersion.id == 1).with_for_update())
+        if settings.internal:
+            actor = db.get(User, operator, populate_existing=True)
+            if not actor or actor.role != "admin" or not actor.active:
+                raise HTTPException(403, "需要超级管理员权限")
         if current != baseline or (expected_revision is not None and expected_revision != (current or "initial")):
             raise HTTPException(409, "拉取期间组织数据已变化，请重新同步")
         before = snapshot(db)

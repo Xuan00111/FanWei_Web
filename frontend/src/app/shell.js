@@ -18,8 +18,8 @@ const names={inbox:'消息提醒',tasks:'我的测评任务',reports:'报告汇�
   team:'下属测评结果',projects:'项目总览',relations:'评价关系',progress:'进度看板',scores:'异常答卷',notify:'通知与提醒',
   users:'用户与权限',people:'组织与人员',settings:'系统设置',audit:'审计日志',deliveries:'消息投递',model:'能力模型',
   qbank:'题本管理',talent:'九宫格配置',archives:'外部报告归档',export:'数据导出',import:'数据导入',changes:'待确认事项',
-  templates:'报告模板',jobs:'报告生成记录',rules:'读者与提醒设置',me:'我的',todo:'指定评价人','rel-hr':'关系审核',
-  'my-report':'报告详情',survey:'参与测评'}
+  templates:'报告模板',jobs:'报告生成记录',rules:'授权对象与提醒设置',me:'我的',todo:'指定评价人','rel-hr':'关系审核',
+  'my-report':'报告详情',survey:'参与测评',accounts:'账号管理',password:'修改密码'}
 const sections = {
   management: async ctx => (await import('../management/index.js')).manage(ctx),
   catalog: async ctx => (await import('../catalog/index.js')).catalogPage(ctx),
@@ -29,6 +29,8 @@ const sections = {
 
 async function render(ctx, section) {
   const {page, project, staff} = ctx
+  if (section === 'accounts') return (await import('../internal/accounts.js')).accountsPage(ctx)
+  if (section === 'password') return (await import('../internal/login.js')).passwordPage(ctx)
   if (!section) throw new Error('当前账号无权访问此页面或链接已失效。')
   if (section === 'shared') {
     const views = {inbox: messages, tasks: assessment, reports: summary, idp: plans, history,
@@ -68,11 +70,15 @@ function logo(brand,white=false,compact=false) {
   if(!brand.logo)return logoHtml(height,white)
   return `<span class="brand-logo${white?' on-dark':''}"><img height="${compact?height:brand.height}" src="${e(brand.logo)}" alt="${e(brand.name)}"></span>`
 }
-async function login({root,brand,flags,accounts,mobile,query}) {
+async function login({root,brand,flags,accounts,mobile,query,ticket,user}) {
   const target=new URLSearchParams()
   for(const key of ['page','id','project']) if(query.has(key)) target.set(key,query.get(key))
   document.title='登录 · Sendex 360 · '+brand.name
   root.className='platform'
+  if(flags.internal){
+    const {internalLogin}=await import('../internal/login.js')
+    return internalLogin({root,brand,mark:logo(brand),mobile,target,ticket,user})
+  }
   if(!mobile){
     const {desktopLogin}=await import('../details/login.js')
     desktopLogin({root,brand,mark:logo(brand),flags,accounts,roles,target})
@@ -97,19 +103,21 @@ function mine({user,accounts,flags}) {
   return card(e(user.name),`<p>${e(user.department)} · ${e(roles[user.role])}</p>`+
     tools(link('报告汇总','reports'),link('历史对比','history'),link('反馈与IDP','idp'),
       user.role==='manager'?link('下属测评结果','team'):'','<a href="./">电脑端</a>'))+
-    card('账号',switcher(flags,accounts,user)+b('退出登录','logout'))
+    card('账号',tools(flags.internal && user.role==='admin'?link('账号管理','accounts'):'',
+      flags.internal?link('修改密码','password'):'',switcher(flags,accounts,user),b('退出登录','logout')))
 }
 function switcher(flags,accounts,user){
   return flags.demo?`<label class="role-switch">切换账号 <select id="switchUser">${options(accounts.map(u=>[u.id,u.name+'（'+roles[u.role]+'）']),user.id)}</select></label>`:''
 }
 export async function start(env){
   const {user,brand,root,flags,accounts,mobile,query}=env
-  if(!user)return login(env)
+  if(!user||(flags.internal&&env.ticket))return login(env)
   const staff=['hr','admin'].includes(user.role)
   const admin=user.role==='admin'
   const id=query.get('id')||'',project=query.get('project')||''
-  const page = pageFor(query, user.role, mobile)
-  const section = sectionFor(page, user.role, mobile)
+  const page = flags.internal && admin && !query.get('page') ? 'accounts' : pageFor(query, user.role, mobile)
+  const section = flags.internal && admin && page==='accounts' ? 'accounts'
+    : flags.internal && page==='password' ? 'password' : sectionFor(page, user.role, mobile)
   const labels={...names,...(staff?{reports:'报告管理',team:'部门/团队结果'}:{})}
   if (user.role === 'manager') labels.talent = '团队九宫格'
   if (!mobile && page === 'rules') labels.rules = '报告授权设置'
@@ -125,6 +133,7 @@ export async function start(env){
       ['数据与配置','export','import','talent','model','qbank','people'],
       ['系统','audit','settings']]:[])
   ]
+  if(flags.internal&&admin)groups[1].splice(1,0,'accounts')
   const guards=createLeaveGuards()
   function protect(event){if(!guards.allow()){event.preventDefault();event.returnValue=true}}
   window.addEventListener('beforeunload',protect)

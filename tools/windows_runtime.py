@@ -7,7 +7,7 @@ import sysconfig
 from zipfile import ZipFile, ZIP_DEFLATED
 
 PACKAGES = """annotated-doc annotated-types anyio certifi click fastapi h11 httpcore httpx idna
-opentelemetry-api pydantic pydantic_core SQLAlchemy starlette typing_extensions typing-inspection tzdata uvicorn""".split()
+opentelemetry-api pydantic pydantic_core PyJWT SQLAlchemy starlette typing_extensions typing-inspection tzdata uvicorn""".split()
 EXCLUDED = {"tkinter", "ensurepip", "turtledemo", "idlelib", "venv", "test", "turtle", "antigravity",
             "this", "sitecustomize", "usercustomize", "__pycache__"}
 DLLS = ("libcrypto-3.dll", "libffi-8.dll", "libssl-3.dll", "sqlite3.dll", "zlib1.dll")
@@ -28,10 +28,22 @@ def stdlib(lib):
     return stream.getvalue()
 
 
+def package_files(dist):
+    site = Path(sysconfig.get_path("purelib")).resolve()
+    for entry in sorted(dist.files or []):
+        rel = Path(entry)
+        if (rel.is_absolute() or ".." in rel.parts or "__pycache__" in rel.parts or
+                rel.name in {"direct_url.json", "RECORD"} or rel.suffix in {".pyc", ".pth", ".exe"}):
+            continue
+        source = Path(dist.locate_file(entry))
+        if source.is_symlink() or not source.is_file() or not source.resolve().is_relative_to(site):
+            raise ValueError(source)
+        yield rel.as_posix(), source
+
+
 def write_runtime(add):
     if sys.platform != "win32" or sys.version_info[:2] != (3, 13) or sys.maxsize <= 2**32:
         raise SystemExit("Build with the tested 64-bit CPython 3.13 Windows environment.")
-    site = Path(sysconfig.get_path("purelib")).resolve()
     lib = Path(sysconfig.get_path("stdlib")).resolve()
     binary = Path(sys._base_executable).parent
     versions = [f"Python {sys.version.split()[0]} / Windows 64-bit", ""]
@@ -56,13 +68,6 @@ def write_runtime(add):
     for name in PACKAGES:
         d = metadata.distribution(name)
         versions.append(f"{d.name} {d.version}")
-        for entry in sorted(d.files or []):
-            rel = Path(entry)
-            if (rel.is_absolute() or ".." in rel.parts or "__pycache__" in rel.parts or
-                    rel.name in {"direct_url.json", "RECORD"} or rel.suffix in {".pyc", ".pth", ".exe"}):
-                continue
-            source = Path(d.locate_file(entry))
-            if not source.resolve().is_relative_to(site):
-                raise ValueError(source)
-            put("runtime/packages/" + rel.as_posix(), source)
+        for rel, source in package_files(d):
+            put("runtime/packages/" + rel, source)
     add("runtime/VERSION.txt", "\r\n".join(versions) + "\r\n")
