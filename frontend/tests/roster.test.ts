@@ -3,6 +3,19 @@ import assert from 'node:assert/strict'
 import { parseRoster, rosterHint } from '../src/catalog/roster.js'
 
 const head = ['人员 ID','姓名','部门','工号','直属上级ID','在职状态','企业邮箱']
+const original = ['地区','部门','组','工号','中文名','英文名','性别','岗位','职务','主管','邮箱地址']
+test('原始名册保留文本工号，单个自指需预览提示，不导入角色或无关信息',()=>{
+  const boss=['区','甲部','组','0001','甲','','','主管','管理员','甲(0001)','']
+  const person=['区','乙部','','0002','乙','','','','','甲（0001）','test@example.invalid']
+  const {records,warning}=parse(original,boss,[],person)
+  assert.deepEqual(records,[{id:'0001',employee_no:'0001',department:'甲部',name:'甲',position:'主管',manager_id:null},
+    {id:'0002',employee_no:'0002',department:'乙部',name:'乙',manager_id:'0001',email:'test@example.invalid'}])
+  assert.match(warning,/第 2 行/)
+  assert.throws(()=>parse(original,boss,[...person.slice(0,9),'乙(0002)']),/自指/)
+  assert.throws(()=>parse(original,[...person.slice(0,9),'甲']),/主管须/)
+  assert.throws(()=>parse(original,boss,person,person),/重复/)
+})
+
 const person = ['a',' 甲 ','销售','001','mgr','在职','a@example.invalid']
 const parse = (...rows: string[][]) => parseRoster([{ name:'花名册', rows }])
 

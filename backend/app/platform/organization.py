@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.platform import e9, oa_login
 from app.platform.auth import admin, public_user, staff
 from app.core.config import settings
 from app.core.common import audit, get_or_404, managed_projects, require_project_staff
@@ -113,8 +114,8 @@ def list_audit(actor: str = Query("", max_length=100), action: str = Query("", m
 @router.get("/integrations/status")
 def integration_status(_: User = Depends(staff)):
     """Configuration readiness only. Never disclose endpoints, tokens or prompt text."""
-    return {"demo": settings.demo, "sso_configured": bool(settings.sso_issuer and settings.sso_client_id),
-            "roster_configured": bool(settings.oa_roster_url), "roster_daily": settings.oa_daily_sync, "delivery_configured": bool(settings.oa_delivery_url),
+    return {"demo": settings.demo, "sso_configured": oa_login.ready(settings),
+            "roster_configured": bool(settings.oa_roster_url), "roster_daily": settings.oa_daily_sync, "delivery_configured": e9.ready(settings),
             "email_configured": mail.readiness("company") == "ready",
             "ai_enabled": settings.ai_enabled,
             "ai_configured": bool(settings.ai_base_url and settings.ai_model and settings.ai_key),

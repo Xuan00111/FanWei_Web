@@ -13,7 +13,8 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.assessment import api as assessment, catalog
 from app.scoring import api as scoring
-from app.platform import auth, organization, officers, inbox, workspace
+from app.platform import auth, organization, officers, inbox, workspace, oa_login, e9
+from app.platform.directory import prototype_directory
 from app.reports import api as reports, analysis, development, grants, reader_plans, templates
 from app.talent import performance, ninebox
 from app.talent.box_defaults import initialize_boxes
@@ -21,7 +22,7 @@ from app.core.config import settings
 from app.core.db import Base, SessionLocal, engine, identifier
 from app.platform.delivery import cycle_once
 from app.platform.roster_sync import daily_sync
-from app.core.models import User
+from app.core.models import EmployeeProfile, User
 from app.demo.seed import seed
 
 logger = logging.getLogger(__name__)
@@ -39,14 +40,26 @@ async def scheduler(stop: asyncio.Event, run=cycle_once, interval=3):
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    if settings.oa_jwt_enabled and not oa_login.ready(settings):
+        raise RuntimeError("启用 OA 登录前请关闭演示模式并核对 HTTPS、签名及入口配置")
+    if settings.oa_e9_enabled and not e9.ready(settings):
+        raise RuntimeError("请核对 OA 登录和 E9 推送配置")
     Base.metadata.create_all(engine)
     bootstrap = os.getenv("BOOTSTRAP_ADMIN_ID", "").strip()
     with SessionLocal.begin() as db:
+        if settings.oa_jwt_enabled and prototype_directory(db):
+            raise RuntimeError("禁止将演示库直接接入 OA，请使用独立业务数据库")
         initialize_boxes(db, settings.demo)
         if settings.demo:
             seed(db)
         elif bootstrap and not db.scalar(select(User.id).where(User.role == "admin")):
+            if settings.oa_jwt_enabled and (not oa_login.valid_employee(bootstrap) or db.scalar(select(User.id).limit(1))):
+                raise RuntimeError("仅允许在空库通过已确认的管理员工号初始化 OA 账号")
             db.add(User(id=bootstrap, name="平台管理员", department="系统管理", role="admin"))
+            if settings.oa_jwt_enabled:
+                # A new, empty business database requires a first login before importing the roster.
+                db.flush()
+                db.add(EmployeeProfile(user_id=bootstrap, employee_no=bootstrap))
     stop = asyncio.Event()
     worker = asyncio.create_task(scheduler(stop))
     sync = asyncio.create_task(scheduler(stop, daily_sync, 60))

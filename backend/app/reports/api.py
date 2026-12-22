@@ -29,7 +29,7 @@ def report_view(db, row, actor):
     jobs = [db.get(Delivery, g.notification_id) for g in audience.values()
             if g.status == "active" and g.notification_id]
     states = {j.status for j in jobs if j}
-    delivery_state = next((s for s in ("failed", "sending", "queued", "skipped", "simulated", "sent") if s in states), None)
+    delivery_state = next((s for s in ("failed", "sending", "queued", "skipped", "simulated", "accepted", "sent") if s in states), None)
     editable = staff_view and row.status not in {"published", "superseded"}
     participant = db.get(Participant, (row.project_id, row.subject_id))
     return {"id": row.id, "project_id": row.project_id, "project": project.name, "subject_id": row.subject_id,

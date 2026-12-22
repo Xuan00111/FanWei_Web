@@ -15,10 +15,10 @@ function batches(rows){
   return [...result.values()]
 }
 const total=(g,states)=>g.filter(r=>states.includes(r.status)).length
-const numbers=g=>[total(g,['sent']),total(g,['simulated']),total(g,['failed']),total(g,['sending','queued']),total(g,['skipped'])]
+const numbers=g=>[total(g,['sent']),total(g,['simulated']),total(g,['failed']),total(g,['sending','queued']),total(g,['skipped']),total(g,['accepted'])]
 const statusCounts=g=>{
   const values=numbers(g)
-  return ['已通知','演示通知','失败','处理中','跳过'].map((s,i)=>values[i]?badge(s+' '+values[i],['ok','blue','bad','warn','gray'][i]):'').join(' ')
+  return ['已通知','演示通知','失败','处理中','跳过','OA 已受理'].map((s,i)=>values[i]?badge(s+' '+values[i],['ok','blue','bad','warn','gray','blue'][i]):'').join(' ')
 }
 
 export async function notify(ctx){

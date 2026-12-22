@@ -2,7 +2,8 @@ from hashlib import sha256
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from app.platform import mail
+from app.platform import mail, e9
+from app.core.config import settings
 from sqlalchemy import String, cast, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -235,6 +236,15 @@ def cycle_once():
     for key in keys:
         lease = (datetime.now(timezone.utc) + timedelta(seconds=45)).isoformat(timespec="seconds")
         with SessionLocal.begin() as db:
+            # A crashed worker may have posted before it lost the lease. E9's
+            # notification endpoint does not promise idempotent resubmission.
+            if settings.oa_e9_enabled:
+                uncertain = db.execute(update(Delivery).where(
+                    Delivery.id == key, Delivery.status == "sending", Delivery.lease_until < now,
+                    Delivery.kind.in_(e9.EVENTS), Delivery.payload["channel"].as_string().is_distinct_from("inbox")
+                ).values(status="failed", lease_until=None, error="投递中断，重试前请核对 OA 日志"))
+                if uncertain.rowcount:
+                    continue
             claimed = db.execute(update(Delivery).where(Delivery.id == key, ready)
                 .values(status="sending", lease_until=lease, attempts=Delivery.attempts + 1)).rowcount
             if not claimed:
@@ -249,16 +259,31 @@ def cycle_once():
                     continue
             inbox_only = job.payload.get("channel") == "inbox"
             payload = envelope if kind == "email" else current_payload(db, job)
+            native = settings.oa_e9_enabled and kind != "email" and not inbox_only
+            if native and kind not in e9.EVENTS:
+                # Keep internal receipts visible. Do not create or close OA workflows.
+                inbox_only = True
+                native = False
             if payload is None:
                 job.status, job.lease_until, job.error = "skipped", None, None
                 job.attempts -= 1
                 continue
+            if native:
+                try:
+                    recipient = e9.recipient_code(db, recipient)
+                except e9.PushError as exc:
+                    job.status, job.lease_until, job.error = "failed", None, str(exc)
+                    continue
         retry_at = None
         try:
             if kind == "email":
                 state, error = mail.dispatch(payload, key)
+            elif native:
+                state, error = e9.send(settings, kind, recipient, payload), None
             else:
                 state, error = ("sent" if inbox_only else deliver(kind, recipient, payload, key)), None
+        except e9.PushError as exc:
+            state, error = "failed", str(exc)
         except (ValueError, httpx.HTTPError) as exc:
             state, error = "failed", "通知接口调用失败或尚未配置"
             transient = isinstance(exc, httpx.TransportError) or (

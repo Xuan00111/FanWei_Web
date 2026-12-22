@@ -102,13 +102,13 @@ export async function organization({ page, user, roles, action, grid, status, ma
         const source = file()
         if (!source) throw new Error('请先选择 Excel、CSV 或 JSON 花名册')
         if (!ready || ready.file !== source) {
-          const { records, lines } = await readRoster(source)
+          const { records, lines, warning } = await readRoster(source)
           let plan
           try { plan = await request('/organization/import-preview', 'POST', records) }
           catch (error) { throw rosterHint(error, lines) }
           if (source !== file()) return
           const c = plan.counts
-          const summary = `共 ${records.length} 人，新增 ${c.added}，变更 ${c.changed}，停用 ${c.disabled}，恢复 ${c.restored}，未变化 ${c.unchanged}`
+          const summary = (warning || '') + `共 ${records.length} 人，新增 ${c.added}，变更 ${c.changed}，停用 ${c.disabled}，恢复 ${c.restored}，未变化 ${c.unchanged}`
           ready = {file:source, data:records, revision:plan.revision, summary}
           preview().innerHTML = '<h3>导入前核对</h3><p>' + esc(summary) + '。尚未写入。</p>' +
             (records.length > 10 ? '<p>以下预览前 10 人。</p>' : '') +
@@ -134,7 +134,7 @@ export async function organization({ page, user, roles, action, grid, status, ma
     })
     tools = officerPanel(main, action) + `<section class="card b-panel"><h2>员工花名册</h2>
       <p>人员 ID、姓名、部门必填。直属上级 ID 填对应人员 ID，职级不授予账号权限。企业邮箱只供平台管理员核对。</p>
-      <p>模板含 10 名虚构员工，请替换后导入。选填列留空保留原值，变更部门时请同时填写部门编号和直属上级。</p>
+      <p>支持原始花名册（工号、中文名、部门、主管、邮箱地址）或替换示例后的模板。选填列留空保留原值，变更部门时请同时填写部门编号和直属上级。</p>
       <div class="tools"><a class="btn" href="/templates/roster.xlsx" download="员工花名册模板.xlsx">下载花名册模板</a>
       <input id="rosterFile" type="file" aria-label="员工花名册" accept=".xlsx,.xls,.csv,.json,application/json">
       ${btn('预检并导入花名册', 'roster', 'import', 'primary')}${btn('从 OA 同步', 'roster', 'sync')}</div>

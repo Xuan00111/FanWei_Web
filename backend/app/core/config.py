@@ -14,6 +14,17 @@ class Settings:
     sso_client_id: str = value("SSO_CLIENT_ID")
     sso_client_secret: str = value("SSO_CLIENT_SECRET")
     sso_identity_claim: str = value("SSO_IDENTITY_CLAIM", "sub")
+    oa_jwt_enabled: bool = value("OA_JWT_ENABLED").lower() == "true"
+    oa_jwt_key: str = value("OA_JWT_KEY")
+    oa_app_code: str = value("OA_OP_CODE")
+    oa_company_code: str = value("OA_OP_COCODE")
+    oa_entry: str = value("OA_ENTRY_URL")
+    oa_e9_enabled: bool = value("OA_E9_ENABLED").lower() == "true"
+    oa_e9_url: str = value("OA_E9_URL").rstrip("/")
+    oa_e9_app: str = value("OA_E9_APPID")
+    oa_e9_source: str = value("OA_E9_MESSAGE_CODE")
+    oa_e9_secret: str = value("OA_E9_SECRET")
+    oa_e9_public_key: str = value("OA_E9_SPK")
     oa_delivery_url: str = value("OA_DELIVERY_URL")
     oa_roster_url: str = value("OA_ROSTER_URL")
     oa_daily_sync: bool = value("OA_DAILY_SYNC", "false").lower() == "true"

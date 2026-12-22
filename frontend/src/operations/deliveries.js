@@ -39,7 +39,7 @@ export async function deliveries(ctx){
   function detail(id,retry=false){
     const row=rows.find(r=>r.id===id)
     if(!row||retry&&row.status!=='failed')throw Error('记录已变化，请刷新并重新核对。')
-    const channel=row.status==='simulated'?'演示通知未向外部渠道发消息。':row.status==='failed'?
+    const channel=row.status==='accepted'?'OA 已接收推送请求。是否送达请核对 OA 消息日志。':row.status==='simulated'?'演示通知未向外部渠道发消息。':row.status==='failed'?
       '重试沿用原通知，系统会重新核对接收人权限和任务轮次。':'投递状态不代表接收人已读。'
     const related=(row.project_id?anchor('通知与提醒','notify',{project:row.project_id}):'')+
       (row.batch_id?anchor('查看同批记录','deliveries',{project:row.project_id,batch_id:row.batch_id}):'')+

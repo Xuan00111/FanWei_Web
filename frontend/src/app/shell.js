@@ -87,7 +87,7 @@ async function login({root,brand,flags,accounts,mobile,query}) {
     ${flags.demo?' · <a href="?preview=1" target="_blank" rel="noopener">对照原型</a>':''}
   </div></main>`
   if(flags.sso) action('sso',()=>{
-    if(mobile)sessionStorage.setItem('oa-mobile','1')
+    if(mobile){sessionStorage.setItem('oa-mobile','1');target.set('device','mobile')}
     else sessionStorage.removeItem('oa-mobile')
     location.assign('/api/auth/sso/start?'+target)
   })

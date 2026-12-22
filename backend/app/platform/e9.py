@@ -1,0 +1,104 @@
+"""Fanwei E9 HTTP notifications only. Registration is an operator action, never a scheduler job."""
+import base64
+import re
+from urllib.parse import urlsplit
+
+import httpx
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from sqlalchemy import select
+
+from app.core.models import EmployeeProfile, User
+from app.platform import oa_login
+from app.platform.auth import notice_query
+
+EVENTS = {
+    "task_create": ("测评邀请", "survey", "task_id"),
+    "task_reminder": ("测评作答提醒", "survey", "task_id"),
+    "relation_assignment": ("请指定评价人", "todo", "subject_id"),
+    "relation_exemption_review": ("评价关系待审核", "rel-hr", "subject_id"),
+    "anomaly_review": ("异常答卷待复核", "scores", "task_id"),
+    "report_release": ("测评报告已开放", "my-report", "report_id"),
+}
+
+
+class PushError(ValueError):
+    """Only fixed local messages may appear in delivery diagnostics."""
+
+
+def public_key(cfg):
+    try:
+        key = serialization.load_der_public_key(base64.b64decode(cfg.oa_e9_public_key, validate=True))
+        if isinstance(key, rsa.RSAPublicKey) and key.key_size >= 2048:
+            return key
+    except (ValueError, UnsupportedAlgorithm):
+        pass
+    raise PushError("请核对 OA 应用公钥")
+
+
+def ready(cfg):
+    if not cfg.oa_e9_enabled:
+        return bool(cfg.oa_delivery_url)
+    try:
+        return bool(not cfg.demo and cfg.oa_e9_app and cfg.oa_e9_secret and cfg.oa_e9_source
+                    and cfg.oa_jwt_enabled and oa_login.ready(cfg) and public_key(cfg)
+                    and oa_login.origin(cfg.oa_e9_url) and not urlsplit(cfg.oa_e9_url).query)
+    except ValueError:
+        return False
+
+
+def recipient_code(db, uid):
+    number = db.scalar(select(EmployeeProfile.employee_no).join(User, User.id == EmployeeProfile.user_id)
+                       .where(User.id == uid, User.active.is_(True)))
+    if not oa_login.valid_employee(number):
+        raise PushError("未匹配到在职收件人工号")
+    return number
+
+
+def message(cfg, kind, number, payload):
+    title, page, field = EVENTS[kind]
+    target = notice_query(page, payload.get(field) or "", payload.get("project_id") or "")
+    if not target:
+        raise PushError("通知目标不完整，请核对任务")
+    # Rebuild links from trusted task fields. Never reuse a caller-supplied URL or session.
+    return {"code": cfg.oa_e9_source, "workCodeList": number,
+            "title": payload.get("title") or "360 测评 · " + title,
+            "context": payload.get("message") or title + "，请点击查看。",
+            "linkUrl": oa_login.entry_link(cfg, target, False),
+            "linkMobileUrl": oa_login.entry_link(cfg, target, True)}
+
+
+def send(cfg, kind, number, payload):
+    if not ready(cfg):
+        raise PushError("OA 登录或消息配置不完整")
+    fields = message(cfg, kind, number, payload)
+    # E9 example contract: pre-registered SPK (base64 DER), encrypted secrit, short-lived token.
+    try:
+        cipher = public_key(cfg).encrypt(cfg.oa_e9_secret.encode(), padding.PKCS1v15())
+        headers = {"appid": cfg.oa_e9_app, "secret": base64.b64encode(cipher).decode("ascii")}
+        base = cfg.oa_e9_url + "/api/ec/dev/"
+        with httpx.Client(timeout=6, follow_redirects=False, trust_env=False) as client:
+            result = client.post(base + "auth/applytoken", headers=headers)
+            result.raise_for_status()
+            body = result.json()
+            token = body.get("token") if isinstance(body, dict) else None
+            if not isinstance(token, str) or not re.fullmatch(r"[\x21-\x7e]{1,4096}", token):
+                raise PushError("OA 应用认证失败，请核对注册信息")
+            try:
+                reply = client.post(base + "message/sendCustomMessageSingle", data=fields,
+                                    headers={"appid": cfg.oa_e9_app, "token": token, "skipsession": "1"})
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+                raise
+            except httpx.TransportError:
+                raise PushError("OA 接收结果未知，重试前请先核对 OA 日志") from None
+            if reply.status_code >= 500:
+                raise PushError("OA 接收结果未知，重试前请先核对 OA 日志")
+            reply.raise_for_status()
+            if reply.text.strip() != "true":
+                raise PushError("OA 未确认受理，请核对消息推送日志")
+            return "accepted"
+    except PushError:
+        raise
+    except (ValueError, TypeError):
+        raise PushError("OA 认证响应或配置无效") from None
