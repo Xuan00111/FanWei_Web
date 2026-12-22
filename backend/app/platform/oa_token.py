@@ -1,5 +1,6 @@
 """OA back-channel exchange. A browser can redeem a ticket once, never choose its owner."""
 import hashlib
+import logging
 import secrets
 import time
 from typing import Literal
@@ -14,6 +15,26 @@ from app.core.models import EmployeeProfile, User
 from app.platform import oa_login
 
 TTL = 60
+LOGIN_ROUTE = "/api/auth/sso/token/login"
+
+
+class RedactTicketAccessLog(logging.Filter):
+    def filter(self, record):
+        # Uvicorn access log receives (client, method, path_with_query, version, status).
+        # Preserve status/path, remove the entire query at the sensitive callback.
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            path = record.args[2]
+            if isinstance(path, str) and path.split("?", 1)[0].rstrip("/").endswith(LOGIN_ROUTE):
+                args = list(record.args)
+                args[2] = path.split("?", 1)[0]
+                record.args = tuple(args)
+        return True
+
+
+def protect_access_logs():
+    logger = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, RedactTicketAccessLog) for f in logger.filters):
+        logger.addFilter(RedactTicketAccessLog())
 
 
 class Ticket(Base):

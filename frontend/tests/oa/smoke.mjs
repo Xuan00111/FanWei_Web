@@ -17,7 +17,8 @@ try{
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:mobile?{width:390,height:844}:{width:1440,height:960}})
     const page=await context.newPage()
     const urls=[]
-    page.on('request',req=>urls.push(req.url()))
+    const referrers=[]
+    page.on('request',req=>{urls.push(req.url());referrers.push(req.headers().referer||'')})
     const path=mobile?'/mobile.html':'/'
     const dest=new URL(links[device])
     const query='?page=survey&id='+dest.searchParams.get('id')
@@ -30,12 +31,21 @@ try{
       }
       await page.getByText('开始作答',{exact:true}).waitFor({timeout:9000})
       assert.equal(page.url(),links.root+path+query)
-      assert.ok(!urls.some(url=>/[?&](token|jwt_obj)=/i.test(url)))
-      if(process.argv.includes('--token')){
-        assert.ok(urls.includes(links.root+'/api/auth/sso/token/login'))
+      if(process.argv.includes('--token-get')){
+        const ticketUrls=urls.filter(url=>/[?&](token|jwt_obj)=/i.test(url))
+        assert.equal(ticketUrls.length,1)
+        assert.equal(new URL(ticketUrls[0]).pathname,'/api/auth/sso/token/login')
+        assert.ok(!referrers.some(url=>/[?&](token|jwt_obj)=/i.test(url)))
         assert.ok(!urls.includes(links.root+'/api/auth/sso/token'))
+      } else {
+        assert.ok(!urls.some(url=>/[?&](token|jwt_obj)=/i.test(url)))
+        if(process.argv.includes('--token')){
+          assert.ok(urls.includes(links.root+'/api/auth/sso/token/login'))
+          assert.ok(!urls.includes(links.root+'/api/auth/sso/token'))
+        }
       }
       urls.length=0
+      referrers.length=0
       const response=await context.request.get(links.root+'/api/auth/me')
       assert.equal((await response.json()).id,'rater-demo')
       console.log(device,useLink?'OA notification':'login button','-> correct account and survey')

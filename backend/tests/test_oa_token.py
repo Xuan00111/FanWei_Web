@@ -1,6 +1,7 @@
 """Local-only acceptance for OA service issuance and cross-origin browser handoff."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import logging
 import secrets
 from tempfile import TemporaryDirectory
 from threading import Barrier
@@ -81,13 +82,80 @@ class TokenLogin(OASetup, TestCase):
 
     def test_browser_only(self):
         raw = self.issue().json()["token"]
-        self.assertEqual(self.web.get(LOGIN).status_code,405)
+        self.assertEqual(self.web.get(LOGIN).status_code,400)
         self.assertEqual(self.web.post(LOGIN, data={"token":raw}).status_code,403)
         self.assertEqual(self.login_token(raw, origin="https://other.invalid").status_code,403)
         self.assertEqual(self.login_token(raw, role="admin").status_code,400)
         self.assertEqual(self.web.post(LOGIN+"?extra=1", data={"token":raw}).status_code,400)
         self.assertEqual(self.login_token(raw).headers["location"], "/")
         self.assertEqual(self.web.get("/api/auth/me").json()["role"], "employee")
+
+    def test_get_address_bar_pc_mobile_and_shared_one_use(self):
+        for device, path in (("pc", "/"), ("mobile", "/mobile.html")):
+            raw = self.issue(device=device, page="tasks").json()["token"]
+            # No Origin header in an address-bar navigation.
+            reply = self.web.get(LOGIN, params={"token": raw})
+            self.assertEqual(reply.status_code,303)
+            self.assertEqual(reply.headers["location"],path+"?page=tasks")
+            self.assertNotIn(raw,reply.headers["location"])
+            self.assertNotIn(raw,reply.headers["set-cookie"])
+            self.assertEqual(reply.headers["cache-control"],"no-store")
+            self.assertEqual(reply.headers["referrer-policy"],"no-referrer")
+            self.assertEqual(self.web.get("/api/auth/me").json()["id"],"rater-demo")
+            self.web.cookies.clear()
+            self.assertEqual(self.web.get(LOGIN,params={"token":raw}).status_code,401)
+            self.assertEqual(self.login_token(raw).status_code,401)
+        raw = self.issue().json()["token"]
+        self.assertEqual(self.login_token(raw).status_code,303)
+        self.web.cookies.clear()
+        self.assertEqual(self.web.get(LOGIN,params={"token":raw}).status_code,401)
+
+    def test_get_rejects_malformed_untrusted_or_prefetch_without_consuming(self):
+        raw = self.issue().json()["token"]
+        attempts = [
+            (LOGIN+"?token="+raw+"&token="+raw, {}, 400),
+            (LOGIN+"?token="+raw+"&redirect=https://evil.invalid", {}, 400),
+            (LOGIN+"?token=invalid", {}, 400),
+            (LOGIN+"?token="+raw, {"Origin":"https://evil.invalid"}, 403),
+            (LOGIN+"?token="+raw, {"Referer":"https://evil.invalid/"}, 403),
+            (LOGIN+"?token="+raw, {"Sec-Purpose":"prefetch;prerender"}, 403),
+            (LOGIN+"?token="+raw, {"Sec-Fetch-Mode":"cors"}, 403),
+        ]
+        for url, headers, status in attempts:
+            result=self.web.get(url,headers=headers)
+            self.assertEqual(result.status_code,status)
+            self.assertNotIn(raw,result.text)
+            self.assertEqual(result.headers["cache-control"],"no-store")
+            self.assertEqual(result.headers["referrer-policy"],"no-referrer")
+        self.assertEqual(self.client.get(LOGIN,params={"token":raw}).status_code,403)
+        self.assertEqual(self.web.head(LOGIN,params={"token":raw}).status_code,405)
+        response=self.web.get(LOGIN,params={"token":raw},headers={"Referer":ORIGIN+"/launch","Sec-Fetch-Mode":"navigate"})
+        self.assertEqual(response.status_code,303)
+
+    def test_get_expired_suspended_and_disabled(self):
+        raw = self.issue().json()["token"]
+        with self.sessions.begin() as db:
+            db.scalar(select(oa_token.Ticket)).expires=1
+        self.assertEqual(self.web.get(LOGIN,params={"token":raw}).status_code,401)
+        raw=self.issue().json()["token"]
+        with patch("app.platform.auth.settings",replace(self.cfg,oa_token_enabled=False)):
+            self.assertEqual(self.web.get(LOGIN,params={"token":raw}).status_code,503)
+        with self.sessions.begin() as db:
+            db.get(User,"rater-demo").active=False
+        self.assertEqual(self.web.get(LOGIN,params={"token":raw}).status_code,401)
+
+    def test_uvicorn_callback_query_redacted(self):
+        raw=secrets.token_urlsafe(32)
+        f=oa_token.RedactTicketAccessLog()
+        for path in (LOGIN+"?token="+raw, LOGIN+"/?token="+raw):
+            record=logging.LogRecord("uvicorn.access",logging.INFO,"",0,"%s - %s %s %s %d",
+                                     ("local","GET",path,"1.1",303),None)
+            self.assertTrue(f.filter(record))
+            self.assertNotIn(raw,record.getMessage())
+        record=logging.LogRecord("uvicorn.access",logging.INFO,"",0,"%s - %s %s %s %d",
+                                 ("local","GET","/api/projects?test=1","1.1",200),None)
+        f.filter(record)
+        self.assertIn("test=1",record.getMessage())
 
     def test_expiry_and_suspension(self):
         raw = self.issue().json()["token"]

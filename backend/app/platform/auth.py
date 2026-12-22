@@ -238,18 +238,54 @@ def issue_login_token(fields: oa_token.Exchange = Depends(exchange_fields), db: 
                         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
+def complete_token_login(request, db, raw):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", raw):
+        return sign_in_error(400, "登录请求格式无效，请从 OA 重新进入。")
+    result = oa_token.redeem(db, raw)
+    if not result:
+        return sign_in_error(401, "登录凭证无效、已使用或已过期，请从 OA 重新进入。")
+    # Redirect only to the stored, validated local path. Do not copy token into
+    # Location, cookies, logs or subsequent page URLs.
+    return finish_employee_login(request, db, *result)
+
+
+@router.get("/sso/token/login")
+def redeem_login_link(request: Request, db: Session = Depends(database)):
+    if not settings.oa_token_enabled or not oa_login.ready(settings):
+        return sign_in_error(503, "企业登录暂未启用，请联系管理员。")
+    if request.url.scheme != "https":
+        return sign_in_error(403, "请通过 HTTPS 从 OA 入口登录。")
+    # Direct address-bar navigation carries no Origin header; when supplied,
+    # accept only the trusted OA origin. A referrer's query is never used.
+    trusted = oa_login.origin(settings.oa_entry)
+    origin_headers = request.headers.getlist("origin")
+    try:
+        referers = request.headers.getlist("referer")
+        if (origin_headers and origin_headers != [trusted]) or (
+                referers and (len(referers) != 1 or oa_login.origin(referers[0]) != trusted)):
+            return sign_in_error(403, "请从 OA 入口登录。")
+    except ValueError:
+        return sign_in_error(403, "请从 OA 入口登录。")
+    # Don't consume tickets because a browser prefetches/previews a link.
+    purpose = " ".join(request.headers.getlist("purpose") + request.headers.getlist("sec-purpose")).lower()
+    if ("prefetch" in purpose or "prerender" in purpose or
+            request.headers.get("sec-fetch-mode") not in (None, "navigate")):
+        return Response(status_code=403, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    fields = request.query_params.multi_items()
+    if len(fields) != 1 or fields[0][0] != "token":
+        return sign_in_error(400, "登录请求格式无效，请从 OA 重新进入。")
+    return complete_token_login(request, db, fields[0][1])
+
+
 @router.post("/sso/token/login")
 def redeem_login_token(request: Request, form: dict = Depends(oa_login.ticket_form), db: Session = Depends(database)):
     if not settings.oa_token_enabled or not oa_login.ready(settings):
         return sign_in_error(503, "企业登录暂未启用，请联系管理员。")
     if request.url.scheme != "https" or request.headers.getlist("origin") != [oa_login.origin(settings.oa_entry)]:
         raise HTTPException(403, "请从 OA 入口登录")
-    if set(form) != {"token"} or not re.fullmatch(r"[A-Za-z0-9_-]{43}", form["token"]):
+    if set(form) != {"token"}:
         return sign_in_error(400, "登录请求格式无效，请从 OA 重新进入。")
-    result = oa_token.redeem(db, form["token"])
-    if not result:
-        return sign_in_error(401, "登录凭证无效、已使用或已过期，请从 OA 重新进入。")
-    return finish_employee_login(request, db, *result)
+    return complete_token_login(request, db, form["token"])
 
 
 @router.post("/sso/jwt")
