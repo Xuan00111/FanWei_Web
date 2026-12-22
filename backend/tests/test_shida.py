@@ -17,7 +17,8 @@ from sqlalchemy import select
 
 from test_oa import OASetup, app, seed
 from app.core.config import settings
-from app.core.models import Delivery, EmployeeProfile, Login, Task, User
+from app.demo.prototype import DIRECTORY_MARKER
+from app.core.models import Audit, Delivery, EmployeeProfile, Login, Task, User
 from app.core.schemas import RosterItem
 from app.platform import delivery, e9, oa_login, roster_sync
 from app.assessment.workflow import issue_tasks
@@ -98,6 +99,17 @@ class Handshake(OASetup, TestCase):
         self.assertEqual(result.headers["location"], "/")
         self.assertEqual(self.web.get("/api/auth/me").json()["role"],"employee")
         self.assertEqual(self.web.get("/api/auth/demo-users").status_code,404)
+
+    def test_oa_startup_rejects_persisted_demo_roster_after_mode_switch(self):
+        with self.sessions.begin() as db:
+            db.add(Audit(actor="demo", action=DIRECTORY_MARKER, reference="prototype-1217"))
+        for module in ("main", "platform.directory"):
+            self.enterContext(patch(f"app.{module}.settings", self.cfg))
+        self.enterContext(patch("app.main.SessionLocal", self.sessions))
+        self.enterContext(patch("app.main.engine", self.sessions.kw["bind"]))
+        with self.assertRaisesRegex(RuntimeError, "禁止将演示库直接接入 OA"):
+            with TestClient(app):
+                self.fail("OA started with a demo roster")
 
     def test_no_account_rebinding(self):
         with self.sessions.begin() as db:

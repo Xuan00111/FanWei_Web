@@ -14,7 +14,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.assessment import api as assessment, catalog
 from app.scoring import api as scoring
 from app.platform import auth, organization, officers, inbox, workspace, oa_login, e9
-from app.platform.directory import prototype_directory
+from app.platform.directory import has_demo_roster
 from app.reports import api as reports, analysis, development, grants, reader_plans, templates
 from app.talent import performance, ninebox
 from app.talent.box_defaults import initialize_boxes
@@ -47,7 +47,7 @@ async def lifespan(application: FastAPI):
     Base.metadata.create_all(engine)
     bootstrap = os.getenv("BOOTSTRAP_ADMIN_ID", "").strip()
     with SessionLocal.begin() as db:
-        if settings.oa_jwt_enabled and prototype_directory(db):
+        if settings.oa_jwt_enabled and has_demo_roster(db):
             raise RuntimeError("禁止将演示库直接接入 OA，请使用独立业务数据库")
         initialize_boxes(db, settings.demo)
         if settings.demo:
