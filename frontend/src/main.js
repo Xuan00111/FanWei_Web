@@ -19,6 +19,7 @@ async function boot() {
     return preview(mobile)
   }
   const user = await request('/auth/me').catch(e => { if (e.status !== 401) throw e })
+  if (user && mobile) sessionStorage.removeItem('oa-mobile')
   if (user && !flags.internal && !mobile && sessionStorage.getItem('oa-mobile') === '1') {
     sessionStorage.removeItem('oa-mobile')
     return location.replace('./mobile.html' + location.search)

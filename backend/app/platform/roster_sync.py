@@ -68,6 +68,13 @@ def differences(rows, before, after):
 
 
 def apply_rows(db, rows, operator, previous=None):
+    # When numbers are login identifiers an ordinary spreadsheet update must not
+    # rebind an existing account (especially one with elevated permissions).
+    if settings.oa_employee_login and previous is not None:
+        for row in rows:
+            old = previous.get(row.id)
+            if old and "employee_no" in row.model_fields_set and old["employee_no"] != row.employee_no:
+                raise HTTPException(409, "登录工号与原账号不符，请先由管理员核实身份绑定")
     ids = {row.id for row in rows}
     if len(ids) != len(rows) or not rows or len(rows) > 5000:
         raise HTTPException(400, "花名册为空、人数超过限制或员工编号重复")

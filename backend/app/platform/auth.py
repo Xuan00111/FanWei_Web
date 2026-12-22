@@ -8,8 +8,10 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from app.platform import oa_login, oa_token
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -22,7 +24,10 @@ router = APIRouter(prefix="/auth", tags=["identity"])
 COOKIE = "sendex_internal_session" if settings.internal else "assessment_session"
 
 def sha(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()
+    prefix = "oa-jwt:" if settings.oa_jwt_enabled else ""
+    if settings.oa_token_enabled:
+        prefix = "oa-token:"
+    return hashlib.sha256((prefix + value).encode()).hexdigest()
 
 def current_user(request: Request, db: Session = Depends(database)) -> User:
     token = request.cookies.get(COOKIE)
@@ -77,7 +82,7 @@ def open_session(response: Response, db: Session, user: User):
 def capabilities():
     if settings.internal:
         return {"demo": False, "sso": False, "internal": True}
-    return {"demo": settings.demo, "sso": bool(settings.sso_issuer and settings.sso_client_id)}
+    return {"demo": settings.demo, "sso": oa_login.ready(settings)}
 
 @router.get("/demo-users")
 def demo_users(db: Session = Depends(database)):
@@ -131,6 +136,8 @@ def discovery(client: httpx.Client):
 
 def notice_query(page: str, item: str, project: str = "") -> str:
     """Only round-trip known internal destinations. Each API still checks access."""
+    if page == "tasks":
+        return "page=tasks"
     if page in {"survey", "my-report"}:
         return urlencode({"page": page, "id": item}) if re.fullmatch(r"[0-9a-f]{32}", item) else ""
     if page == "scores":
@@ -211,11 +218,114 @@ def verified_subject(client, metadata, tokens, nonce, access_token):
     return required_text(claims, "sub")
 
 
+def finish_employee_login(request, db, user, destination):
+    previous = db.get(Login, sha(request.cookies[COOKIE])) if request.cookies.get(COOKIE) else None
+    if previous:
+        db.delete(previous)
+    response = RedirectResponse(destination, status_code=303,
+                                headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    open_session(response, db, user)
+    return response
+
+
+async def exchange_fields(request: Request):
+    return await oa_token.read_exchange(request, settings)
+
+
+@router.post("/sso/token")
+def issue_login_token(fields: oa_token.Exchange = Depends(exchange_fields), db: Session = Depends(database)):
+    query = notice_query(fields.page, fields.id, fields.project)
+    if (fields.page or fields.id or fields.project) and not query:
+        raise HTTPException(400, "请核对站内目标")
+    path = "/mobile.html" if fields.device == "mobile" else "/"
+    raw = oa_token.issue(db, fields.employee_no, path + ("?" + query if query else ""))
+    return JSONResponse({"token": raw, "expires_in": oa_token.TTL,
+                         "login_url": settings.public_url + "/api/auth/sso/token/login"},
+                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+def complete_token_login(request, db, raw):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", raw):
+        return sign_in_error(400, "登录请求格式无效，请从 OA 重新进入。")
+    result = oa_token.redeem(db, raw)
+    if not result:
+        return sign_in_error(401, "登录凭证无效、已使用或已过期，请从 OA 重新进入。")
+    # Redirect only to the stored, validated local path. Do not copy token into
+    # Location, cookies, logs or subsequent page URLs.
+    return finish_employee_login(request, db, *result)
+
+
+@router.get("/sso/token/login")
+def redeem_login_link(request: Request, db: Session = Depends(database)):
+    if not settings.oa_token_enabled or not oa_login.ready(settings):
+        return sign_in_error(503, "企业登录暂未启用，请联系管理员。")
+    if request.url.scheme != "https":
+        return sign_in_error(403, "请通过 HTTPS 从 OA 入口登录。")
+    # Direct address-bar navigation carries no Origin header; when supplied,
+    # accept only the trusted OA origin. A referrer's query is never used.
+    trusted = oa_login.origin(settings.oa_entry)
+    origin_headers = request.headers.getlist("origin")
+    try:
+        referers = request.headers.getlist("referer")
+        if (origin_headers and origin_headers != [trusted]) or (
+                referers and (len(referers) != 1 or oa_login.origin(referers[0]) != trusted)):
+            return sign_in_error(403, "请从 OA 入口登录。")
+    except ValueError:
+        return sign_in_error(403, "请从 OA 入口登录。")
+    # Don't consume tickets because a browser prefetches/previews a link.
+    purpose = " ".join(request.headers.getlist("purpose") + request.headers.getlist("sec-purpose")).lower()
+    if ("prefetch" in purpose or "prerender" in purpose or
+            request.headers.get("sec-fetch-mode") not in (None, "navigate")):
+        return Response(status_code=403, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    fields = request.query_params.multi_items()
+    if len(fields) != 1 or fields[0][0] != "token":
+        return sign_in_error(400, "登录请求格式无效，请从 OA 重新进入。")
+    return complete_token_login(request, db, fields[0][1])
+
+
+@router.post("/sso/token/login")
+def redeem_login_token(request: Request, form: dict = Depends(oa_login.ticket_form), db: Session = Depends(database)):
+    if not settings.oa_token_enabled or not oa_login.ready(settings):
+        return sign_in_error(503, "企业登录暂未启用，请联系管理员。")
+    if request.url.scheme != "https" or request.headers.getlist("origin") != [oa_login.origin(settings.oa_entry)]:
+        raise HTTPException(403, "请从 OA 入口登录")
+    if set(form) != {"token"}:
+        return sign_in_error(400, "登录请求格式无效，请从 OA 重新进入。")
+    return complete_token_login(request, db, form["token"])
+
+
+@router.post("/sso/jwt")
+def employee_login(request: Request, form: dict = Depends(oa_login.ticket_form), db: Session = Depends(database)):
+    if not settings.oa_jwt_enabled or not oa_login.ready(settings):
+        return sign_in_error(503, "企业登录暂未启用，请联系管理员。")
+    try:
+        number, ticket = oa_login.verify(settings, form, request.headers.get("origin"))
+    except (jwt.PyJWTError, ValueError, TypeError, OverflowError, KeyError, OSError):
+        return sign_in_error(401, "登录凭证无效或已过期，请从 OA 重新进入。")
+    try:
+        user = oa_login.consume(db, number, ticket)
+        if not user:
+            return sign_in_error(403, "未匹配到在职工号，请联系管理员核对花名册。")
+        target = notice_query(form.get("page", ""), form.get("id", ""), form.get("project", ""))
+        mobile = form.get("device") == "mobile" or form.get("SOURCEAPPTYPE") in {"2", "3", "4"}
+        path = "/mobile.html" if mobile else "/"
+        return finish_employee_login(request, db, user, path + ("?" + target if target else ""))
+    except IntegrityError:
+        db.rollback()
+        return sign_in_error(409, "登录凭证已使用，请从 OA 重新进入。")
+
+
 @router.get("/sso/start")
-def start_sso(request: Request, page: str = "", id: str = "", project: str = "", db: Session = Depends(database)):
+def start_sso(request: Request, page: str = "", id: str = "", project: str = "", device: str = "",
+              db: Session = Depends(database)):
     if settings.internal:
         raise HTTPException(404)
     close_previous(request, db)
+    if settings.oa_employee_login:
+        if not oa_login.ready(settings):
+            return sign_in_error(503, "企业登录配置不完整，请联系管理员。")
+        url = oa_login.entry_link(settings, notice_query(page, id, project), device == "mobile")
+        return RedirectResponse(url, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     state, verifier, nonce = (secrets.token_urlsafe(32) for _ in range(3))
     challenge = urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     try:
@@ -241,6 +351,8 @@ def finish_sso(request: Request, code: str = "", state: str = "", error: str = "
     if settings.internal:
         raise HTTPException(404)
     close_previous(request, db)
+    if settings.oa_employee_login:
+        return sign_in_error(400, "登录方式已变更，请从 OA 重新进入。")
     flow = request.cookies.get("assessment_sso", "").split(".", 3)
     if len(flow) != 4 or not state or not secrets.compare_digest(flow[0].encode(), state.encode()):
         return sign_in_error(400, "本次登录已失效，请重新登录。")

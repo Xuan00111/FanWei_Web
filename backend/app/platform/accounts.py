@@ -3,6 +3,7 @@ import os
 import secrets
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from threading import BoundedSemaphore
 from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher, Type
@@ -19,6 +20,8 @@ from app.platform.auth import sha
 from app.platform.directory import DirectoryVersion, EmployeeContact
 
 HASHER = PasswordHasher(type=Type.ID, memory_cost=32768, time_cost=3, parallelism=1)
+# Cap simultaneous Argon2 allocations on small shared hosts.
+HASH_SLOTS = BoundedSemaphore(2)
 DUMMY = HASHER.hash(secrets.token_urlsafe(32))
 ATTRIBUTES = ("region", "team_name", "job_title", "english_name")
 PURPOSES = {"activate": "首次注册", "reset": "重置密码", "verify": "验证邮箱"}
@@ -80,7 +83,9 @@ def check_config():
     if (not settings.internal or settings.demo or os.getenv("DEMO_MODE", "").lower() != "false"
             or settings.sso_issuer or settings.sso_client_id or settings.sso_client_secret
             or settings.oa_roster_url or settings.oa_daily_sync or settings.oa_delivery_url
-            or settings.oa_token or os.getenv("BOOTSTRAP_ADMIN_ID")):
+            or settings.oa_token or settings.oa_employee_login or settings.oa_e9_enabled
+            or settings.oa_token_secret or settings.oa_jwt_key or settings.oa_e9_secret
+            or os.getenv("BOOTSTRAP_ADMIN_ID")):
         raise RuntimeError("内部版要求关闭演示、泛微及默认管理员初始化")
     if (not os.getenv("PUBLIC_URL") or not url.hostname or url.username is not None
             or url.path or url.query or url.fragment):
@@ -110,12 +115,14 @@ def after(minutes):
 def password_hash(password):
     if not (15 <= len(password.strip()) and len(password) <= 128):
         raise HTTPException(400, "请设置 15 至 128 位密码，可使用中英文长句")
-    return HASHER.hash(password)
+    with HASH_SLOTS:
+        return HASHER.hash(password)
 
 
 def matches(digest, password):
     try:
-        return HASHER.verify(digest or DUMMY, password) and bool(digest)
+        with HASH_SLOTS:
+            return HASHER.verify(digest or DUMMY, password) and bool(digest)
     except (VerificationError, InvalidHashError):
         return False
 

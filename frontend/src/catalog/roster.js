@@ -6,6 +6,39 @@ const columns = {
 const required = ['id', 'name', 'department']
 const cell = value => String(value ?? '').trim()
 
+// The original HR export uses the employee number for both identity and reporting lines.
+// Translate only the known layout. Do not upload unrelated personal data or infer any role.
+function parseEmployeeExport(sheet, headers) {
+  const known = ['地区','部门','组','工号','中文名','英文名','性别','岗位','职务','主管','邮箱地址','在职状态']
+  if (headers.some(h=>h && !known.includes(h))) throw new Error('花名册包含未识别列，请核对导出格式')
+  const keys = headers.filter(Boolean)
+  if (new Set(keys).size !== keys.length) throw new Error('表头有重复列名')
+  const rows = [['人员ID','姓名','部门','工号','岗位','直属上级ID','企业邮箱','在职状态']]
+  const roots = []
+  const line = i=>sheet.lineNumbers?.[i] ?? i+1
+  for (const [i,row] of sheet.rows.entries()) {
+    if (!i) continue
+    if (!row.some(v=>cell(v))) {rows.push([]);continue}
+    const at = key=>cell(row[headers.indexOf(key)])
+    const id = at('工号'), manager = at('主管')
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw new Error('第 '+line(i)+' 行工号缺失或格式无效')
+    const match = manager.match(/^(.*?)[（(]([a-zA-Z0-9_-]{1,64})[）)]$/)
+    if (manager && !match) throw new Error('第 '+line(i)+' 行主管须为“姓名(工号)”')
+    const parent = match?.[2] || ''
+    if (parent === id) {
+      if (match[1].trim() !== at('中文名') || roots.length) throw new Error('请核对第 '+line(i)+' 行主管，存在自指或多处自指')
+      roots.push(line(i))
+    }
+    rows.push([id,at('中文名'),at('部门'),id,at('岗位'),parent===id?'':parent,at('邮箱地址'),at('在职状态')])
+  }
+  const result = parseRoster([{rows,lineNumbers:sheet.lineNumbers}])
+  if (roots.length) result.records[result.lines.indexOf(roots[0])].manager_id = null
+  result.warning = '按工号匹配，不自动授予角色。' +
+    (roots.length?'第 '+roots[0]+' 行主管指向本人，将清空该行直属上级，请核实是否为最高负责人。':'') +
+    '未填在职状态的新员工默认在职，请确认名单有效。'
+  return result
+}
+
 const extra = {'地区':'region','组':'team_name','职务':'job_title','英文名':'english_name'}
 
 export function parseRoster(sheets, internal=false) {
@@ -13,6 +46,10 @@ export function parseRoster(sheets, internal=false) {
   const filled = sheets.filter(s => s.rows.some(row => row.some(v => cell(v))))
   if (filled.length !== 1) throw new Error('请只保留一张填写了人员信息的工作表')
   const [titles,...body] = filled[0].rows
+  const headers = Array.from(titles,v=>cell(v).replace(/\s+/g,''))
+  if (['工号','部门','中文名','主管','邮箱地址'].every(h=>headers.includes(h))) {
+    return parseEmployeeExport(filled[0],headers)
+  }
   const fields = Array.from(titles, value => {
     const heading = cell(value).replace(/\s+/g,'').toUpperCase()
     if (!heading) return null

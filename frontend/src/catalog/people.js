@@ -32,7 +32,7 @@ function buildTree(units,rows){
   return {tree,roots}
 }
 function rosterImport(ctx){
-  const {d,save,report,close}=modal(ctx,'导入员工花名册',`<p class="s-help">请先替换模板中的 10 名示例员工。人员 ID、姓名和部门必填，直属上级一栏填写对应人员 ID。选填列留空沿用原值，职级不会授予系统权限。${ctx.flags.internal?'新增人员须填写唯一工号，可加地区、组、职务和英文名。导入后请到账号管理核准并邀请。':''}</p>
+  const {d,save,report,close}=modal(ctx,'导入员工花名册',`<p class="s-help">支持原始花名册（工号、中文名、部门、主管、邮箱地址）。如使用模板，请替换示例员工。人员 ID、姓名和部门必填，直属上级一栏填写对应人员 ID。选填列留空沿用原值，职级不会授予系统权限。${ctx.flags.internal?'新增人员须填写唯一工号，可加地区、组、职务和英文名。导入后请到账号管理核准并邀请。':''}</p>
     <div class="s-tools">${template('roster','下载花名册模板')}<input type="file" id="rosterFile" aria-label="员工花名册" accept=".xlsx,.xls,.csv,.json"></div>
     <div id="rosterPreview" hidden></div>`,submit('预检并导入花名册'),true)
   const box=d.querySelector('#rosterPreview'),file=d.querySelector('#rosterFile'),btn=d.querySelector('[data-save]')
@@ -42,12 +42,12 @@ function rosterImport(ctx){
     const source=file.files[0]
     if(!source)throw Error('请先选择 Excel、CSV 或 JSON 花名册。')
     if(!ready||ready.file!==source){
-      const {records,lines}=await readRoster(source,ctx.flags.internal)
+      const {records,lines,warning}=await readRoster(source,ctx.flags.internal)
       let plan
       try{plan=await request('/organization/import-preview','POST',records)}
       catch(err){throw rosterHint(err,lines)}
       if(source!==file.files[0])return
-      const summary='共 '+records.length+' 人　'+breakdown(plan.counts)
+      const summary=(warning||'')+'共 '+records.length+' 人　'+breakdown(plan.counts)
       ready={records,file:source,revision:plan.revision,summary}
       box.innerHTML=sec('导入前核对')+'<p>'+e(summary)+'。尚未写入。</p>'+
         (plan.offline_only?.length?'<p>有 '+plan.offline_only.length+' 人缺少邮箱或共用邮箱，须使用线下码。共用地址的原验证将失效。</p>':'')+

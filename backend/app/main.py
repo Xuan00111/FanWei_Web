@@ -13,7 +13,8 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.assessment import api as assessment, catalog
 from app.scoring import api as scoring
-from app.platform import auth, organization, officers, inbox, workspace
+from app.platform import auth, organization, officers, inbox, workspace, oa_login, oa_token, e9
+from app.platform.directory import has_demo_roster
 from app.reports import api as reports, analysis, development, grants, reader_plans, templates
 from app.talent import performance, ninebox
 from app.talent.box_defaults import initialize_boxes
@@ -21,7 +22,7 @@ from app.core.config import settings
 from app.core.db import Base, SessionLocal, engine, identifier
 from app.platform.delivery import cycle_once
 from app.platform.roster_sync import daily_sync
-from app.core.models import User
+from app.core.models import EmployeeProfile, User
 if not settings.internal:
     from app.demo.seed import seed
 
@@ -44,14 +45,27 @@ async def lifespan(application: FastAPI):
         accounts.check_installation(engine)
     elif inspect(engine).has_table("internal_installation"):
         raise RuntimeError("内部版专用数据库，不能用于其他版本")
+    oa_token.protect_access_logs()
+    if settings.oa_employee_login and not oa_login.ready(settings):
+        raise RuntimeError("启用 OA 登录前请关闭演示模式并核对 HTTPS、认证凭据及入口配置")
+    if settings.oa_e9_enabled and not e9.ready(settings):
+        raise RuntimeError("请核对 OA 登录和 E9 推送配置")
     Base.metadata.create_all(engine)
     bootstrap = os.getenv("BOOTSTRAP_ADMIN_ID", "").strip()
     with SessionLocal.begin() as db:
+        if settings.oa_employee_login and has_demo_roster(db):
+            raise RuntimeError("禁止将演示库直接接入 OA，请使用独立业务数据库")
         initialize_boxes(db, settings.demo)
         if settings.demo:
             seed(db)
         elif not settings.internal and bootstrap and not db.scalar(select(User.id).where(User.role == "admin")):
+            if settings.oa_employee_login and (not oa_login.valid_employee(bootstrap) or db.scalar(select(User.id).limit(1))):
+                raise RuntimeError("仅允许在空库通过已确认的管理员工号初始化 OA 账号")
             db.add(User(id=bootstrap, name="平台管理员", department="系统管理", role="admin"))
+            if settings.oa_employee_login:
+                # A new, empty business database requires a first login before importing the roster.
+                db.flush()
+                db.add(EmployeeProfile(user_id=bootstrap, employee_no=bootstrap))
     stop = asyncio.Event()
     worker = asyncio.create_task(scheduler(stop))
     sync = asyncio.create_task(scheduler(stop, daily_sync, 60))
@@ -78,6 +92,8 @@ def health():
 @app.middleware("http")
 async def request_id(request: Request, call_next):
     request.state.request_id = identifier()
+    if settings.internal and request.url.path.startswith("/api/auth/sso/"):
+        return failure(request, 404, "当前站点未启用该入口")
     if settings.internal and request.method not in ("GET", "HEAD", "OPTIONS"):
         if request.headers.get("origin", settings.public_url) != settings.public_url:
             return failure(request, 403, "请求来源不匹配")
@@ -87,6 +103,9 @@ async def request_id(request: Request, call_next):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Request-ID"] = request.state.request_id
+    if request.url.path.rstrip("/") == oa_token.LOGIN_ROUTE:
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 

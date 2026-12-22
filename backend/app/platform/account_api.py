@@ -98,7 +98,8 @@ def login(data: LoginInput, request: Request, response: Response, db: Session = 
         raise HTTPException(401, REJECTED)
     ac.unlock(account)
     if ac.HASHER.check_needs_rehash(account.password_hash):
-        account.password_hash = ac.HASHER.hash(data.password)
+        with ac.HASH_SLOTS:
+            account.password_hash = ac.HASHER.hash(data.password)
     previous = request.cookies.get(auth.COOKIE)
     if previous:
         db.execute(delete(Login).where(Login.token_hash == auth.sha(previous)))

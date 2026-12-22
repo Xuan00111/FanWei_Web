@@ -79,8 +79,10 @@ class InternalChecks(unittest.TestCase):
 
     def test_deployment_boundary(self):
         self.assertEqual(self.admin.get("/api/auth/capabilities").json(), {"demo":False,"sso":False,"internal":True})
-        for path in ("sso/start", "sso/callback", "demo-users"):
+        for path in ("sso/start", "sso/callback", "sso/token/login", "demo-users"):
             self.assertEqual(self.admin.get("/api/auth/"+path).status_code, 404)
+        for path in ("sso/token", "sso/token/login", "sso/jwt"):
+            self.assertEqual(self.admin.post("/api/auth/"+path).status_code, 404)
         self.call("/auth/demo/test-1", status=404)
         self.call("/organization/sync", status=404)
         self.assertEqual(self.admin.get("/api/auth/me").status_code, 200)

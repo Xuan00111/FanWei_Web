@@ -2,7 +2,15 @@
 
 内部版供乙方员工使用。每个站点单独运行应用和 PostgreSQL。首次部署使用空库，管理员按本企业名册邀请员工。该版本不提供演示选人、泛微登录或泛微组织同步。
 
-## 目录和端口
+## Ubuntu 单机部署
+
+资源有限或无法拉取容器镜像时，可用 Ubuntu 的 PostgreSQL 16、Nginx、Python 3.12 虚拟环境和 systemd 运行同一份程序。单机方式与下文 Compose 方式任选其一。单机部署使用独立的无登录系统用户和同名数据库角色，通过 Unix 套接字与 peer 身份验证连接，数据库不开放公网端口。
+
+后端环境设置 `SENDEX_INTERNAL=true`、`DEMO_MODE=false`、`COOKIE_SECURE=true`、`PUBLIC_URL=https://站点地址`，另设专用 `DATABASE_URL`。在 backend 目录以服务用户执行 `python -m app.internal_setup --init - --init-only`，从标准输入读取私有名册。由 systemd 运行 `uvicorn app.main:app --host 127.0.0.1 --port 18762 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1 --no-access-log`。
+
+Nginx 仅通过 HTTPS 提供 `frontend/dist-internal` 的内容，并把 `/api/` 请求代理至本机后端。覆盖客户端转发地址头，关闭凭证请求的访问日志。首次激活由运维在相同环境下以服务用户交互执行 `python -m app.internal_setup`。备份采用 `pg_dump -Fc`，恢复到隔离库后核对。回退时切回先前发布目录并重启专用服务，保留当前库和备份。
+
+## Compose 目录和端口
 
 - 用单独的发布目录存放程序，每次更新保留上一个版本。程序压缩包只带后端源码、已构建的内部版网页、模板和部署文件。
 - 独立保管数据库密码、私有名册、发件配置和备份。它们不进入代码、网页目录或发布包。名册只在首次建库时通过标准输入传给初始化程序。

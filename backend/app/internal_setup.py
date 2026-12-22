@@ -77,6 +77,8 @@ def show_code(recover=None):
         print(f"\n请由首位管理员本人完成{ac.PURPOSES[purpose]}。工号 {number}\n"
               f"一次性{'激活' if purpose == 'activate' else '重置'}码  {code}  （15 分钟有效）\n"
               "请勿转发、截图或保存此码。重新签发会使旧码失效。\n", flush=True)
+    elif not recover:
+        print("已有在职超级管理员，请使用本人账号登录。", flush=True)
 
 
 def main():

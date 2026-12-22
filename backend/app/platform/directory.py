@@ -79,8 +79,13 @@ def record_import(db, rows, synthetic=False, previous=None):
     db.merge(DirectoryVersion(id=1, revision=identifier(), synced_at=timestamp()))
 
 
+def has_demo_roster(db):
+    # The seed marker persists when switching the same database out of demo mode.
+    return db.scalar(select(Audit.id).where(Audit.action == DIRECTORY_MARKER).limit(1)) is not None
+
+
 def prototype_directory(db):
-    return settings.demo and db.scalar(select(Audit.id).where(Audit.action == DIRECTORY_MARKER).limit(1)) is not None
+    return settings.demo and has_demo_roster(db)
 
 
 def departments(db):

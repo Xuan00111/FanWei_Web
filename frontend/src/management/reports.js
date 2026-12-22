@@ -6,7 +6,7 @@ import {filters,initFilters,matching,exportSummary,panel,submit,bind,results,gri
 import {singleRule,grantList,batchGrant,release,delivery} from './authorization.js'
 
 const reviewStates={draft:'草稿',review:'审核中',customer:'待客户确认',confirmed:'已确认',published:'已开放',superseded:'历史版本'}
-const noticeStates={queued:'排队中',sending:'发送中',sent:'已发送',skipped:'已跳过',failed:'通知失败',simulated:'模拟发送'}
+const noticeStates={queued:'排队中',sending:'发送中',sent:'已发送',accepted:'OA 已受理',skipped:'已跳过',failed:'通知失败',simulated:'模拟发送'}
 const steps={draft:['提交审核','review'],review:['审核通过','approve'],customer:['确认客户已同意','confirm']}
 const reason=(p,r)=>p.status!=='closed'?'须先关闭问卷回收':p.pending_anomalies?'请先处理待复核答卷':
   r.job!=='可生成'?(r.job||'暂无有效计分'):r.historical?'请使用最新版本':''
