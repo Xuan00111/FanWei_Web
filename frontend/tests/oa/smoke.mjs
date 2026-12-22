@@ -18,6 +18,13 @@ try{
     const page=await context.newPage()
     const urls=[]
     const referrers=[]
+    const loginResponses=[]
+    const loginPath=process.argv.includes('--token-get')||process.argv.includes('--token')
+      ? '/api/auth/sso/token/login' : '/api/auth/sso/jwt'
+    page.on('response',response=>{
+      const url=new URL(response.url())
+      if(url.origin===links.root && url.pathname===loginPath) loginResponses.push(response)
+    })
     page.on('request',req=>{urls.push(req.url());referrers.push(req.headers().referer||'')})
     const path=mobile?'/mobile.html':'/'
     const dest=new URL(links[device])
@@ -31,6 +38,14 @@ try{
       }
       await page.getByText('开始作答',{exact:true}).waitFor({timeout:9000})
       assert.equal(page.url(),links.root+path+query)
+      assert.equal(loginResponses.length,1)
+      const login=loginResponses.pop()
+      assert.equal(login.request().method(),process.argv.includes('--token-get')?'GET':'POST')
+      assert.equal(login.status(),303)
+      const headers=login.headers()
+      assert.equal(headers['cache-control'],'no-store')
+      assert.equal(headers['referrer-policy'],'no-referrer')
+      assert.ok(headers.location===path+query,'Unexpected login redirect target')
       if(process.argv.includes('--token-get')){
         const ticketUrls=urls.filter(url=>/[?&](token|jwt_obj)=/i.test(url))
         assert.equal(ticketUrls.length,1)
