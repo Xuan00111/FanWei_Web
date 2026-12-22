@@ -28,13 +28,18 @@ def origin(url):
 
 
 def ready(cfg):
-    if not cfg.oa_jwt_enabled:
+    if not cfg.oa_employee_login:
         return bool(cfg.sso_issuer and cfg.sso_client_id)
     try:
         origin(cfg.oa_entry)
+        if cfg.oa_token_enabled:
+            if (cfg.oa_jwt_enabled or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", cfg.oa_token_secret)
+                    or cfg.oa_token_secret in (cfg.oa_jwt_key, cfg.oa_token, cfg.oa_e9_secret, cfg.sso_client_secret)):
+                return False
+        elif len(cfg.oa_jwt_key.encode()) < 32 or not (cfg.oa_app_code and cfg.oa_company_code):
+            return False
         return (not cfg.demo and cfg.secure_cookie and origin(cfg.public_url) == cfg.public_url
-                and len(cfg.oa_jwt_key.encode()) >= 32 and bool(cfg.oa_app_code and cfg.oa_company_code)
-                and not any(k.lower() in {"page", "id", "project", "device", "jwt_obj"}
+                and not any(k.lower() in {"page", "id", "project", "device", "jwt_obj", "token"}
                             for k, _ in parse_qsl(urlsplit(cfg.oa_entry).query, keep_blank_values=True)))
     except ValueError:
         return False

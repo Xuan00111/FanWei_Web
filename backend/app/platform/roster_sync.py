@@ -65,7 +65,7 @@ def differences(rows, before, after):
 def apply_rows(db, rows, operator, previous=None):
     # When numbers are login identifiers an ordinary spreadsheet update must not
     # rebind an existing account (especially one with elevated permissions).
-    if settings.oa_jwt_enabled and previous is not None:
+    if settings.oa_employee_login and previous is not None:
         for row in rows:
             old = previous.get(row.id)
             if old and "employee_no" in row.model_fields_set and old["employee_no"] != row.employee_no:

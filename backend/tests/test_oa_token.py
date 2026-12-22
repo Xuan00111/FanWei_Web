@@ -1,0 +1,113 @@
+"""Local-only acceptance for OA service issuance and cross-origin browser handoff."""
+import secrets
+from dataclasses import replace
+from unittest import TestCase
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from test_oa import OASetup, app, seed
+from app.core.config import settings
+from app.core.models import EmployeeProfile, Login, User
+from app.platform import oa_token, oa_login
+
+ISSUE = "/api/auth/sso/token"
+LOGIN = ISSUE + "/login"
+ORIGIN = "https://oa.example.invalid"
+
+
+class TokenLogin(OASetup, TestCase):
+    populate = staticmethod(seed)
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = replace(settings, demo=False, secure_cookie=True, public_url="https://app.example.invalid",
+                           oa_token_enabled=True, oa_jwt_enabled=False, oa_token_secret=secrets.token_urlsafe(32),
+                           oa_entry=ORIGIN + "/launch")
+        self.enterContext(patch("app.platform.auth.settings", self.cfg))
+        self.web = TestClient(app, base_url=self.cfg.public_url, follow_redirects=False)
+        self.addCleanup(self.web.close)
+        self.auth = {"Authorization": "Bearer " + self.cfg.oa_token_secret}
+        with self.sessions.begin() as db:
+            db.add(EmployeeProfile(user_id="rater-demo", employee_no="0007"))
+
+    def issue(self, **fields):
+        return self.web.post(ISSUE, headers=self.auth, json={"employee_no": "0007", **fields})
+
+    def login_token(self, raw, origin=ORIGIN, **extra):
+        return self.web.post(LOGIN, data={"token": raw, **extra}, headers={"Origin": origin})
+
+    def test_handoff(self):
+        for device, path in (("mobile", "/mobile.html"), ("pc", "/")):
+            response = self.issue(device=device, page="tasks")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertNotIn("set-cookie", response.headers)
+            result = response.json()
+            self.assertEqual(result["expires_in"], 60)
+            self.assertEqual(result["login_url"], self.cfg.public_url + LOGIN)
+            raw = result["token"]
+            with self.sessions() as db:
+                ticket = db.scalar(select(oa_token.Ticket))
+                self.assertTrue(ticket.fingerprint != raw)
+            redirect = self.login_token(raw)
+            self.assertEqual(redirect.status_code, 303)
+            self.assertEqual(redirect.headers["location"], path + "?page=tasks")
+            self.assertTrue(all(x in redirect.headers["set-cookie"] for x in ("HttpOnly","Secure")))
+            self.assertEqual(self.web.get("/api/auth/me").json()["id"], "rater-demo")
+            self.web.cookies.clear()
+            self.assertEqual(self.login_token(raw).status_code, 401)
+            self.assertEqual(self.web.get("/api/auth/me").status_code, 401)
+
+    def test_service_only(self):
+        for headers in ({}, {"Authorization":"Bearer " + secrets.token_urlsafe(32)}, {**self.auth,"Origin":ORIGIN}):
+            self.assertEqual(self.web.post(ISSUE, headers=headers, json={"employee_no":"0007"}).status_code,401)
+        self.assertEqual(self.client.post(ISSUE, headers=self.auth, json={"employee_no":"0007"}).status_code,401)
+        self.assertEqual(self.web.get(ISSUE).status_code,405)
+        self.assertEqual(self.web.post(ISSUE+"?extra=1", headers=self.auth, json={}).status_code,400)
+        self.assertEqual(self.web.post(ISSUE, headers=self.auth, json={"pad":"x"*5000}).status_code,413)
+        for params in ({"employee_no":7},{"employee_no":""},{"device":"other"},{"role":"admin"},
+                       {"page":"https://elsewhere.invalid/"},{"redirect":"/"}):
+            self.assertEqual(self.issue(**params).status_code,400)
+        self.assertEqual(self.issue(employee_no="7").status_code,403)
+
+    def test_browser_only(self):
+        raw = self.issue().json()["token"]
+        self.assertEqual(self.web.get(LOGIN).status_code,405)
+        self.assertEqual(self.web.post(LOGIN, data={"token":raw}).status_code,403)
+        self.assertEqual(self.login_token(raw, origin="https://other.invalid").status_code,403)
+        self.assertEqual(self.login_token(raw, role="admin").status_code,400)
+        self.assertEqual(self.web.post(LOGIN+"?extra=1", data={"token":raw}).status_code,400)
+        self.assertEqual(self.login_token(raw).headers["location"], "/")
+        self.assertEqual(self.web.get("/api/auth/me").json()["role"], "employee")
+
+    def test_expiry_and_suspension(self):
+        raw = self.issue().json()["token"]
+        with self.sessions.begin() as db:
+            db.scalar(select(oa_token.Ticket)).expires = 1
+        self.assertEqual(self.login_token(raw).status_code,401)
+        raw = self.issue().json()["token"]
+        with self.sessions.begin() as db:
+            db.get(User,"rater-demo").active = False
+        self.assertEqual(self.issue().status_code,403)
+        self.assertEqual(self.login_token(raw).status_code,401)
+        with self.sessions.begin() as db:
+            db.get(User,"rater-demo").active = True
+            self.assertIsNone(db.scalar(select(Login)))
+        self.assertEqual(self.login_token(raw).status_code,401)
+
+    def test_mapping_rechecked(self):
+        raw = self.issue().json()["token"]
+        with self.sessions.begin() as db:
+            db.get(EmployeeProfile,"rater-demo").employee_no = "0008"
+        self.assertEqual(self.login_token(raw).status_code,401)
+
+    def test_configuration(self):
+        self.assertTrue(oa_login.ready(self.cfg))
+        for params in ({"demo":True},{"secure_cookie":False},{"oa_token_secret":""},
+                       {"oa_jwt_enabled":True},{"oa_token":self.cfg.oa_token_secret},{"oa_entry":"http://oa.invalid"}):
+            self.assertFalse(oa_login.ready(replace(self.cfg, **params)))
+        self.assertEqual(self.web.post("/api/auth/sso/jwt",data={"other":"1"}).status_code,503)
+        with patch("app.platform.auth.settings",replace(self.cfg,oa_token_enabled=False)):
+            self.assertEqual(self.issue().status_code,503)

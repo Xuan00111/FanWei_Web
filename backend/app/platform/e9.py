@@ -42,7 +42,7 @@ def ready(cfg):
         return bool(cfg.oa_delivery_url)
     try:
         return bool(not cfg.demo and cfg.oa_e9_app and cfg.oa_e9_secret and cfg.oa_e9_source
-                    and cfg.oa_jwt_enabled and oa_login.ready(cfg) and public_key(cfg)
+                    and cfg.oa_employee_login and oa_login.ready(cfg) and public_key(cfg)
                     and oa_login.origin(cfg.oa_e9_url) and not urlsplit(cfg.oa_e9_url).query)
     except ValueError:
         return False
