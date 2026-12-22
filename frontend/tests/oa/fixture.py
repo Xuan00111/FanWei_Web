@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 from datetime import datetime, timezone, timedelta
+from urllib.parse import urlencode
 
 import jwt
 import uvicorn
@@ -18,7 +19,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
@@ -47,7 +48,8 @@ def run(folder):
     for name in list(os.environ):
         if name.startswith(("DATABASE_", "OA_", "AI_", "SSO_", "BOOTSTRAP_", "MAIL_", "SMTP_")):
             del os.environ[name]
-    exchange = "--token" in sys.argv
+    get_exchange = "--token-get" in sys.argv
+    exchange = "--token" in sys.argv or get_exchange
     os.environ.update(DATABASE_URL="sqlite:///" + (folder / "test.sqlite3").as_posix(), DEMO_MODE="false",
                       COOKIE_SECURE="true", PUBLIC_URL=app_url, OA_JWT_ENABLED=str(not exchange),
                       OA_TOKEN_ENABLED=str(exchange), OA_TOKEN_SECRET=secrets.token_urlsafe(32),
@@ -83,6 +85,9 @@ def run(folder):
             if response.json()["login_url"] != app_url + "/api/auth/sso/" + endpoint:
                 raise ValueError("unexpected destination")
             params = {"token": response.json()["token"]}
+            if get_exchange:
+                return RedirectResponse(response.json()["login_url"]+"?"+urlencode(params), status_code=303,
+                                        headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer"})
         else:
             params["JWT_OBJ"] = jwt.encode(claims, settings.oa_jwt_key, algorithm="HS256")
         inputs = "".join(f'<input type="hidden" name="{k}" value="{html.escape(v)}">' for k,v in params.items())

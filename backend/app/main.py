@@ -13,7 +13,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.assessment import api as assessment, catalog
 from app.scoring import api as scoring
-from app.platform import auth, organization, officers, inbox, workspace, oa_login, e9
+from app.platform import auth, organization, officers, inbox, workspace, oa_login, oa_token, e9
 from app.platform.directory import has_demo_roster
 from app.reports import api as reports, analysis, development, grants, reader_plans, templates
 from app.talent import performance, ninebox
@@ -40,6 +40,7 @@ async def scheduler(stop: asyncio.Event, run=cycle_once, interval=3):
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    oa_token.protect_access_logs()
     if settings.oa_employee_login and not oa_login.ready(settings):
         raise RuntimeError("启用 OA 登录前请关闭演示模式并核对 HTTPS、认证凭据及入口配置")
     if settings.oa_e9_enabled and not e9.ready(settings):
@@ -84,6 +85,9 @@ async def request_id(request: Request, call_next):
     request.state.request_id = identifier()
     response = await call_next(request)
     response.headers["X-Request-ID"] = request.state.request_id
+    if request.url.path.rstrip("/") == oa_token.LOGIN_ROUTE:
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 

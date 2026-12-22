@@ -58,8 +58,9 @@ location = /api/auth/sso/token {
 ```
 
 4. 换票使用 HTTPS POST /api/auth/sso/token，Authorization 为 Bearer 加空格和专用凭据。OA 后台只从已认证会话获取 employee_no，按字符串保留前导零。JSON 示例为 `{"employee_no":"0007","device":"mobile"}`。由消息入口进入时将 device、page、id、project 原样传入，缺省进入电脑首页。200 响应包含 token、expires_in（60 秒）和固定 login_url。禁止缓存和记录请求头、表单、返回体。接口不接受浏览器 Origin 或查询参数。
-5. OA 发起页在顶层浏览器通过 application/x-www-form-urlencoded 表单 POST 至预先核验的 PUBLIC_URL 加 /api/auth/sso/token/login，只有 token 一项。浏览器必须发送与 OA_ENTRY_URL 同源的 Origin，不要用 iframe 或把凭证拼入 URL。成功为 303，签发 8 小时站内会话。若 401 请重新从 OA 获取新票，403 请核对工号、来源和出口白名单，503 请先核对开关。数据库仅存票据摘要，登录时复核账号与工号。开关切换后需重新登录。
-6. 本地在 backend 运行 python -m unittest discover -s tests -p test_oa_token.py。frontend 构建后用 node tests/oa/smoke.mjs --token 模拟换票，去掉 --token 则验证原 JWT 方式。仅使用合成数据，SENDEX_PYTHON 应为已安装后端依赖的 Python，PLAYWRIGHT_CHANNEL 可指定 msedge。上线前另需在真实 OA 电脑和手机端核对跳转与消息回执。
+5. 按 2026-12-22 甲方确认的地址栏联调方式，OA 发起页可顶层跳转至返回的 login_url 加 `?token=<本次一次性票据>`（GET）。只能传 token 一个字段，无额外参数；必须使用 HTTPS。直接粘贴地址时无需 Origin；一旦有 Origin 或 Referer，必须来自配置的 OA 发起页所在源。浏览器预取、预渲染与非导航请求不核销。成功为 303，立即跳转到数据库保存的干净业务地址，签发 8 小时站内会话；仍可使用原同源表单 POST 方案。两种方式共用同一 60 秒、单次核销机制。失败时重新从 OA 换票，不复制或重用旧地址。数据库只保存票据摘要。
+6. GET 的票据可能短暂出现在浏览器历史及中间代理。只在已授权的独立联调入口开放回调，禁用该路径的代理访问日志、查询记录和缓存，核对上游代理不保留票据，业务页面继续校验会话与权限。不允许为联调直接取消演示站全站密码。换票与回调及登录后的业务页面必须指向同一测试实例；只有开放回调还不代表页面可访问。
+7. 本地在 backend 运行 python -m unittest discover -s tests -p test_oa_token.py。frontend 构建后用 node tests/oa/smoke.mjs --token-get 模拟地址栏登录；--token 验证旧 POST 换票，不加参数验证原 JWT 方式。仅使用合成数据，SENDEX_PYTHON 应为已安装后端依赖的 Python，PLAYWRIGHT_CHANNEL 可指定 msedge。上线前另需在真实 OA 电脑和手机端核对跳转与消息回执。
 
 ### 备选方式，原 JWT 单点登录
 
