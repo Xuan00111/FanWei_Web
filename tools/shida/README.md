@@ -71,11 +71,15 @@ location = /api/auth/sso/token {
 
 请 OA 入口将链接中的 device、page、id、project 字段原样带回表单。device=mobile 或 SOURCEAPPTYPE 为 2、3、4 时进入移动端，否则进入电脑端。支持直接从 OA 菜单登录和从提醒进入指定问卷等站内页面。每个页面独立校验权限。
 
-### 消息提醒约定，待实达确认
+### 消息提醒约定（2026-12-22）
 
-使用已注册的泛微 E9 应用，OA_E9_URL 为可达的 HTTPS OA 根地址。配置已分配的应用标识、消息来源编码、应用注册返回的系统公钥和应用凭据。当前按 Base64 DER 格式 RSA 公钥（至少 2048 位）、PKCS#1 v1.5 加密和注册返回的 secrit 原文适配。密钥走安全渠道，勿发到群聊。确认出口 IP 白名单、实际密钥格式及接口回执。程序不主动注册或覆盖原应用。
+本轮已确认实达使用 泛微《Token认证使用步骤V3》（2020-06-01 版），应用标识 appid 和消息来源 code 均为 `OA`。该文档描述通用认证流程，并非消息业务接口说明。项目方确认可进行认证注册，实际白名单连通性、应用是否与其他系统共用、服务器公钥长度和真实发送接口及回执均待联调。现阶段保持 `OA_E9_ENABLED=false`，不要发送真实消息。
 
-服务端向 /api/ec/dev/auth/applytoken 申请令牌，再向 /api/ec/dev/message/sendCustomMessageSingle 发送表单。使用 workCodeList 按单个工号投递，并设置 linkUrl 和 linkMobileUrl。只发提醒，不创建工作流或发送办结请求。返回 true 表示 OA 已受理，请核对 OA 日志和测试人员实际收件情况。可安全重试的网络故障最多尝试 3 次，结果未知时先查 OA 日志再决定是否手工重试。
+在有明确联调授权的 OA HTTPS 根地址上，由维护人员使用独立应用注册流程：生成 RSA 客户端公钥（Base64 DER），POST `/api/ec/dev/auth/regist`，请求头为 `appid: OA` 和 `cpk`。成功响应必须同时满足 `status=true` 和 `code=0`，读取 `secrit`（文档中的拼写）及 `spk`，若兼容返回 `secret` 字段，两个值必须一致。现有适配器要求服务端 RSA 公钥至少 2048 位，若现场仍是旧公钥，请让 OA 管理员确认升级方式，不自动降级。
+
+本项目提供显式注册工具 `python -m app.platform.e9_registration --url <经核验的OA-HTTPS根地址> --appid OA --output <私有目录内的新env文件> --confirm-registration`（在 backend 目录运行，Linux/Ubuntu）。该操作可能影响同名应用的现有认证，提前确认后只执行一次；不在普通启动、调度或本轮测试中调用。工具仅将公钥及凭据保存到权限为 0600 的新文件，不覆盖已有文件/配置，不打印返回体，也不申请发送消息。请按安全渠道交接并由维护人员手动配置 `OA_E9_SPK`、`OA_E9_SECRET`。不要使用单点登录换票密钥作为消息应用凭据。
+
+服务端向 /api/ec/dev/auth/applytoken 申请 1800 秒令牌，按 V3 检查 status 和 code；认证成功才允许继续。现有消息业务适配器暂按 /api/ec/dev/message/sendCustomMessageSingle 发送表单，此路径、业务字段和返回格式尚未由实际消息联调确认。使用 workCodeList 按单个工号投递，并设置 linkUrl 和 linkMobileUrl。只发提醒，不创建工作流或发送办结请求。返回 true 表示 OA 已受理，请核对 OA 日志和测试人员实际收件情况。可安全重试的网络故障最多尝试 3 次，结果未知时先查 OA 日志再决定是否手工重试。
 
 ## 4. 验收与回退
 

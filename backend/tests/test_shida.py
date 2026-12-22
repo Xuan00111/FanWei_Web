@@ -36,7 +36,7 @@ class Handshake(OASetup, TestCase):
         self.cfg = replace(settings, demo=False, secure_cookie=True, public_url="https://app.example.invalid",
                            oa_jwt_enabled=True, oa_entry=ORIGIN + "/launch?menu=test",
                            oa_jwt_key=secrets.token_hex(32), oa_app_code="test", oa_company_code="org",
-                           oa_e9_enabled=True, oa_e9_url=ORIGIN, oa_e9_source="101", oa_e9_app="test",
+                           oa_e9_enabled=True, oa_e9_url=ORIGIN, oa_e9_source="OA", oa_e9_app="OA",
                            oa_e9_secret=secrets.token_urlsafe(16),
                            oa_e9_public_key=base64.b64encode(key.public_bytes(
                                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode())
@@ -136,8 +136,10 @@ class Handshake(OASetup, TestCase):
         def handler(req):
             if req.url.path.endswith("/applytoken"):
                 self.assertIn("secret",req.headers)
+                self.assertEqual(req.headers["appid"],"OA")
+                self.assertEqual(req.headers["time"],"1800")
                 self.assertNotEqual(req.headers["secret"], self.cfg.oa_e9_secret)
-                return httpx.Response(200,json={"token":token})
+                return httpx.Response(200,json={"status":True,"code":0,"token":token})
             self.assertTrue(req.url.path.endswith("/sendCustomMessageSingle"))
             self.assertTrue(req.headers.get("token")==token)
             pushed.append(parse_qs(req.content.decode()))
@@ -147,6 +149,7 @@ class Handshake(OASetup, TestCase):
         self.assertEqual(len(pushed),1)
         fields = pushed[0]
         self.assertEqual(fields["workCodeList"],["0007"])
+        self.assertEqual(fields["code"],["OA"])
         self.assertNotIn("bizState", fields)
         for field,device in (("linkUrl","pc"), ("linkMobileUrl","mobile")):
             dest = urlsplit(fields[field][0])
@@ -184,7 +187,7 @@ class Handshake(OASetup, TestCase):
         key = self.queue()
         def handler(req):
             if req.url.path.endswith("/applytoken"):
-                return httpx.Response(200,json={"token":secrets.token_hex(12)})
+                return httpx.Response(200,json={"status":True,"code":"0","token":secrets.token_hex(12)})
             raise httpx.ReadTimeout("uncertain")
         self.process(handler)
         with self.sessions() as db:
@@ -193,8 +196,24 @@ class Handshake(OASetup, TestCase):
         for response in ("false", "<html>login</html>", ""):
             def refused(req):
                 if req.url.path.endswith("/applytoken"):
-                    return httpx.Response(200,json={"token":secrets.token_hex(12)})
+                    return httpx.Response(200,json={"status":True,"code":"0","token":secrets.token_hex(12)})
                 return httpx.Response(200,text=response)
             client = httpx.Client(transport=httpx.MockTransport(refused))
             with patch("app.platform.e9.httpx.Client",return_value=client), self.assertRaises(e9.PushError):
                 e9.send(self.cfg,"task_create","0007",{"task_id":self.task})
+
+
+    def test_v3_auth_rejection_never_sends_message(self):
+        for body in ({"status":False,"code":0,"token":"fake-token"},
+                     {"status":True,"code":-1,"token":"fake-token"},
+                     {"code":0,"token":"fake-token"},
+                     {"status":True,"code":True,"token":"fake-token"},
+                     {"status":True,"code":0,"token":"bad token"}):
+            paths = []
+            def denied(req):
+                paths.append(req.url.path)
+                return httpx.Response(200,json=body)
+            client = httpx.Client(transport=httpx.MockTransport(denied))
+            with patch("app.platform.e9.httpx.Client",return_value=client), self.assertRaises(e9.PushError):
+                e9.send(self.cfg,"task_create","0007",{"task_id":self.task})
+            self.assertEqual(paths,["/api/ec/dev/auth/applytoken"])
