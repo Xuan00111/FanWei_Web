@@ -18,7 +18,7 @@ const names={inbox:'消息提醒',tasks:'我的测评任务',reports:'报告汇�
   team:'下属测评结果',projects:'项目总览',relations:'评价关系',progress:'进度看板',scores:'异常答卷',notify:'通知与提醒',
   users:'用户与权限',people:'组织与人员',settings:'系统设置',audit:'审计日志',deliveries:'消息投递',model:'能力模型',
   qbank:'题本管理',talent:'九宫格配置',archives:'外部报告归档',export:'数据导出',import:'数据导入',changes:'待确认事项',
-  templates:'报告模板',jobs:'报告生成记录',rules:'读者与提醒设置',me:'我的',todo:'指定评价人','rel-hr':'关系审核',
+  templates:'报告模板',jobs:'报告生成记录',rules:'授权对象与提醒设置',me:'我的',todo:'指定评价人','rel-hr':'关系审核',
   'my-report':'报告详情',survey:'参与测评'}
 const sections = {
   management: async ctx => (await import('../management/index.js')).manage(ctx),

@@ -37,7 +37,7 @@ export function projectRows(ctx,projects,banks){
   const config=p=>`<div class="s-config"><div><small>题本版本</small>${e(books.get(p.bank_id)||p.bank_id)}</div>
     <div><small>计分权重</small>${Object.entries(p.rules.weights||{}).map(([k,v])=>e(relationName[k])+' '+v+'%').join('　')}</div>
      ${p.rules.no_down_weights?'<div><small>无下属权重</small>'+['up','self','peer'].map(k=>e(relationName[k])+' '+p.rules.no_down_weights[k]+'%').join('　')+'</div>':''}
-    <div><small>报告读者预设</small>${e(describePreset(p.reader_rule,p.participants))}</div>
+    <div><small>授权对象预设</small>${e(describePreset(p.reader_rule,p.participants))}</div>
     <div><small>报告开放</small>${p.send_mode==='auto'?'自动开放':'手动开放'}
       <small>发布时间</small>${p.status==='draft'?'未发布':day(p.published_at,false,true)}</div></div>`
   function row(p){
@@ -78,7 +78,7 @@ export function projectRows(ctx,projects,banks){
       <button type="button" data-refresh>刷新</button>`
     return sec('项目列表'+count(list.length),controls,'<small>按发布时间从新到旧</small>')+(list.length?`<table class="s-table s-projects"><thead><tr>${labels.map(x=>'<th>'+x+'</th>').join('')}</tr></thead>
       <tbody>${list.slice((page-1)*size,page*size).map(row).join('')}</tbody></table>`:empty('没有符合条件的项目。'))+
-      `<div class="s-row s-pager"><div class="s-tools">${link('能力模型','model')}${link('题本管理','qbank')}${link('读者与提醒设置','rules')}${link('待确认事项','changes')}</div>
+      `<div class="s-row s-pager"><div class="s-tools">${link('能力模型','model')}${link('题本管理','qbank')}${link('授权对象与提醒设置','rules')}${link('待确认事项','changes')}</div>
       <div class="s-right s-tools">共 ${list.length} 个项目 ${select('size','每页项目数',[5,10,20,50].map(n=>[n,n+' 条/页']),size)}
       <button type="button" data-page="-1" aria-label="上一页" ${page<=1?'disabled':''}>${ico('back')}</button>
       ${badge(page)}<button type="button" data-page="1" aria-label="下一页" ${page*size>=list.length?'disabled':''}>${ico('right')}</button></div></div>`

@@ -219,11 +219,11 @@ export async function projects(ctx) {
       </div>
       <h3>4　异常判定与通知</h3>${reviewFields(rules, !!p.id)}
       <div class="b-fields">${templates(p.notice_templates)}</div>
-      <details id="readerSetup" class="adm-rules"><summary>报告读者预设</summary>
+      <details id="readerSetup" class="adm-rules"><summary>授权对象预设</summary>
         ${readerFields(copy ? null : p.reader_rule)}
       </details>
       <div class="report-mode">${openingFields(copy ? {} : p,'reportMode','reportAt')}</div>
-      <p class="b-policy">读者预设决定可选对象。报告经审核、客户确认并核对授权名单后，才按项目设置开放。自动开放时间留空时，满足条件即可开放。</p></form>
+      <p class="b-policy">默认对象决定可授权的人员范围。报告经审核、客户确认并核对授权名单后，才按项目设置开放。自动开放时间留空时，满足条件即可开放。</p></form>
       <div class="tools">${btn('保存项目草稿','createProject')}${btn('保存并核对发布','reviewDraft',null,'primary')}</div>`
   }
   let previewFromDraft = false
@@ -452,7 +452,7 @@ export async function projects(ctx) {
       下属至少 ${r.relation_min.down ?? 0} 人，他评至少 ${r.min_other_raters} 人，共不超过 ${r.max_raters ?? 25} 人</p>
       <p>${esc(weights)} · 同分阈值 ${Number((r.uniform_ratio*100).toFixed(2))}% ·
       ${(r.min_seconds_per_item ?? r.seconds_per_question) == null ? '全卷 ' + r.min_seconds : '每道量表题 ' + (r.min_seconds_per_item ?? r.seconds_per_question)} 秒</p>
-      <p>报告读者 · ${esc(describePreset(p.reader_rule, roster))}　${p.send_mode === 'auto' ? '满足条件后自动开放' : 'HR 手动开放'}${p.open_at ? ' · ' + dateText(p.open_at) : ''}</p>
+      <p>授权对象 · ${esc(describePreset(p.reader_rule, roster))}　${p.send_mode === 'auto' ? '满足条件后自动开放' : 'HR 手动开放'}${p.open_at ? ' · ' + dateText(p.open_at) : ''}</p>
       <p>共 ${p.participants.length} 位被评人，符合条件 ${plan.expected} 人，预计排队 ${blocked ? 0 : plan.expected} 条指定待办</p>
       ${plan.issues?.length ? '<div class="alert warn">请核对组织关系<ul>' +
         plan.issues.map(i => `<li>${esc(i.subject)}（${esc(i.subject_id)}） · ${esc(i.manager || '无上级')} · ${esc(i.reason)}</li>`).join('') +

@@ -647,7 +647,7 @@ def send_policy(project: str, payload: PolicyChange, db: Session = Depends(datab
         raise HTTPException(409, "授权设置已经变化，请重新核对")
     if "reader_rule" in payload.model_fields_set:
         if not payload.expected_policy_version:
-            raise HTTPException(428, "修改读者预设前请先读取当前版本")
+            raise HTTPException(428, "修改默认对象前请先读取当前版本")
         freeze_granted(db, project)
         save_preset(db, project, payload.reader_rule)
         audit(db, actor.id, "更新读者预设，保留已授权名单", project)

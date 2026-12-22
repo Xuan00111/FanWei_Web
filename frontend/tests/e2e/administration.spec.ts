@@ -102,7 +102,7 @@ test('电脑端待确认事项只登记建议，支持检索、查看与本人�
 test('电脑端项目授权使用版本校验，独立保存提醒不改变通知渠道',async({page})=>{
   await open(page,'rules&project=P2026')
   const api='/api/projects/P2026'
-  await expect(page.locator('[data-preview-readers]')).toContainText('候选读者')
+  await expect(page.locator('[data-preview-readers]')).toContainText('候选对象')
   const before=await (await page.request.get(api+'/reminder-schedule')).json()
   await btn(page,'添加人员').click()
   await page.locator('dialog [name=filter]').fill('郑HR')

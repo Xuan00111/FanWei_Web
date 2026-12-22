@@ -101,6 +101,33 @@ test('按组织选择职能中心后只显示三名候选人，确认同步范�
   await expect(page.locator('#bOrgTree [data-org=o6]')).toBeChecked()
 })
 
+test('项目向导的无下属权重同排，开放方式的圆点和文字不重叠',async({page})=>{
+  await login(page,'u13')
+  await visit(page,'projects&mode=new')
+  for(const width of [1440,1062,360]){
+    await page.setViewportSize({width,height:900})
+    await button(page,'4 计分规则').click()
+    const weights=page.locator('#bProject .b-no-down input')
+    await expect(weights).toHaveCount(3)
+    const boxes=await weights.evaluateAll(inputs=>inputs.map(input=>input.getBoundingClientRect()))
+    expect(new Set(boxes.map(b=>b.top)).size).toBe(1)
+    expect(Math.max(...boxes.map(b=>b.width))-Math.min(...boxes.map(b=>b.width))).toBeLessThan(1)
+    expect(boxes[2].right).toBeLessThanOrEqual(width)
+    await button(page,'6 报告与授权').click()
+    const group=page.getByRole('radiogroup',{name:'开放方式'})
+    const labels=group.locator('label')
+    await expect(labels).toHaveText(['手动开放','自动开放'])
+    for(const label of await labels.all()){
+      const fits=await label.evaluate(el=>el.scrollWidth<=el.clientWidth&&el.clientHeight<=Math.ceil(parseFloat(getComputedStyle(el).lineHeight)))
+      expect(fits).toBe(true)
+    }
+    await group.getByText('自动开放').click()
+    await expect(page.locator('#finalReview')).toContainText('满足条件后自动开放')
+    await group.getByText('手动开放').click()
+    await expect(page.locator('#finalReview')).toContainText('HR 手动开放')
+  }
+})
+
 test('新建项目按组织选择、调整规则并保存组合授权，授权保存失败可重试', async({page})=>{
   await login(page,'u13')
   await visit(page,'projects&mode=new')
@@ -166,10 +193,15 @@ test('新建项目按组织选择、调整规则并保存组合授权，授权�
   await page.locator('[name=ratio]').fill('91')
   await shot(page,'rules')
   await button(page,'下一步').click()
+  const readers=page.locator('#readerSetup')
+  await expect(readers.getByText('默认对象',{exact:true})).toBeVisible()
+  await expect(readers.getByText('指定对象',{exact:true})).toBeVisible()
+  await expect(page.locator('#bProject [data-phase="6"]')).not.toContainText('读者')
   await page.locator('[name=readerSelf]').check()
   await page.locator('[name=readerLevels]').fill('1,2')
   await button(page,'添加人员').click()
-  await page.locator('dialog [name=candidate][value=u13]').check()
+  const picker=page.getByRole('dialog',{name:'指定对象',exact:true})
+  await picker.locator('[name=candidate][value=u13]').check()
   await button(page,'确认选择').click()
   await button(page,'调整名单').click()
   await page.locator('dialog [name=candidate]').first().check()

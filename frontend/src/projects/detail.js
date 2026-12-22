@@ -83,7 +83,7 @@ export async function projectDetail(ctx){
       <div class="s-tools">权重合计　<b>${Number(Object.values(r.weights||{}).reduce((n,x)=>n+x,0).toFixed(2))}%</b>${b('查看公式','scoreInfo',null,'subtle')}</div>
     </section></div><div class="s-pair"><section>${sec('评价人规则',go('评价关系','relations'))}
     ${kv([['分组要求',Object.entries(r.relation_min||{}).map(([k,v])=>e(relationName[k])+' '+v+' 人').join('、')],['人数上限',(r.max_raters??25)+' 人（含自评）'],['发卷方式',r.central_release?'HR 统一发卷':'按被评人分批发卷']])}</section>
-    <section>${sec('报告与授权',go('报告管理','reports'))}${kv([['读者预设',e(describePreset(p.reader_rule,p.participants))],['开放方式',p.send_mode==='auto'?'自动开放':'手动开放'],['开放时间',day(p.open_at,false,true)]])}</section></div>
+    <section>${sec('报告与授权',go('报告管理','reports'))}${kv([['授权对象预设',e(describePreset(p.reader_rule,p.participants))],['开放方式',p.send_mode==='auto'?'自动开放':'手动开放'],['开放时间',day(p.open_at,false,true)]])}</section></div>
     ${sec('快捷操作')}<div class="s-row s-quick">${go('评价关系处理','relations')}${go('异常答卷处理','scores')}${go('进度看板','progress')}
     ${active&&total('outstanding')?b('批量催办','allDue',null,'subtle'):''}
     ${go('数据导出','export')}${go('通知与提醒','notify')}${go('组织变动及申请','changes')}

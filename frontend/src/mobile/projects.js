@@ -30,7 +30,7 @@ export async function catalog(ctx){
 export async function progress(ctx){
   const {project:p,menu}=scoped(ctx,await request('/projects'))
   if(!p)return menu
-  const actions=tools(link('评价关系审核','relations','',p.id,'btn'),link('读者与提醒设置','rules','',p.id,'btn'),link('通知与提醒','notify','',p.id,'btn'),
+  const actions=tools(link('评价关系审核','relations','',p.id,'btn'),link('授权对象与提醒设置','rules','',p.id,'btn'),link('通知与提醒','notify','',p.id,'btn'),
     '<a class="btn" href="?page=audit&amp;action=催办&amp;reference='+enc(p.id)+'">催办记录</a>',
     '<a class="btn" href="?page=deliveries&amp;event=task_reminder&amp;project='+enc(p.id)+'">催办与延期投递结果</a>',
     link('组织变动及申请','changes','',p.id,'btn'),link('异常与计分','scores','',p.id,'btn'))
@@ -64,7 +64,7 @@ export async function rules(ctx){
   main.addEventListener('input',ev=>readerInput(ev,main))
   action('savePolicy',async(_,el)=>{
     const f=dataFor(el)
-    if(!confirm('更新后续报告的读者预设和开放方式？已有授权记录的报告保留原范围。'))return
+    if(!confirm('更新后续报告的默认对象和开放方式？已有授权记录的报告保留原范围。'))return
     await request(base+'/send-policy','PUT',{mode:f.get('mode'),open_at:f.get('open')?new Date(f.get('open')).toISOString():null,
       reader_rule:readPreset(f),manual_people:f.getAll('manual'),expected_policy_version:p.policy_version})
     reload()
@@ -76,7 +76,7 @@ export async function rules(ctx){
     toast('提醒时间已保存')
   })
   return menu+tools(link('查看进度','progress','',p.id),link('通知与提醒','notify','',p.id),link('报告管理','reports','',p.id))+
-    card('报告读者与开放方式',tools(select('mode','开放方式',[['manual','手动开放'],['auto','自动开放']],p.send_mode),
+    card('授权对象与开放方式',tools(select('mode','开放方式',[['manual','手动开放'],['auto','自动开放']],p.send_mode),
       field('open','计划开放时间',localTime(p.open_at),'type="datetime-local"'))+
       readerControls(p.reader_rule,roster,u=>u.name+' · '+u.department).replace('5　','').replace('发布后锁定可选范围。','已授权报告保留原预设。')+
       '<details><summary>只允许手动开放的被评人</summary><div class="live-list">'+p.participants.map(u=>check('manual',u.name,u.manual_only,u.id)).join('')+

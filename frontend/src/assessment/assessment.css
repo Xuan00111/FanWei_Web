@@ -2,7 +2,7 @@
 .connected .b-panel summary { cursor: pointer; font-weight: 600; line-height: 1.7 }
 .connected .b-panel h3 { margin: 20px 0 8px; font-size: 16px }
 .connected .b-panel .tools, .connected .b-panel p { margin: 12px 0 }
-.connected .b-panel :is(input:not([type=checkbox]), select, textarea) {
+.connected .b-panel :is(input:not([type=checkbox],[type=radio]), select, textarea) {
   max-width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit
 }
 .connected .b-panel textarea { display: block; width: 100%; min-height: 72px }
@@ -74,9 +74,13 @@
 .connected .b-org-toggle { flex: none; width: 22px; height: 24px; padding: 0; border: 0; background: none; color: var(--sub); font-size: 13px; cursor: pointer }
 .connected .b-picker .b-roster { margin: 0; align-content: start }
 .connected #bProject .b-fields.b-four { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.connected #bProject .b-no-down .b-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end }
 @media (max-width: 760px) {
   .connected .b-picker { grid-template-columns: 1fr }
   .connected #bProject .b-fields.b-four { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@media (max-width: 400px) {
+  .connected #bProject .b-no-down .b-fields { gap: 8px; font-size: 12px }
 }
 .connected #bProject #bOptions, .connected #bReview .b-roster {
   grid-template-columns: repeat(auto-fill, minmax(min(122px,100%),1fr)); gap: 8px; padding: 12px; max-height: 245px

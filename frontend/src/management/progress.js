@@ -132,7 +132,7 @@ export async function progress(ctx){
     (open?b('按主管催指定','urgeAssignment'):'')+b('催办未交答卷','urgeAnswers')+'</div>'))
   action('progressHelp',()=>panel(ctx,'统计口径','<p>指定已提交含待审核、待统一发卷和已发卷。应收按已发出的问卷计算。当前已交包括有效、待复核和无效答卷。退回重填计入曾提交和待补交，重交后按最新一轮统计。回收率为当前已交除以应收。</p>'))
   const remaining=p.end_at?Math.ceil((Date.parse(p.end_at)-Date.now())/86400000):null
-  const extra=menu('更多操作',go('项目详情','projects')+go('评价关系审核','relations')+go('读者与提醒设置','rules')+
+  const extra=menu('更多操作',go('项目详情','projects')+go('评价关系审核','relations')+go('授权对象与提醒设置','rules')+
     go('通知与提醒','notify')+go('组织变动及申请','changes')+go('异常与计分','scores')+
     (p.can_extend?b('全项目延期','extendAll',null,'subtle'):''))
   action('progressSummary',()=>exportSummary(ctx,'progress'))

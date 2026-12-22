@@ -96,7 +96,8 @@ body[data-device=mobile] .live .phone{max-width:100%;box-shadow:none}
 #bProject .op-pair .s-field { margin-top: 0 }
 #bProject .op-pair > select { align-self: end; height: 42px }
 #bProject .adm-line label.adm-check { display: inline-flex; align-items: center; gap: 7px }
-#bProject .adm-line input[type=radio] { width: auto; min-height: 0; margin: 0 }
+#bProject .report-mode [role=radiogroup] { column-gap: 22px }
+#bProject .report-mode .adm-check { flex: none; white-space: nowrap; margin-bottom: 0 }
 #bProject .adm-levels input { width: 10rem }
 #bProject .report-mode input[type=datetime-local] { width: min(100%,22rem) }
 @media (max-width: 1040px) {
