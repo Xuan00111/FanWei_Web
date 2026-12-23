@@ -70,14 +70,14 @@ function logo(brand,white=false,compact=false) {
   if(!brand.logo)return logoHtml(height,white)
   return `<span class="brand-logo${white?' on-dark':''}"><img height="${compact?height:brand.height}" src="${e(brand.logo)}" alt="${e(brand.name)}"></span>`
 }
-async function login({root,brand,flags,accounts,mobile,query,ticket,user}) {
+async function login({root,brand,productName,flags,accounts,mobile,query,ticket,user}) {
   const target=new URLSearchParams()
   for(const key of ['page','id','project']) if(query.has(key)) target.set(key,query.get(key))
-  document.title='登录 · Sendex 360 · '+brand.name
+  document.title='登录 · '+productName+' · '+brand.name
   root.className='platform'
   if(flags.internal){
     const {internalLogin}=await import('../internal/login.js')
-    return internalLogin({root,brand,mark:logo(brand),mobile,target,ticket,user})
+    return internalLogin({root,brand,productName,mark:logo(brand),mobile,target,ticket,user})
   }
   if(!mobile){
     const {desktopLogin}=await import('../details/login.js')
@@ -147,7 +147,7 @@ export async function start(env){
     location.replace(location.pathname)
   }
   action('logout',()=>leave('/auth/logout'))
-  document.title=(Object.hasOwn(labels,page)?labels[page]:'工作台')+' · Sendex 360 · '+brand.name
+  document.title=(Object.hasOwn(labels,page)?labels[page]:'工作台')+' · '+env.productName+' · '+brand.name
   root.className='connected live'
   const tab=['inbox','me','reports','history','my-report','idp','team'].includes(page)?(page==='inbox'?'inbox':'me'):'tasks'
   if(section !== 'mobile')frame(env,{page:section ? page : 'unavailable',groups,labels,staff,role:roles[user.role],brand:logo(brand),switcher:switcher(flags,accounts,user)})

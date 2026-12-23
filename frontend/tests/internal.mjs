@@ -1,4 +1,5 @@
 import {chromium, expect} from '@playwright/test'
+import {checkLogo} from './brand.ts'
 import {randomUUID} from 'node:crypto'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
@@ -53,16 +54,25 @@ try{
   const row=(page,number)=>page.locator('.am-body tr').filter({hasText:number})
   await desktop.goto('/?preview=1')
   await expect(desktop.locator('.ia-primary')).toBeVisible()
+  await checkLogo(desktop,'.ia-login > header .brand-logo img','STAL 360')
+  await expect(desktop.locator('.ia-site')).toHaveText('STAL 360 内部版')
+  await expect(desktop).toHaveTitle(/^登录 · STAL 360 · /)
   await expect(desktop.getByText(/演示账号|泛微|切换账号/)).toHaveCount(0)
   await snap(desktop,'login')
   await login(desktop,'T001',secret)
+  await checkLogo(desktop,'.s-brand .brand-logo img','STAL 360')
+  await expect(desktop).toHaveTitle(/ · STAL 360 · /)
   await expect(desktop.locator('.am-body tr')).toHaveCount(5)
   await expect(desktop.locator('#switchUser')).toHaveCount(0)
   await snap(desktop,'accounts')
   const catalog=await desktop.context().newPage()
   catalog.setDefaultTimeout(9000)
   catalog.on('dialog',dialog=>dialog.accept())
-  await catalog.goto('/')
+  await catalog.goto('/?page=inbox')
+  await expect(catalog).toHaveTitle(/^消息提醒 · STAL 360 · /)
+  await checkLogo(catalog,'.s-brand .brand-logo img','STAL 360')
+  await expect(catalog.locator('main')).not.toHaveText('正在读取数据…')
+  await snap(catalog,'inbox')
   const sidebar=catalog.getByRole('navigation',{name:'业务导航'})
   await sidebar.getByRole('link',{name:'题本管理'}).click()
   await action(catalog,'导入题本')
@@ -99,6 +109,7 @@ try{
   const code=await desktop.locator('input.am-code').inputValue()
   await action(desktop,'已交付，关闭')
   await phone.goto('/mobile.html?page=tasks')
+  await expect(phone.locator('.ia-site')).toHaveText('Sendex 360 内部版')
   await action(phone,'首次注册')
   await snap(phone,'phone-registration')
   const employee=randomUUID()
