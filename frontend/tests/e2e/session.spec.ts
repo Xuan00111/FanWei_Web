@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createHash } from 'node:crypto'
+import { checkLogo } from '../brand'
 import { join } from 'node:path'
 
 const demo='P2026'
@@ -18,21 +18,6 @@ const login=async(page:Page,uid:string)=>{
 const btn=(page:Page,name:string)=>page.getByRole('button',{name,exact:true})
 async function sample(page:Page,name:string){
   if(process.env.SENDEX_SHOTS)await page.screenshot({path:join(process.env.SENDEX_SHOTS,name+'.png')})
-}
-
-async function checkLogo(page:Page, selector:string){
-  const mark=page.locator(selector)
-  await expect(mark).toBeVisible()
-  await expect(mark).toHaveAttribute('alt','Sendex 360')
-  const {src,width,height,ratio}=await mark.evaluate(async (img:HTMLImageElement)=>{
-    await img.decode()
-    const rect=img.getBoundingClientRect()
-    return {src:img.src,width:img.naturalWidth,height:img.naturalHeight,ratio:rect.width/rect.height}
-  })
-  expect([width,height]).toEqual([846,242])
-  expect(Math.abs(ratio-width/height)).toBeLessThan(.04)
-  expect(createHash('sha256').update(Buffer.from(src.split(',')[1],'base64')).digest('hex'))
-    .toBe('9dc39781b105564ce0c76504657b1d80ae53c8baa6c4ce88de1b16dcadc13bc4')
 }
 
 test('离线包换版后保留双端待办参数，入口不复用旧版 HTML',async({request})=>{

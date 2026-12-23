@@ -49,7 +49,7 @@ function bind(form,submitForm,onSwitch){
   }
 }
 
-export function internalLogin({root,brand,mark,mobile,target,ticket,user}){
+export function internalLogin({root,brand,productName,mark,mobile,target,ticket,user}){
   root.classList.add('ev-login','ia-login')
   if(mobile)root.classList.add('ia-mobile')
   root.innerHTML=`<header>${mark}<nav>${ticket?'':`<a href="${mobile?'./':'./mobile.html'}?${e(target)}">切换至${mobile?'电脑':'手机'}端</a>`}
@@ -57,7 +57,7 @@ export function internalLogin({root,brand,mark,mobile,target,ticket,user}){
     <main class="login-wrap"><div class="login-card"><section class="ev-art">
       <div><h1>${e(brand.name)}</h1><p>企业内部管理者发展诊断平台</p></div>
       <img src="${artwork}" alt=""></section>
-      <section class="ev-auth"><div class="ia-site">Sendex 360 <span>内部版</span></div>
+      <section class="ev-auth"><div class="ia-site">${e(productName)} <span>内部版</span></div>
         <form class="ia-form"></form></section></div></main>
     <footer>仅限已获邀请的企业成员使用</footer>`
   let account=''
