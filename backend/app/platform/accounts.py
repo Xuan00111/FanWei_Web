@@ -65,12 +65,15 @@ class OAMember(Base):
     employee_no: Mapped[str] = mapped_column(String(64), unique=True)
 
 
+OA_ROLES = ("employee", "manager", "hr")
+
+
 def oa_participants():
     return (select(OAMember.user_id).join(Account, Account.user_id == OAMember.user_id)
             .join(EmployeeProfile, EmployeeProfile.user_id == OAMember.user_id)
             .join(User, User.id == OAMember.user_id)
             .where(User.active.is_(True), Account.disabled.is_(False),
-                   Account.password_hash.is_(None), User.role.in_(("employee", "manager")),
+                   Account.password_hash.is_(None), User.role.in_(OA_ROLES),
                    EmployeeProfile.employee_no == OAMember.employee_no))
 
 
@@ -80,11 +83,20 @@ def classify(db, user, account, operation, actor, expected):
     uid = user.id
     profile = db.get(EmployeeProfile, uid)
     member = db.get(OAMember, uid)
-    if (not settings.dual or not user.active or account.disabled or user.role not in ("employee", "manager")
-            or not profile or not valid_employee(profile.employee_no) or expected != profile.employee_no
-            or (operation == "oa") == bool(member)
-            or db.scalar(select(ProjectOfficer.user_id).where(ProjectOfficer.user_id == uid).limit(1))):
-        raise HTTPException(409, "请核对工号、登录方式和在职状态，仅限无管理权限的员工和主管")
+    if not settings.dual or not profile or not valid_employee(profile.employee_no) or expected != profile.employee_no:
+        raise HTTPException(409, f"人员 {uid} 的工号或登录配置不匹配，请刷新核对")
+    if not user.active or account.disabled:
+        raise HTTPException(409, f"工号 {expected} 已离职或停用")
+    if user.role not in OA_ROLES:
+        raise HTTPException(409, f"工号 {expected} 为超级管理员，不能核准 OA 登录")
+    if operation == "oa" and member:
+        if member.employee_no != expected:
+            raise HTTPException(409, f"工号 {expected} 与原 OA 绑定不符")
+        return False
+    if operation == "local" and not member:
+        raise HTTPException(409, "账号已经使用独立登录，请刷新")
+    if user.role != "hr" and db.scalar(select(ProjectOfficer.user_id).where(ProjectOfficer.user_id == uid).limit(1)):
+        raise HTTPException(409, f"工号 {expected} 的项目经办权限与角色不一致，请核对")
     if member and (db.scalar(select(Participant.subject_id).where(Participant.subject_id == uid).limit(1))
             or db.scalar(select(Task.id).where(Task.rater_id == uid).limit(1))):
         raise HTTPException(409, "已有测评记录，请保留原身份，必要时停用账号")
@@ -98,6 +110,7 @@ def classify(db, user, account, operation, actor, expected):
     else:
         db.add(OAMember(user_id=uid, employee_no=expected))
         audit(db, actor, "核准 OA 登录与参评", uid)
+    return True
 
 
 class Ticket(Base):

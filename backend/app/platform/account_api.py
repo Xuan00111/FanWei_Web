@@ -249,7 +249,10 @@ def manage(data: Action, tasks: BackgroundTasks, db: Session = Depends(database)
         if uid == actor.id and operation in ("disable", "reset", "activate", "enable"):
             raise HTTPException(409, "不能对自己执行该操作，请使用个人密码管理")
         if operation in ("oa", "local"):
-            ac.classify(db, user, account, operation, actor.id, data.numbers.get(uid))
+            changed = ac.classify(db, user, account, operation, actor.id, data.numbers.get(uid))
+            if not changed:
+                result["count"] -= 1
+                result["skipped"] = result.get("skipped", 0) + 1
         elif operation in ac.PURPOSES:
             secret, expires, email = ac.issue(db, user, account, operation, by_mail, actor.id)
             if by_mail:

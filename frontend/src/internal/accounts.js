@@ -96,7 +96,7 @@ export async function accountsPage(ctx){
       ${item.locked_until?`<p>锁定至 ${dates(item.locked_until)}</p>`:''}
       ${item.ticket?`<p class="am-callout">${titles[item.ticket.purpose]} · ${item.ticket.channel==='mail'?'邮件链接':'线下码'}，${dates(item.ticket.expires_at)} 到期。${action('revoke','撤销凭证','link')}</p>`:''}
       <div class="am-actions">${account}</div>
-      ${dual&&!disabled&&['employee','manager'].includes(item.role)?`<div class="am-actions">${item.oa?action('local',titles.local):action('oa',titles.oa,'primary')}</div>`:''}
+      ${dual&&!disabled&&item.role!=='admin'?`<div class="am-actions">${item.oa?action('local',titles.local):action('oa',titles.oa,'primary')}</div>`:''}
       <div class="am-last">${button('history','查看操作记录','link',item.id)}
       ${!me(item)&&!disabled?action('disable','停用账号','danger'):''}</div>`)
     dialog.dataset.person=item.id
@@ -110,7 +110,7 @@ export async function accountsPage(ctx){
       if(bad.length)throw Error('请取消选择已注册、缺邮箱或共用邮箱的人员')
     }
     const reason={
-      oa:'请核实所选人员均为实达员工且工号与 OA 一致。核准后仅可从 OA 登录并可参加测评。原密码、会话及邀请立即失效。',
+      oa:'请核实所选人员均为实达员工且工号与 OA 一致。已核准人员自动跳过。新核准人员仅可从 OA 登录并参加测评，保留测评管理权限，原密码、会话及邀请立即失效。',
       local:'将关闭 OA 登录及参评资格，须重新邀请注册。已有测评记录的人员请使用停用功能。',
       activate:channel==='mail'?'将向本人邮箱发送 24 小时内有效的注册链接。':'请核实本人身份后单独交付激活码。有效期 15 分钟。',
       reset:channel==='mail'?'重置链接会发至已验证的邮箱，15 分钟内有效。':'请核实本人身份后单独交付重置码。有效期 15 分钟。',
@@ -124,7 +124,7 @@ export async function accountsPage(ctx){
     }
     modal(titles[action],`<p>${names(rows)}</p><p class="am-callout">${reason[action]}${['activate','reset','verify'].includes(action)?' 重新签发后旧凭证失效。':''}</p>
       ${action==='email'?`<label>新邮箱<input type="email" name="email" maxlength="254" value="${e(item.email)}"></label>`:''}
-      ${action==='role'?`<label>平台角色<select name="role">${options(Object.entries(roles).filter(([key])=>!item.oa||['employee','manager'].includes(key)),item.role)}</select></label>`:''}
+      ${action==='role'?`<label>平台角色<select name="role">${options(Object.entries(roles).filter(([key])=>!item.oa||key!=='admin'),item.role)}</select></label>`:''}
       <label class="am-check"><input type="checkbox" name="confirm">我已核对人员和本次操作</label>
       <div class="am-actions">${button('back','返回','',rows.length===1?item.id:'')}${button('apply','确认'+titles[action],action==='disable'?'danger':'primary',command,true)}</div>`)
     dialog.dataset.users=JSON.stringify(rows.map(r=>r.id))
@@ -154,7 +154,8 @@ export async function accountsPage(ctx){
         <div class="am-actions">${button('copy','复制'+label)}${button('close','已交付，关闭','primary')}</div>`)
     }else{
       dialog.close()
-      toast(channel==='mail'?'已提交发送，请在操作记录中查看结果':'操作成功')
+      if(action==='oa')toast(`新增核准 ${result.count} 人，已核准跳过 ${result.skipped||0} 人`)
+      else toast(channel==='mail'?'已提交发送，请在操作记录中查看结果':'操作成功')
     }
     selected.clear()
     items=(await request('/accounts')).items

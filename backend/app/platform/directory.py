@@ -174,6 +174,10 @@ def search_people(db, department_id, keyword, include_children, active_only, sho
         active = set(db.scalars(oa_participants()))
         query = query.where(User.id.in_(oa_participants()))
     output = []
+    members = None
+    if settings.dual and show_email:
+        from app.platform.accounts import OAMember
+        members = set(db.scalars(select(OAMember.user_id)))
     contacts = dict(db.execute(select(EmployeeContact.user_id, EmployeeContact.email)).all()) if show_email else {}
     for user, entry, profile in db.execute(query):
         dept = directory_id(user, entry)
@@ -185,6 +189,8 @@ def search_people(db, department_id, keyword, include_children, active_only, sho
         item.update(employee_no=profile.employee_no if profile else None, level=profile.level if profile else None)
         if show_email:
             item["email"] = contacts.get(user.id)
+            if members is not None:
+                item["oa"] = user.id in members
         output.append(item)
     return output
 

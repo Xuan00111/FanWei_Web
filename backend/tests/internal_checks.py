@@ -316,31 +316,50 @@ class InternalChecks(unittest.TestCase):
             for n in ("T001", "T002", "T003", "T004", "T005", "missing"):
                 exchange(n)
             self.manage("test-1", "oa", 409, numbers={"test-1":"T001"})
-            self.manage("test-2", "oa", 409, numbers={"test-2":"T002"})
+            self.manage("test-2", "oa", 409, numbers={"test-2":"wrong"})
             self.manage("test-3", "oa", 409, numbers={"test-3":"wrong"})
             self.manage(["test-3","test-4"], "oa", numbers={"test-3":"T003","test-4":"T004"})
             self.assertEqual({u["id"] for u in self.admin.get("/api/assignable").json()}, {"test-3","test-4"})
             self.login(self.other,"T004",401)
             self.manage("test-4","activate",409)
-            self.call("/people/test-4/role?role=hr",status=409,method="PUT")
+            self.call("/people/test-4/role?role=admin",status=409,method="PUT")
+            self.call("/people/test-4/role?role=hr",method="PUT")
+            self.assertTrue(next(u for u in self.admin.get("/api/people").json() if u["id"]=="test-4")["oa"])
             token = exchange("T004",200)["token"]
             path = "/api/auth/sso/token/login?token=" + token
             self.assertEqual(browser.get(path,follow_redirects=False).status_code,303)
             self.assertEqual(self.other.get(domain + path,follow_redirects=False).status_code,401)
             self.assertTrue(browser.get("/api/auth/me").json()["oa"])
+            self.assertEqual(browser.get("/api/auth/me").json()["role"], "hr")
+            result=self.manage(["test-4","test-5"],"oa",numbers={"test-4":"T004","test-5":"T005"})
+            self.assertEqual(result, {"count":1,"skipped":1})
             self.assertEqual(browser.get("/api/accounts").status_code,403)
             self.login(self.other,"T002")
             hr = TestClient(app,base_url=domain)
             self.login(hr,"T002")
             bank = self.call("/banks",{"name":"验收题本","unified":True,"items":[
                 {"id":"q1","dimension":"沟通","prompt":"及时同步工作进展。"}]},201,hr)
-            body={"name":"双入口","purpose":"核验","bank_id":bank["id"],"participants":["test-2"],
+            body={"name":"双入口","automatic_relationships":True,"purpose":"核验","bank_id":bank["id"],"participants":["test-2"],
                   "end_at":(datetime.now(timezone.utc)+timedelta(days=2)).isoformat(),
                   "rules":{"central_release":True,"min_seconds":0,"min_other_raters":1,
                            "relation_min":{"up":1,"down":0,"peer":0}}}
             self.call("/projects",body,400,hr)
-            project=self.call("/projects",{**body,"participants":["test-4"]},201,hr)
-            self.call("/projects/"+project["id"]+"/publish",client=hr)
+            project=self.call("/projects",{**body,"participants":["test-4"]},201,browser)
+            path="/projects/"+project["id"]
+            self.call(path+"/publish",client=browser)
+            with closing(TestClient(app,base_url=domain)) as manager:
+                link="/api/auth/sso/token/login?token="+exchange("T003",200)["token"]
+                self.assertEqual(manager.get(link,follow_redirects=False).status_code,303)
+                assignments=[{"rater_id":"test-4","relation":"self"},{"rater_id":"test-3","relation":"up"}]
+                self.call(path+"/relations/test-4",{"assignments":assignments},200,manager,"PUT")
+            self.call(path+"/issue",client=browser)
+            task=next(t for t in browser.get("/api/tasks").json() if t["project_id"]==project["id"])
+            target="/tasks/"+task["id"]
+            self.call(target+"/start",client=browser)
+            self.call(target+"/answers",{"answers":{"q1":4},"submit":True},200,browser,"PUT")
+            self.manage("test-2","oa",numbers={"test-2":"T002"})
+            self.assertEqual(hr.get("/api/auth/me").status_code,401)
+            exchange("T002",200)
             hr.close()
             self.manage("test-4","local",409,numbers={"test-4":"T004"})
             unused=exchange("T004",200)["token"]

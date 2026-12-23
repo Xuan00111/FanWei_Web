@@ -116,7 +116,9 @@ def direct_manager(db, subject_id):
     manager = db.get(User, subject.manager_id) if subject and subject.manager_id else None
     if settings.internal and manager:
         from app.platform.accounts import usable
-        if manager.role not in {"manager","hr","admin"} or not usable(db, manager.id):
+        from app.platform.directory import can_participate
+        eligible = can_participate(db, manager.id) if settings.dual else usable(db, manager.id)
+        if manager.role not in {"manager", "hr", "admin"} or not eligible:
             return None
     return manager if manager and manager.active else None
 
