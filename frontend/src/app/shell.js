@@ -104,7 +104,7 @@ function mine({user,accounts,flags}) {
     tools(link('报告汇总','reports'),link('历史对比','history'),link('反馈与IDP','idp'),
       user.role==='manager'?link('下属测评结果','team'):'','<a href="./">电脑端</a>'))+
     card('账号',tools(flags.internal && user.role==='admin'?link('账号管理','accounts')+link('题本管理','qbank'):'',
-      flags.internal?link('修改密码','password'):'',switcher(flags,accounts,user),b('退出登录','logout')))
+      flags.internal&&!user.oa?link('修改密码','password'):'',switcher(flags,accounts,user),b('退出登录','logout')))
 }
 function switcher(flags,accounts,user){
   return flags.demo?`<label class="role-switch">切换账号 <select id="switchUser">${options(accounts.map(u=>[u.id,u.name+'（'+roles[u.role]+'）']),user.id)}</select></label>`:''
@@ -117,7 +117,7 @@ export async function start(env){
   const id=query.get('id')||'',project=query.get('project')||''
   const page = flags.internal && admin && !query.get('page') ? 'accounts' : pageFor(query, user.role, mobile)
   const section = flags.internal && admin && page==='accounts' ? 'accounts'
-    : flags.internal && page==='password' ? 'password' : sectionFor(page, user.role, mobile)
+    : flags.internal && !user.oa && page==='password' ? 'password' : sectionFor(page, user.role, mobile)
   const labels={...names,...(staff?{reports:'报告管理',team:'部门/团队结果'}:{})}
   if (user.role === 'manager') labels.talent = '团队九宫格'
   if (!mobile && page === 'rules') labels.rules = '报告授权设置'
@@ -137,6 +137,7 @@ export async function start(env){
     groups[1].splice(1,0,'accounts')
     groups.push(['数据与配置','model','qbank'])
   }
+  if(user.oa===false)groups[0]=groups[0].filter(key=>key!=='tasks')
   const guards=createLeaveGuards()
   function protect(event){if(!guards.allow()){event.preventDefault();event.returnValue=true}}
   window.addEventListener('beforeunload',protect)

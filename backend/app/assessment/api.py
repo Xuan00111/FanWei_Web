@@ -16,6 +16,7 @@ from app.core.common import managed_projects, project_staff, reviewers
 from app.core.models import ProjectOfficer
 from app.assessment.workflow import ReminderWindow, notification_policy
 from app.core.config import settings
+from app.platform.directory import can_participate
 from app.demo.prototype import PROGRESS_PREFIX, nomination_scope, survey_project
 from app.reports.reader_rules import ReaderRule, preset, save_preset, freeze_granted
 from app.core.common import audit, get_or_404, is_staff, locked_project, manages, participants
@@ -412,6 +413,10 @@ def save_draft(db, actor, payload, project):
     check_review_items(bank.items, payload.rules.blank_subjective_ids)
     ids = set(payload.participants)
     active = set(db.scalars(select(User.id).where(User.active.is_(True), User.id.in_(ids))))
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        if ids - set(db.scalars(oa_participants())):
+            raise HTTPException(400, "仅可选择已核准 OA 登录的在职参评人员")
     if active != ids or not payload.name.strip():
         raise HTTPException(400, "请填写项目名称并选择在职人员")
     rules = payload.rules
@@ -1078,6 +1083,8 @@ def my_workspace(db: Session = Depends(database), actor: User = Depends(current_
             reminders.setdefault((payload.get("project_id"), payload.get("subject_id")), created)
         for a in assignments:
             a["reminded_at"] = reminders.get((a["project_id"], a["subject_id"]))
+    if not can_participate(db, actor.id):
+        progress, assignments, managed = [], [], []
     workspace = {"progress": progress, "assignments": assignments, "managed": managed}
     if is_staff(actor):
         alerts = db.execute(select(Project.id, Project.name, func.count(Task.id)).join(Task)
@@ -1137,6 +1144,9 @@ def reminder_due(end, now, advance, window):
 def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, delivery=None, daily=None):
     query = select(Task, User.name).join(User, User.id == Task.subject_id).where(
         Task.project_id == row.id, Task.status == "pending", Task.subject_id.in_(approved))
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        query = query.where(Task.rater_id.in_(oa_participants()), Task.subject_id.in_(oa_participants()))
     if task_id is not None:
         query = query.where(Task.id == task_id)
     policy = notification_policy(db, row.id)
@@ -1475,6 +1485,10 @@ def tasks(db: Session = Depends(database), actor: User = Depends(current_user)):
     rows = db.scalars(select(Task).join(Participant, (Task.project_id == Participant.project_id) &
         (Task.subject_id == Participant.subject_id)).where(Task.rater_id == actor.id,
         Participant.review == "approved")).all()
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        allowed = set(db.scalars(oa_participants().where(User.id.in_({actor.id, *(t.subject_id for t in rows)}))))
+        rows = [t for t in rows if actor.id in allowed and t.subject_id in allowed]
     # Show the most recent reminder only on a live task of the same round. OA delivery is separate.
     now = timestamp()
     pending = {(t.id, t.attempt) for t in rows if t.status == "pending"}
@@ -1503,6 +1517,8 @@ def tasks(db: Session = Depends(database), actor: User = Depends(current_user)):
 
 def own_task(db, id, actor):
     row = get_or_404(db, Task, id)
+    if not can_participate(db, actor.id, row.subject_id):
+        raise HTTPException(403, "评价人和被评人均须核准 OA 身份")
     if row.rater_id != actor.id or db.get(Participant, (row.project_id, row.subject_id)).review != "approved":
         raise HTTPException(404, "任务不存在")
     return row

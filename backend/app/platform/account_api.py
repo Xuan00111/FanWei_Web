@@ -50,7 +50,8 @@ class Change(Input):
 
 class Action(Input):
     users: list[str] = Field(min_length=1, max_length=100)
-    action: Literal["activate", "reset", "verify", "revoke", "unlock", "disable", "enable", "email"]
+    numbers: dict[str, str] = Field(default_factory=dict, max_length=100)
+    action: Literal["oa", "local", "activate", "reset", "verify", "revoke", "unlock", "disable", "enable", "email"]
     channel: Literal["offline", "mail"] = "offline"
     email: str | None = Field(default=None, max_length=254)
     confirmed: bool = False
@@ -197,16 +198,19 @@ def accounts(db: Session = Depends(database), _: User = Depends(auth.admin)):
              .outerjoin(ac.Employment, ac.Employment.user_id == User.id)
              .join(ac.Account, ac.Account.user_id == User.id)
              .outerjoin(ac.Ticket, ac.Ticket.user_id == User.id).order_by(EmployeeProfile.employee_no))
+    members = set(db.scalars(select(ac.OAMember.user_id))) if settings.dual else set()
     items, now = [], timestamp()
     for user, profile, contact, details, account, ticket in db.execute(query):
         email = (contact.email or "") if contact else ""
         shared = bool(email and counts[email.lower()] > 1)
         pending = ticket and not ticket.used_at and ticket.expires_at > now
         state = ("disabled" if account.disabled or not user.active else
+                 "oa" if user.id in members else
                  "locked" if account.locked_until and account.locked_until > now else
                  "active" if account.password_hash else "invited" if pending else "pending")
         items.append({**auth.public_user(user), "employee_no": profile.employee_no if profile else None,
                       **{k: getattr(details, k, None) for k in ac.ATTRIBUTES},
+                      **({"oa": user.id in members} if settings.dual else {}),
                       "status": state, "email": email, "shared": shared,
                       "verified": bool(email and not shared and account.verified_email == email.lower()),
                       "last_login": account.last_login, "approved_at": account.approved_at,
@@ -229,8 +233,8 @@ def manage(data: Action, tasks: BackgroundTasks, db: Session = Depends(database)
     ids = sorted(set(data.users))
     operation, by_mail = data.action, data.channel == "mail"
     if len(ids) != len(data.users) or (len(ids) > 1 and not (
-            operation == "disable" or (operation == "activate" and by_mail))):
-        raise HTTPException(400, "仅支持批量邮件邀请和批量停用，名单请勿重复")
+            operation in ("disable", "oa") or (operation == "activate" and by_mail))):
+        raise HTTPException(400, "仅支持批量核准 OA、邮件邀请和停用，名单请勿重复")
     if not data.confirmed:
         raise HTTPException(400, "请先核对人员及操作")
     if operation in ac.PURPOSES and by_mail and mail.readiness("accounts") != "ready":
@@ -238,13 +242,15 @@ def manage(data: Action, tasks: BackgroundTasks, db: Session = Depends(database)
     ac.lock_directory(db, actor)
     result, deliveries = {"count": len(ids)}, []
     for uid in ids:
-        user = db.get(User, uid)
+        user = db.scalar(select(User).where(User.id == uid).with_for_update())
         account = ac.locked_account(db, uid)
         if not user or not account:
             raise HTTPException(404, "账号不存在")
         if uid == actor.id and operation in ("disable", "reset", "activate", "enable"):
             raise HTTPException(409, "不能对自己执行该操作，请使用个人密码管理")
-        if operation in ac.PURPOSES:
+        if operation in ("oa", "local"):
+            ac.classify(db, user, account, operation, actor.id, data.numbers.get(uid))
+        elif operation in ac.PURPOSES:
             secret, expires, email = ac.issue(db, user, account, operation, by_mail, actor.id)
             if by_mail:
                 deliveries.append((uid, operation, secret, email))

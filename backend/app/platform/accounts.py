@@ -58,6 +58,48 @@ class Account(Base):
     last_login: Mapped[str | None]
 
 
+class OAMember(Base):
+    """Only an explicit administrator decision binds a roster account to OA."""
+    __tablename__ = "internal_oa_members"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    employee_no: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+def oa_participants():
+    return (select(OAMember.user_id).join(Account, Account.user_id == OAMember.user_id)
+            .join(EmployeeProfile, EmployeeProfile.user_id == OAMember.user_id)
+            .join(User, User.id == OAMember.user_id)
+            .where(User.active.is_(True), Account.disabled.is_(False),
+                   Account.password_hash.is_(None), User.role.in_(("employee", "manager")),
+                   EmployeeProfile.employee_no == OAMember.employee_no))
+
+
+def classify(db, user, account, operation, actor, expected):
+    from app.core.models import Participant, Task
+    from app.platform.oa_login import valid_employee
+    uid = user.id
+    profile = db.get(EmployeeProfile, uid)
+    member = db.get(OAMember, uid)
+    if (not settings.dual or not user.active or account.disabled or user.role not in ("employee", "manager")
+            or not profile or not valid_employee(profile.employee_no) or expected != profile.employee_no
+            or (operation == "oa") == bool(member)
+            or db.scalar(select(ProjectOfficer.user_id).where(ProjectOfficer.user_id == uid).limit(1))):
+        raise HTTPException(409, "请核对工号、登录方式和在职状态，仅限无管理权限的员工和主管")
+    if member and (db.scalar(select(Participant.subject_id).where(Participant.subject_id == uid).limit(1))
+            or db.scalar(select(Task.id).where(Task.rater_id == uid).limit(1))):
+        raise HTTPException(409, "已有测评记录，请保留原身份，必要时停用账号")
+    invalidate(db, uid)
+    account.password_hash = account.approved_at = account.activated_at = None
+    account.verified_email = account.verified_at = None
+    unlock(account)
+    if member:
+        db.delete(member)
+        audit(db, actor, "转为独立账号", uid, "禁止参评，须重新邀请")
+    else:
+        db.add(OAMember(user_id=uid, employee_no=expected))
+        audit(db, actor, "核准 OA 登录与参评", uid)
+
+
 class Ticket(Base):
     # There is at most one current credential per employee. The audit trail retains the events.
     __tablename__ = "internal_tickets"
@@ -83,8 +125,9 @@ def check_config():
     if (not settings.internal or settings.demo or os.getenv("DEMO_MODE", "").lower() != "false"
             or settings.sso_issuer or settings.sso_client_id or settings.sso_client_secret
             or settings.oa_roster_url or settings.oa_daily_sync or settings.oa_delivery_url
-            or settings.oa_token or settings.oa_employee_login or settings.oa_e9_enabled
-            or settings.oa_token_secret or settings.oa_jwt_key or settings.oa_e9_secret
+            or settings.oa_token or settings.oa_jwt_enabled or settings.oa_e9_enabled
+            or settings.dual != settings.oa_token_enabled
+            or (not settings.dual and settings.oa_token_secret) or settings.oa_jwt_key or settings.oa_e9_secret
             or os.getenv("BOOTSTRAP_ADMIN_ID")):
         raise RuntimeError("内部版要求关闭演示、泛微及默认管理员初始化")
     if (not os.getenv("PUBLIC_URL") or not url.hostname or url.username is not None
@@ -171,6 +214,9 @@ def require_admin(db):
 
 
 def invalidate(db, uid):
+    if settings.dual:
+        from app.platform.oa_token import Ticket as OATicket
+        db.execute(delete(OATicket).where(OATicket.user_id == uid))
     db.execute(delete(Login).where(Login.user_id == uid))
     db.execute(delete(Ticket).where(Ticket.user_id == uid))
 
@@ -250,6 +296,8 @@ def roster_applied(db, rows, people, before, actor):
 
 
 def issue(db, user, account, purpose, by_mail, actor):
+    if settings.dual and db.get(OAMember, user.id):
+        raise HTTPException(409, "OA 账号仅通过 OA 登录")
     if not user.active or not account or account.disabled:
         raise HTTPException(409, "请先核准在职状态并启用账号")
     if bool(account.password_hash) == (purpose == "activate"):
@@ -278,7 +326,7 @@ def consume(db, uid, secret, purpose, password):
     user = db.get(User, uid)
     digest, now = sha(secret.strip()), timestamp()
     ticket = db.get(Ticket, uid)
-    if (not user or not user.active or not account or account.disabled or not ticket
+    if ((settings.dual and db.get(OAMember, uid)) or not user or not user.active or not account or account.disabled or not ticket
             or not account.approved_at or not secrets.compare_digest(ticket.digest, digest)
             or ticket.purpose != purpose or ticket.expires_at <= now or ticket.used_at
             or bool(account.password_hash) == (purpose == "activate")

@@ -180,7 +180,10 @@ def active(db, job):
         grant = db.get(grants.Grant, (p["report_id"], user.id))
         return bool(report and report.project_id == project.id and grant and
                     grant.notification_id == p["original_key"] and grants.has_grant(db, report, user.id))
+    from app.platform.directory import can_participate
     if event in ("launch", "assignment"):
+        if not can_participate(db, user.id, p["subject_id"]):
+            return False
         subject = db.get(User, p["subject_id"])
         person = db.get(Participant, (project.id, p["subject_id"]))
         return bool(project.status == "active" and (not project.end_at or
@@ -193,6 +196,8 @@ def active(db, job):
     if event == "anomaly":
         return (user.role == "hr" and project_staff(db, user, project.id) and
                 task.status == "submitted" and task.disposition == "pending")
+    if not can_participate(db, user.id, task.subject_id):
+        return False
     end = deadline(db, project, task)
     expired = end and datetime.fromisoformat(end) <= datetime.now(timezone.utc)
     if expired and (event != "answer" or p["manual"] or not policy.get("email_overdue", True)):

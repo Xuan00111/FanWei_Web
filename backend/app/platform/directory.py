@@ -102,6 +102,20 @@ def departments(db):
     return tree
 
 
+def can_participate(db, *ids):
+    if not settings.dual:
+        return True
+    from app.platform.accounts import oa_participants
+    return set(ids) == set(db.scalars(oa_participants().where(User.id.in_(ids))))
+
+
+def assessment_scope(query):
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        return query.where(User.id.in_(oa_participants()))
+    return query
+
+
 def identity(db, user):
     entry = db.get(DirectoryEntry, user.id)
     sync = db.get(DirectoryVersion, 1)
@@ -113,7 +127,12 @@ def identity(db, user):
                         "reports.grants", "reports.edit", "reports.review", "reports.confirm", "reports.send", "deliveries.retry"]
     if user.role == "admin":
         permissions += ["organization.import", "people.role"]
-    return {"user_id": user.id, "roles": [user.role], "permissions": permissions,
+    extra = {}
+    if settings.dual:
+        extra["oa"] = bool(db.scalar(assessment_scope(select(User.id).where(User.id == user.id))))
+        if not extra["oa"]:
+            permissions.remove("tasks.own")
+    return {**extra, "user_id": user.id, "roles": [user.role], "permissions": permissions,
             "department_id": directory_id(user, entry), "position": entry.position if entry else None,
             "scope": {"assignment": "direct" if is_staff(user) or user.role == "manager" else "none",
                       "cross_department": "direct_manager" if settings.internal else
@@ -150,6 +169,10 @@ def search_people(db, department_id, keyword, include_children, active_only, sho
                             | DirectoryEntry.position.contains(term, autoescape=True)
                             | EmployeeProfile.level.contains(term, autoescape=True))
     active = set(db.scalars(select(User.id).where(User.active.is_(True))))
+    if settings.dual and active_only:
+        from app.platform.accounts import oa_participants
+        active = set(db.scalars(oa_participants()))
+        query = query.where(User.id.in_(oa_participants()))
     output = []
     contacts = dict(db.execute(select(EmployeeContact.user_id, EmployeeContact.email)).all()) if show_email else {}
     for user, entry, profile in db.execute(query):
@@ -168,7 +191,10 @@ def search_people(db, department_id, keyword, include_children, active_only, sho
 
 def roster(db):
     enabled = None
-    if settings.internal:
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        enabled = set(db.scalars(oa_participants()))
+    elif settings.internal:
         from app.platform.accounts import Account
         enabled = set(db.scalars(select(Account.user_id).where(
             Account.disabled.is_(False), Account.password_hash.is_not(None))))

@@ -184,7 +184,8 @@ def distribution(db, config, project, actor):
     allowed = set(db.scalars(select(Participant.subject_id).where(Participant.project_id == project.id)))
     people = select(User, EmployeeProfile).outerjoin(EmployeeProfile).where(
         User.active.is_(True), User.role.not_in(["admin", "hr"])).order_by(User.name)
-    for user, profile in db.execute(people):
+    from app.platform.directory import assessment_scope
+    for user, profile in db.execute(assessment_scope(people)):
         if not manages(db, actor, user.id):
             continue
         level = profile.level if profile else None

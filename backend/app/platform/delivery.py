@@ -155,7 +155,8 @@ def pending_reminder(db, recipient, payload):
     attempts = payload.get("attempts", {})
     tasks = db.scalars(select(Task).where(Task.id.in_(payload["task_ids"]), Task.project_id == project.id,
                                            Task.rater_id == recipient, Task.status == "pending").order_by(Task.id))
-    ids = [t.id for t in tasks if t.attempt == attempts.get(t.id, payload.get("attempt", 1))
+    from app.platform.directory import can_participate
+    ids = [t.id for t in tasks if can_participate(db, recipient, t.subject_id) and t.attempt == attempts.get(t.id, payload.get("attempt", 1))
            and (not (end := deadline(db, project, t)) or end > now)]
     if not ids:
         return None
@@ -171,6 +172,7 @@ def current_payload(db, job):
     Completion and cancellation belong to the original attempt even when a
     replacement or a later submission already exists.
     """
+    from app.platform.directory import can_participate
     payload = job.payload
     if job.kind == "email":
         return payload if mail.active(db, job) else None
@@ -181,6 +183,8 @@ def current_payload(db, job):
         grant = db.get(grants.Grant, (report.id, job.recipient_id))
         return payload if grant.notification_id == job.id else None
     if job.kind == "relation_assignment":
+        if not can_participate(db, job.recipient_id, payload["subject_id"]):
+            return None
         manager = db.get(User, job.recipient_id)
         subject = db.get(User, payload["subject_id"])
         project = db.get(Project, payload["project_id"])
@@ -214,6 +218,8 @@ def current_payload(db, job):
             return None
         # Never forward questionnaire contents or review notes to OA.
         return {k: payload[k] for k in ("project_id", "task_id", "attempt", "url")}
+    if not can_participate(db, user.id, task.subject_id):
+        return None
     if (task.rater_id != user.id or task.status != "pending"
             or db.get(Delivery, f"cancel:{task.id}:{task.attempt}")):
         return None

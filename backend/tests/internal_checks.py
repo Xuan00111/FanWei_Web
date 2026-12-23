@@ -4,7 +4,7 @@ import json
 import secrets
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -269,6 +269,85 @@ class InternalChecks(unittest.TestCase):
         self.manage("test-3","disable")
         self.assertEqual(manager.get("/api/auth/me").status_code,401)
         manager.close()
+
+    def test_existing_questions_resume_only_after_approval(self):
+        from app.core.models import Project, Participant, Task
+        self.activate(4)
+        self.login(self.other,"T004")
+        with SessionLocal.begin() as db:
+            from app.core.models import QuestionBank
+            bank=QuestionBank(name="测试",version=1,items=[])
+            db.add(bank)
+            db.flush()
+            project=Project(name="测试",status="active",bank_id=bank.id,rules={})
+            db.add(project)
+            db.flush()
+            db.add(Participant(project_id=project.id,subject_id="test-5",review="approved"))
+            task=Task(project_id=project.id,subject_id="test-5",rater_id="test-4",relation="peer")
+            db.add(task)
+            db.flush()
+            key=task.id
+        with patch.dict(ac.settings.__dict__, {"dual":True}):
+            self.assertEqual(self.other.get("/api/tasks").json(),[])
+            self.assertEqual(self.other.get("/api/tasks/"+key).status_code,403)
+            self.manage("test-4","oa",numbers={"test-4":"T004"})
+            self.assertEqual(self.other.get("/api/auth/me").status_code,401)
+            from app.assessment.api import tasks
+            with SessionLocal() as db:
+                self.assertEqual(tasks(db,db.get(User,"test-4")),[])
+            self.manage("test-5","oa",numbers={"test-5":"T005"})
+            with SessionLocal() as db:
+                self.assertEqual([r["id"] for r in tasks(db,db.get(User,"test-4"))],[key])
+
+    def test_dual(self):
+        self.activate(4)
+        self.activate(2)
+        secret = secrets.token_urlsafe(32)
+        domain = "https://test.example.invalid"
+        with patch.dict(ac.settings.__dict__, {
+            "dual": True, "oa_token_enabled": True, "oa_token_secret": secret, "secure_cookie": True,
+            "public_url": domain, "oa_entry": "https://oa.example.invalid"
+        }), closing(TestClient(app, base_url=domain)) as browser:
+            def exchange(no, status=403):
+                return self.call("/auth/sso/token", {"employee_no": no}, status, browser,
+                                 headers={"Authorization": "Bearer " + secret})
+
+            self.assertEqual(self.admin.get("/api/assignable").json(), [])
+            for n in ("T001", "T002", "T003", "T004", "T005", "missing"):
+                exchange(n)
+            self.manage("test-1", "oa", 409, numbers={"test-1":"T001"})
+            self.manage("test-2", "oa", 409, numbers={"test-2":"T002"})
+            self.manage("test-3", "oa", 409, numbers={"test-3":"wrong"})
+            self.manage(["test-3","test-4"], "oa", numbers={"test-3":"T003","test-4":"T004"})
+            self.assertEqual({u["id"] for u in self.admin.get("/api/assignable").json()}, {"test-3","test-4"})
+            self.login(self.other,"T004",401)
+            self.manage("test-4","activate",409)
+            self.call("/people/test-4/role?role=hr",status=409,method="PUT")
+            token = exchange("T004",200)["token"]
+            path = "/api/auth/sso/token/login?token=" + token
+            self.assertEqual(browser.get(path,follow_redirects=False).status_code,303)
+            self.assertEqual(self.other.get(domain + path,follow_redirects=False).status_code,401)
+            self.assertTrue(browser.get("/api/auth/me").json()["oa"])
+            self.assertEqual(browser.get("/api/accounts").status_code,403)
+            self.login(self.other,"T002")
+            hr = TestClient(app,base_url=domain)
+            self.login(hr,"T002")
+            bank = self.call("/banks",{"name":"验收题本","unified":True,"items":[
+                {"id":"q1","dimension":"沟通","prompt":"及时同步工作进展。"}]},201,hr)
+            body={"name":"双入口","purpose":"核验","bank_id":bank["id"],"participants":["test-2"],
+                  "end_at":(datetime.now(timezone.utc)+timedelta(days=2)).isoformat(),
+                  "rules":{"central_release":True,"min_seconds":0,"min_other_raters":1,
+                           "relation_min":{"up":1,"down":0,"peer":0}}}
+            self.call("/projects",body,400,hr)
+            project=self.call("/projects",{**body,"participants":["test-4"]},201,hr)
+            self.call("/projects/"+project["id"]+"/publish",client=hr)
+            hr.close()
+            self.manage("test-4","local",409,numbers={"test-4":"T004"})
+            unused=exchange("T004",200)["token"]
+            self.manage("test-4","disable")
+            self.assertEqual(browser.get("/api/auth/me").status_code,401)
+            self.assertEqual(browser.get("/api/auth/sso/token/login?token="+unused).status_code,401)
+            exchange("T004")
 
     def test_limits(self):
         for _ in range(4):
