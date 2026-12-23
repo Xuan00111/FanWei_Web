@@ -110,7 +110,8 @@ function switcher(flags,accounts,user){
   return flags.demo?`<label class="role-switch">切换账号 <select id="switchUser">${options(accounts.map(u=>[u.id,u.name+'（'+roles[u.role]+'）']),user.id)}</select></label>`:''
 }
 export async function start(env){
-  const {user,brand,root,flags,accounts,mobile,query}=env
+  const {user,brand,productName,root,flags,accounts,mobile,query}=env
+  if(flags.internal) Object.assign(window.BRAND,{name:productName,defaultName:productName})
   if(!user||(flags.internal&&env.ticket))return login(env)
   const staff=['hr','admin'].includes(user.role)
   const admin=user.role==='admin'
@@ -148,7 +149,7 @@ export async function start(env){
     location.replace(location.pathname)
   }
   action('logout',()=>leave('/auth/logout'))
-  document.title=(Object.hasOwn(labels,page)?labels[page]:'工作台')+' · '+env.productName+' · '+brand.name
+  document.title=(Object.hasOwn(labels,page)?labels[page]:'工作台')+' · '+productName+' · '+brand.name
   root.className='connected live'
   const tab=['inbox','me','reports','history','my-report','idp','team'].includes(page)?(page==='inbox'?'inbox':'me'):'tasks'
   if(section !== 'mobile')frame(env,{page:section ? page : 'unavailable',groups,labels,staff,role:roles[user.role],brand:logo(brand),switcher:switcher(flags,accounts,user)})

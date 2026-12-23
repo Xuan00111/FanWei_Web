@@ -40,6 +40,11 @@ try{
   }
   const desktop=await view(1366,860)
   const phone=await view(390,844)
+  const checkLoginBrand=async page=>{
+    await checkLogo(page,'.ia-login > header .brand-logo img','STAL 360')
+    await expect(page.locator('.ia-site')).toHaveText('STAL 360 内部版')
+    await expect(page).toHaveTitle(/^登录 · STAL 360 · /)
+  }
   const login=async(page,id,password)=>{
     await page.locator('[name=identifier]').fill(id)
     await page.locator('[name=password]').fill(password)
@@ -54,9 +59,7 @@ try{
   const row=(page,number)=>page.locator('.am-body tr').filter({hasText:number})
   await desktop.goto('/?preview=1')
   await expect(desktop.locator('.ia-primary')).toBeVisible()
-  await checkLogo(desktop,'.ia-login > header .brand-logo img','STAL 360')
-  await expect(desktop.locator('.ia-site')).toHaveText('STAL 360 内部版')
-  await expect(desktop).toHaveTitle(/^登录 · STAL 360 · /)
+  await checkLoginBrand(desktop)
   await expect(desktop.getByText(/演示账号|泛微|切换账号/)).toHaveCount(0)
   await snap(desktop,'login')
   await login(desktop,'T001',secret)
@@ -109,7 +112,8 @@ try{
   const code=await desktop.locator('input.am-code').inputValue()
   await action(desktop,'已交付，关闭')
   await phone.goto('/mobile.html?page=tasks')
-  await expect(phone.locator('.ia-site')).toHaveText('Sendex 360 内部版')
+  await checkLoginBrand(phone)
+  await snap(phone,'phone-login')
   await action(phone,'首次注册')
   await snap(phone,'phone-registration')
   const employee=randomUUID()
@@ -120,9 +124,19 @@ try{
   await action(phone,'完成注册')
   await expect(phone.getByRole('status').first()).toContainText('注册成功')
   await login(phone,'T004',employee)
+  await checkLogo(phone,'.ph-head .brand-logo img','STAL 360')
+  await expect(phone).toHaveTitle(/ · STAL 360 · /)
   await expect(phone.locator('main')).toHaveAttribute('data-view','tasks')
   await expect(phone.locator('a[href="?page=accounts"]')).toHaveCount(0)
   expect((await phone.request.get('/api/accounts')).status()).toBe(403)
+  await snap(phone,'phone-tasks')
+  for(const page of ['inbox','me']){
+    await phone.locator(`.tabbar a[href="?page=${page}"]`).click()
+    await expect(phone.locator('main')).toHaveAttribute('data-view',page)
+    await checkLogo(phone,'.ph-head .brand-logo img','STAL 360')
+    await expect(phone).toHaveTitle(/ · STAL 360 · /)
+    await snap(phone,'phone-'+page)
+  }
   await desktop.reload()
   await action(row(desktop,'T004'),'管理')
   await action(desktop,'签发重置码')
