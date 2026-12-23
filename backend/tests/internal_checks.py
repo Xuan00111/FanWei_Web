@@ -299,6 +299,32 @@ class InternalChecks(unittest.TestCase):
             with SessionLocal() as db:
                 self.assertEqual([r["id"] for r in tasks(db,db.get(User,"test-4"))],[key])
 
+            self.manage("test-4", "local", 409, numbers={"test-4":"T004"})
+            self.manage("test-5", "local", 409, numbers={"test-5":"T005"})
+            from app.core.models import Report
+            with SessionLocal.begin() as db:
+                task = db.get(Task, key)
+                task.status, task.answers = "submitted", {"q1": 4}
+                db.get(Project, task.project_id).status = "closed"
+                report = Report(project_id=task.project_id, subject_id="test-5", version=1,
+                                source="test", content={"text":"保留"}, score={})
+                db.add(report)
+                db.flush()
+                report_id = report.id
+            self.manage("test-4", "local", numbers={"test-4":"T004"})
+            self.manage("test-5", "local", numbers={"test-5":"T005"})
+            self.assertEqual(self.admin.get("/api/assignable").json(), [])
+            with SessionLocal() as db:
+                self.assertEqual(db.get(Task, key).answers, {"q1":4})
+                self.assertEqual(db.get(Report, report_id).content, {"text":"保留"})
+                self.assertIsNone(db.get(ac.OAMember, "test-5"))
+            self.login(self.other, "T005", 401)
+            with simulated_mail() as sent:
+                self.manage("test-5", "activate", channel="mail")
+                self.redeem("T005", "activate", sent[0])
+            self.login(self.other, "T005")
+            self.assertEqual(self.other.get("/api/tasks").json(), [])
+
     def test_dual(self):
         self.activate(4)
         self.activate(2)

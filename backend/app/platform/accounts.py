@@ -78,7 +78,7 @@ def oa_participants():
 
 
 def classify(db, user, account, operation, actor, expected):
-    from app.core.models import Participant, Task
+    from app.core.models import Participant, Project, Task
     from app.platform.oa_login import valid_employee
     uid = user.id
     profile = db.get(EmployeeProfile, uid)
@@ -97,9 +97,13 @@ def classify(db, user, account, operation, actor, expected):
         raise HTTPException(409, "账号已经使用独立登录，请刷新")
     if user.role != "hr" and db.scalar(select(ProjectOfficer.user_id).where(ProjectOfficer.user_id == uid).limit(1)):
         raise HTTPException(409, f"工号 {expected} 的项目经办权限与角色不一致，请核对")
-    if member and (db.scalar(select(Participant.subject_id).where(Participant.subject_id == uid).limit(1))
-            or db.scalar(select(Task.id).where(Task.rater_id == uid).limit(1))):
-        raise HTTPException(409, "已有测评记录，请保留原身份，必要时停用账号")
+    if member:
+        involved = select(Participant.project_id).where(Participant.subject_id == uid).union(
+            select(Task.project_id).where(Task.rater_id == uid))
+        statuses = db.scalars(select(Project.status).where(
+            Project.id.in_(involved)).order_by(Project.id).with_for_update())
+        if "active" in statuses:
+            raise HTTPException(409, "该人员仍有进行中的测评，请在相关项目关闭后再转为独立账号")
     invalidate(db, uid)
     account.password_hash = account.approved_at = account.activated_at = None
     account.verified_email = account.verified_at = None

@@ -1449,6 +1449,11 @@ def reopen_collection(project: str, payload: ReopenInput, key: RetryKey = None,
     approved = {p.subject_id for p in participants(db, project) if p.review == "approved"}
     tasks = list(db.scalars(select(Task).where(Task.project_id == project, Task.status == "pending",
                                                Task.subject_id.in_(approved))))
+    if settings.dual:
+        members = {p.subject_id for p in participants(db, project)}
+        members.update(db.scalars(select(Task.rater_id).where(Task.project_id == project)))
+        if not can_participate(db, *members):
+            raise HTTPException(409, "有参评人员已转为独立账号或已停用，请先核对 OA 参评资格")
     old_end = row.end_at
     row.end_at, row.status = end, "active"
     # Closed reminders have cancellation receipts. A new attempt gives the invitation
