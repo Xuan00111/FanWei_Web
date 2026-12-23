@@ -103,7 +103,7 @@ function mine({user,accounts,flags}) {
   return card(e(user.name),`<p>${e(user.department)} · ${e(roles[user.role])}</p>`+
     tools(link('报告汇总','reports'),link('历史对比','history'),link('反馈与IDP','idp'),
       user.role==='manager'?link('下属测评结果','team'):'','<a href="./">电脑端</a>'))+
-    card('账号',tools(flags.internal && user.role==='admin'?link('账号管理','accounts'):'',
+    card('账号',tools(flags.internal && user.role==='admin'?link('账号管理','accounts')+link('题本管理','qbank'):'',
       flags.internal?link('修改密码','password'):'',switcher(flags,accounts,user),b('退出登录','logout')))
 }
 function switcher(flags,accounts,user){
@@ -133,7 +133,10 @@ export async function start(env){
       ['数据与配置','export','import','talent','model','qbank','people'],
       ['系统','audit','settings']]:[])
   ]
-  if(flags.internal&&admin)groups[1].splice(1,0,'accounts')
+  if(flags.internal&&admin){
+    groups[1].splice(1,0,'accounts')
+    groups.push(['数据与配置','model','qbank'])
+  }
   const guards=createLeaveGuards()
   function protect(event){if(!guards.allow()){event.preventDefault();event.returnValue=true}}
   window.addEventListener('beforeunload',protect)
