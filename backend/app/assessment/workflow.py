@@ -10,7 +10,7 @@ from app.core.db import Base, identifier, timestamp
 from app.core.config import settings
 from app.platform.delivery import enqueue
 from app.platform.integrations import link_to
-from app.platform.notice_text import notice_text
+from app.platform.notice_text import notice_text, subject_fields
 from app.core.models import AnswerArchive, Project, QuestionBank, Task, User
 
 GROUPS = ("up", "peer", "down", "self")
@@ -128,12 +128,16 @@ TASK_MESSAGES = {
     "task_self": "《{项目名}》【{被评价人}】，请完成您的 360 行为自评。截止时间：{截止时间}。",
 }
 
-def task_notice(project, task, subject_name, end, *, reminder=False):
+def task_notice(project, task, subject_name, end, *, reminder=False, db=None, return_reason=""):
     templates = project.notice_templates or {}
     key = "task_" + task.relation
     body = templates.get(key, "").strip() or TASK_MESSAGES[key]
-    code = "reminder" if reminder else "task"
-    extra = templates.get(code, "").strip()
+    code = "return" if return_reason else "reminder" if reminder else "task"
+    extra = templates.get("return_message" if return_reason else code, "").strip()
+    if reminder and task.relation == "self":
+        extra = templates.get("reminder_self", "").strip() or extra
+    if return_reason and "{{异常类型及触发依据}}" not in extra:
+        extra = "请重新作答。退回原因：{{异常类型及触发依据}}。\n" + extra
     text = f"第 {task.attempt} 轮 · {body}" + (f"\n{extra}" if extra else "")
     # A shortened custom template must still identify the task in a stand-alone notification.
     if "{项目名}" not in text and "{{项目名称}}" not in text:
@@ -144,7 +148,15 @@ def task_notice(project, task, subject_name, end, *, reminder=False):
     if "{截止时间}" not in text and "{{截止日期}}" not in text:
         text += " 截止时间：{截止时间}。"
     url = link_to("survey", task.id)
-    title, message = notice_text(project, code, text, subject=subject_name, end=end, 作答链接=url)
+    fields = {"作答链接": url, "异常答卷处理链接": url, "异常类型及触发依据": return_reason}
+    source = text + templates.get(code + "_title", "")
+    if db and "{{评价人}}" in source:
+        fields["评价人"] = db.get(User, task.rater_id).name
+    if db and ("{{部门}}" in source or "{{岗位}}" in source):
+        fields.update(subject_fields(db, task.subject_id))
+    title, message = notice_text(project, code, text, subject=subject_name, end=end, **fields)
+    if return_reason and not title:
+        title = f"【{project.name}】答卷退回重填"
     return {"message": message, "url": url, **({"title": title} if title or reminder else {})}
 
 def issue_tasks(db, project: Project, tasks: list[Task], *, return_reason=""):
@@ -164,10 +176,7 @@ def issue_tasks(db, project: Project, tasks: list[Task], *, return_reason=""):
         end = max(project.end_at or "", extensions.get(task.id, ""))
         mail.queue(db, project, "return" if return_reason else "release", task.rater_id,
                    f"{task.id}:{task.attempt}", task=task, reason=return_reason, policy=policy)
-        notice = task_notice(project, task, names[task.subject_id], end)
-        if return_reason:
-            notice["title"] = f"【{project.name}】答卷退回重填"
-            notice["message"] = f"请重新作答。退回原因：{return_reason}。\n" + notice["message"]
+        notice = task_notice(project, task, names[task.subject_id], end, db=db, return_reason=return_reason)
         enqueue(db, f"task:{task.id}:{task.attempt}", "task_create", task.rater_id, {
             "task_id": task.id, "project_id": project.id, "attempt": task.attempt,
             **({"channel": channel} if channel != "oa" else {}),

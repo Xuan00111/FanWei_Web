@@ -1,5 +1,5 @@
 import {mailOptions,mailEvents,mailValues,mailSaved} from '../shared/mail.js'
-import {noticeNames, noticeKey, reminderDays, automaticNotices, channelOptions, channelHelp, currentChannel} from '../shared/notices.js'
+import {noticeNames, noticeKey, reminderDays, automaticNotices, channelOptions, channelHelp, currentChannel, moreTemplates, moreTemplateHelp} from '../shared/notices.js'
 import {request,operationKey,enc,e,b,date,field,check,area,select,card,tools,link,lines,base64,reload,dataFor,toast,scoped} from '../shared/forms.js'
 
 export async function settings(ctx){
@@ -195,5 +195,7 @@ export async function notify(ctx){
       '<div class="live-columns">'+Object.entries(noticeNames).map(([k,label])=>
       '<div>'+field(k+'_title',label+'标题',t[k+'_title'],'maxlength="80"')+area(noticeKey(k),
         k==='task'||k==='reminder'?'附加说明（接在关系正文后）':'正文',t[noticeKey(k)],500)+'</div>').join('')+
-      '</div>'+tools(b('保存项目模板','saveProjectNotice',null,'primary')))
+      '</div><details><summary>指定评价人、异常答卷、退回重填及分对象模板</summary><p>'+moreTemplateHelp+'</p>'+
+      moreTemplates.map(([k,label])=>k.endsWith('_title')?field(k,label,t[k]||'','maxlength="80"'):area(k,label,t[k]||'',500)).join('')+
+      '</details>'+tools(b('保存项目模板','saveProjectNotice',null,'primary')))
 }

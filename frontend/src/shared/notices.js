@@ -1,6 +1,19 @@
 export const noticeNames={task:'发卷',assignment:'催指定',reminder:'催答卷',report:'报告开放'}
 export const noticeKey=k=>k==='assignment'?'assignment_reminder':k
 
+export const moreTemplates=[
+  ['launch_title','指定评价人标题','请为下属{{被评价人}}指定评价人'],
+  ['launch','指定评价人正文','{{上级姓名}}，您好！请在 {{截止日期}} 前为{{被评价人}}指定评价人。\n{{指定链接}}'],
+  ['anomaly_title','异常答卷标题','请及时处理异常答卷'],
+  ['anomaly','异常答卷正文（仅项目 HR 站内及邮件）','{{测评管理员姓名}}，您好！《{{项目名称}}》中{{评价人}}的答卷触发异常规则，请登录系统复核。\n{{异常答卷处理链接}}'],
+  ['return_title','退回重填标题','【{{项目名称}}】答卷退回重填'],
+  ['return_message','退回重填说明','您对{{被评价人}}的答卷已退回。原因是{{异常类型及触发依据}}，请重新作答。\n{{作答链接}}'],
+  ['reminder_self','催作答 · 本人自评','您的自评尚未完成，请在截止前提交。\n{{作答链接}}'],
+  ['report_other','报告授权 · 其他获授权读者','{{获授权的人员姓名}}，您好！{{被评价人}}（{{部门}} {{岗位}}）在《{{项目名称}}》中的报告已向您开放。\n{{报告链接}}']
+]
+
+export const moreTemplateHelp='留空沿用通用模板或系统正文。指定人数按项目规则补充，退回原因由 HR 填写。异常复核推送至 OA 时仅提供通用提醒和处理入口。'
+
 export const automaticNotices=[
   ['launch','指定评价人','发布后立即通知直属主管一次'],
   ['assignment','催指定','每天或按提前天数提醒未完成指定的主管'],

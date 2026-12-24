@@ -13,7 +13,7 @@ from app.reports import grants
 from app.reports import reader_plans
 from app.core.db import SessionLocal, timestamp, identifier
 from app.platform.integrations import deliver, link_to
-from app.platform.notice_text import notice_text
+from app.platform.notice_text import report_text, review_text
 from app.core.models import Delivery, Participant, Project, Report, Task, User
 
 def _enqueue_once(db, key, kind, recipient, payload):
@@ -65,10 +65,13 @@ def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
             mail.queue(db, db.get(Project, task.project_id), "anomaly", uid, key, task=task)
         if channel == "off":
             continue
+        url = link_to("scores", task.id, project=task.project_id)
+        title, message = review_text(db.get(Project, task.project_id), db.get(User, uid).name,
+                                     db.get(User, task.rater_id).name, url)
         _enqueue_once(db, f"anomaly:{task.id}:{task.attempt}:{uid}", "anomaly_review", uid, {
             "project_id": task.project_id, "task_id": task.id, "attempt": task.attempt,
             **({"channel": channel} if channel != "oa" else {}),
-            "url": link_to("scores", task.id, project=task.project_id),
+            "url": url, "inbox_title": title, "inbox_message": message,
         })
 
 
@@ -79,9 +82,7 @@ def notify_report(db, project, report, grant, batch, mode):
     # Each activation has a distinct identity. A retry reuses the stored job.
     grant.notification_id = f"report:{report.id}:{identifier()}"
     url = link_to("my-report", report.id)
-    title, message = notice_text(project, "report", project.notice_templates.get("report", ""),
-        subject=db.get(User, report.subject_id).name, end=project.end_at, 报告链接=url,
-        读者姓名=db.get(User, grant.recipient_id).name)
+    title, message = report_text(db, project, report, db.get(User, grant.recipient_id), url)
     emailed = mail.queue(db, project, "report", grant.recipient_id, grant.notification_id,
                          report=report, batch=batch, policy=policy)
     enqueue(db, grant.notification_id, "report_release", grant.recipient_id, {
