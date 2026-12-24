@@ -375,6 +375,32 @@ class InternalChecks(unittest.TestCase):
             self.login(self.other, "T005")
             self.assertEqual(self.other.get("/api/tasks").json(), [])
 
+    def test_project_mail_status_counts_unique_pending_raters_only(self):
+        from app.core.models import Project, ProjectOfficer, QuestionBank, Task
+        with SessionLocal.begin() as db:
+            bank = QuestionBank(name="邮箱检查", version=1, items=[])
+            db.add(bank)
+            db.flush()
+            project = Project(name="检查", bank_id=bank.id, status="active", rules={})
+            db.add(project)
+            db.flush()
+            path = f"/projects/{project.id}/mail-status"
+            db.add(ProjectOfficer(project_id=project.id, user_id="test-1", granted_by="test-1"))
+            for rater, subject, state in [(5, 4, "pending"), (5, 5, "pending"), (4, 4, "pending"),
+                                          (3, 3, "submitted"), (2, 4, "pending")]:
+                db.add(Task(project_id=project.id, subject_id=f"test-{subject}", rater_id=f"test-{rater}",
+                            relation="self" if rater == subject else "peer", status=state))
+            db.get(ac.Account, "test-2").disabled = True
+        result = self.call(path, method="GET")
+        self.assertEqual(result["pending_mailboxes"], {"total": 3, "missing": 1, "inactive": 1,
+                                                      "unverified": 1, "verified": 0})
+        self.assertNotIn("example.invalid", str(result))
+        with SessionLocal.begin() as db:
+            db.get(ac.Account, "test-5").verified_email = "member@example.invalid"
+        self.assertEqual(self.call(path, method="GET")["pending_mailboxes"]["verified"], 1)
+        self.manage("test-5", "email", email="new@example.invalid")
+        self.assertEqual(self.call(path, method="GET")["pending_mailboxes"]["unverified"], 1)
+
     def test_dual_report_delivery_and_notification_email_verification(self):
         from app.assessment.workflow import ReminderWindow
         from app.core.models import Project, QuestionBank, Report

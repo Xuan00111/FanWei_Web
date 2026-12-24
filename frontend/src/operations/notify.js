@@ -1,7 +1,8 @@
 import * as dom from '../shared/dom.js'
 import {e,b,ico,enc,badge,table,request,empty} from '../shared/ui.js'
 import {projectHeader,anchor,has,stamp,search,modal,pages,person,identity,channels,events,
-  selectAll,eventText,channelText,loadDeliveries,deliveryStatus} from './common.js'
+  selectAll,eventText,channelText,loadDeliveries,deliveryStatus,receiptHint} from './common.js'
+import {pendingMailHint} from '../shared/mail.js'
 import {compose,urge} from './compose.js'
 import {strategies,templates,bindPolicies} from './policies.js'
 
@@ -31,6 +32,14 @@ export async function notify(ctx){
   const $=s=>main.querySelector(s)
   const nav=[['records','发送记录'],['policy','自动提醒策略'],['templates','通知模板']]
   let rows=deliveries,groups=[],pager
+  function showMail(config,current){
+    const hint=pendingMailHint(current)
+    const summary=$('[data-mail-summary]')
+    summary.hidden=!hint||p.status!=='active'
+    $('[data-mail-hint]').textContent=hint
+    const state=config.email_events?.includes('release')?'已开启':'未开启'
+    $('[data-mail-state]').textContent='发卷邮件'+state+'。'+hint
+  }
   function switchTab(name){
     if(!nav.some(([k])=>k===name))name='records'
     for(const btn of main.querySelectorAll('[data-name]'))btn.setAttribute('aria-pressed',String(btn.dataset.name===name))
@@ -57,7 +66,15 @@ export async function notify(ctx){
     }),'暂无符合条件的发送记录。','keep op-records')
   }
   async function refresh(){
-    try{rows=await loadDeliveries({project:p.id});draw(true)}
+    try{
+      const [latest,config,current]=await Promise.all([
+        loadDeliveries({project:p.id}),request(base+'/reminder-schedule'),request(base+'/mail-status')
+      ])
+      rows=latest
+      Object.assign(mail,current)
+      showMail(config,current)
+      draw(true)
+    }
     catch(err){if(err.status===401)location.reload();else dom.toast('发送记录未刷新，请稍后重试。','err')}
   }
   action('batchInfo',i=>{
@@ -67,7 +84,7 @@ export async function notify(ctx){
       <span class="s-right">${anchor('查看消息投递','deliveries',trail)}</span></div>
       <p class="s-help">${e(p.name)}${r.batch_id?'　批次 '+e(r.batch_id):''}　共 ${g.length} 条投递记录</p>`+
       table(['接收人','创建时间','渠道','状态','失败或重试原因'],g.map(r=>[person(people,r.recipient_id),stamp(r.created_at),
-        e(channelText(r)),deliveryStatus(r.status),e(r.error||'—')]),'','keep'))
+        e(channelText(r)),deliveryStatus(r.status),e(receiptHint(r)||r.error||'—')]),'','keep'))
   })
   action('composeNotice',()=>compose(ctx,refresh))
   action('batchUrge',()=>urge(ctx,refresh))
@@ -78,7 +95,12 @@ export async function notify(ctx){
   })
   ctx.mounted=()=>{
     pager=pages(main,'[data-pager]',draw,15)
-    bindPolicies(ctx)
+    showMail(policy,mail)
+    bindPolicies(ctx,saved=>showMail(saved,mail))
+    action('openMailPolicy',()=>{
+      switchTab('policy')
+      $('#autoNotices [name=email_events][value=release]').focus()
+    })
     switchTab(query.get('tab'));draw()
     $('[name=project]').onchange=ev=>{
       const next=ev.target.value;ev.target.value=p.id
@@ -96,6 +118,8 @@ export async function notify(ctx){
     <div class="s-tools s-right">${anchor('提醒时间','rules',{project:p.id})}
       ${anchor(ico('audit')+' 消息投递','deliveries',{project:p.id})}</div></div>
     <section data-panel="records">
+      <div class="op-note" data-mail-summary hidden><span data-mail-state></span>
+        ${b('设置邮件通知','openMailPolicy','','subtle')}</div>
       <div class="s-row op-record-filter" data-record-filter>${search('search','搜索通知、接收人、批次或任务')}
         ${selectAll('kind','种类',events)}${selectAll('channelFilter','渠道',channels)}
         <label><input type="checkbox" name="failed"> 仅看有失败的记录</label>${b('重置','resetNotices','','subtle')}

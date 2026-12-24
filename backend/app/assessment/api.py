@@ -636,7 +636,10 @@ def reminder_schedule(project: str, db: Session = Depends(database), _: User = D
 @router.get("/projects/{project}/mail-status")
 def mail_status(project: str, db: Session = Depends(database), actor: User = Depends(staff)):
     owner = notification_policy(db, project).get("mail_owner", "company")
-    return sender_options(actor, owner)
+    result = sender_options(actor, owner)
+    if settings.internal:
+        result["pending_mailboxes"] = mail.pending_mailboxes(db, project)
+    return result
 
 
 @router.get("/project-notification-defaults")

@@ -12,7 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.common import project_staff
 from app.core.config import settings
@@ -294,6 +294,25 @@ def render(db, job):
                 raise MailError("无法生成 OA 入口，请核对登录配置和通知目标")
             body = body.replace(url, oa_login.entry_link(settings, target, False))
     return title or f"【{project.name}】{TITLES[event]}", body
+
+
+def pending_mailboxes(db, project_id):
+    """Count distinct pending raters without disclosing addresses or verification by name."""
+    from app.platform.accounts import Account
+
+    pending = select(Task.rater_id).where(Task.project_id == project_id, Task.status == "pending")
+    enabled = User.active.is_(True) & Account.disabled.is_(False)
+    has_email = func.coalesce(EmployeeContact.email, "") != ""
+    verified = Account.verified_email == func.lower(EmployeeContact.email)
+    total, active, present, matched = db.execute(
+        select(func.count(), func.count().filter(enabled), func.count().filter(enabled & has_email),
+               func.count().filter(enabled & has_email & verified))
+        .select_from(User).outerjoin(Account, Account.user_id == User.id)
+        .outerjoin(EmployeeContact, EmployeeContact.user_id == User.id)
+        .where(User.id.in_(pending))
+    ).one()
+    return {"total": total, "inactive": total - active, "missing": active - present,
+            "unverified": present - matched, "verified": matched}
 
 
 def prepare(db, job):

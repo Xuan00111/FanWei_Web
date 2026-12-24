@@ -11,6 +11,17 @@ export function mailOptions(mail){
 export const mailEvents=[['launch','项目启动'],['release','发卷通知'],['anomaly','异常答卷'],
   ['assignment','催指定'],['answer','催作答'],['return','退回重填'],['report','报告授权']]
 
+export function pendingMailHint(mail){
+  const counts=mail.pending_mailboxes
+  if(!counts?.total)return ''
+  const issues=[]
+  if(counts.unverified)issues.push(counts.unverified+' 人未验证')
+  if(counts.missing)issues.push(counts.missing+' 人缺少邮箱')
+  if(counts.inactive)issues.push(counts.inactive+' 人账号未启用')
+  const summary='待答人员 '+counts.total+' 人，邮箱已验证 '+counts.verified+' 人'
+  return summary+(issues.length?'，'+issues.join('，')+'。请管理员在「账号管理」核对账号和邮箱，向未验证人员发送验证邮件。':'。')
+}
+
 export function mailValues(panel){
   const find=name=>panel.querySelector('[name="'+name+'"]')
   return {

@@ -1,4 +1,4 @@
-import {mailOptions,mailEvents,mailValues,mailSaved} from '../shared/mail.js'
+import {mailOptions,mailEvents,mailValues,mailSaved,pendingMailHint} from '../shared/mail.js'
 import {noticeNames, noticeKey, reminderDays, automaticNotices, channelOptions, channelHelp, currentChannel,
         moreTemplates, moreTemplateHelp, manualChannel} from '../shared/notices.js'
 import {request,operationKey,enc,e,b,date,field,check,area,select,card,tools,link,lines,base64,reload,dataFor,toast,scoped} from '../shared/forms.js'
@@ -128,6 +128,7 @@ async function autoNotices(ctx, base, project) {
     check('answers_overdue','逾期后每日提醒未交卷人员联系 HR，项目关闭后停止',config.answers_overdue)+
     tools('自动催作答对象',...Object.entries(scope).map(([k,label])=>check('answer_relations',label,!config.answer_relations||config.answer_relations.includes(k),k)))+
     '<h4>邮件通知</h4><p>独立使用花名册企业邮箱。催指定和催作答在北京时间 9 点检查，运行包需保持开启。</p>'+
+    (pendingMailHint(mail)?'<p class="live-note">'+e(pendingMailHint(mail))+'</p>':'')+
     select('email_sender','邮件发件人',mailOptions(mail),mail.sender)+
     field('email_days','邮件催作答 · 提前天数',(config.email_days??[7,2,1]).join(','))+
     tools(...mailEvents.map(([k,label])=>check('email_events',label,config.email_events?.includes(k),k)))+
