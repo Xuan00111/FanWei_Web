@@ -101,6 +101,37 @@ test('按组织选择职能中心后只显示三名候选人，确认同步范�
   await expect(page.locator('#bOrgTree [data-org=o6]')).toBeChecked()
 })
 
+test('HR 在窄窗口也能直接关闭项目，取消确认后继续收卷',async({page})=>{
+  await login(page,'u13')
+  await visit(page,'projects')
+  await page.getByLabel('搜索项目').fill('P2026')
+  const row=page.locator('tr.s-project').filter({has:page.locator('a[href$="project=P2026"]')})
+  const close=row.getByRole('button',{name:'关闭项目',exact:true})
+  for(const width of [1440,1150,1062,801,390]){
+    await page.setViewportSize({width,height:900})
+    await expect(close).toBeInViewport({ratio:1})
+    await expect(row.locator('summary')).toBeInViewport({ratio:1})
+  }
+  await page.setViewportSize({width:1062,height:900})
+  await row.locator('summary').click()
+  await expect(row.getByRole('link',{name:'报告授权设置'})).toBeInViewport({ratio:1})
+  await row.locator('summary').click()
+  const cancel=page.waitForEvent('dialog').then(async d=>{
+    const message=d.message()
+    await d.dismiss()
+    return message
+  })
+  await close.click()
+  expect(await cancel).toContain('确认关闭')
+  await page.reload()
+  await page.getByLabel('搜索项目').fill('P2026')
+  await expect(row).toContainText('作答中')
+  await page.getByLabel('搜索项目').clear()
+  await page.getByLabel('项目状态').selectOption('closed')
+  await expect(page.locator('tr.s-project').first()).toContainText('已关闭')
+  await expect(button(page,'关闭项目')).toHaveCount(0)
+})
+
 test('项目向导的无下属权重同排，开放方式的圆点和文字不重叠',async({page})=>{
   await login(page,'u13')
   await visit(page,'projects&mode=new')
@@ -227,7 +258,8 @@ test('新建项目按组织选择、调整规则并保存组合授权，授权�
   const records=(await (await page.request.get('/api/projects')).json()).filter((p:{name:string})=>p.name===title)
   expect(records).toHaveLength(1)
   expect(records[0].rules.no_down_weights).toEqual({up:45,self:30,peer:25})
-  expect(records[0].participants.filter((u:{manual_only:boolean})=>u.manual_only)).toHaveLength(1)
+  const manualOnly=records[0].participants.filter((u:{manual_only:boolean})=>u.manual_only)
+  expect(manualOnly).toHaveLength(1)
   const policyPath='/api/projects/'+records[0].id
   expect(await (await page.request.get(policyPath+'/reminder-schedule')).json()).toMatchObject({
     days_before:[7,2,1],local_hour:9,assignment_daily:true,email_events:['launch']})
@@ -237,6 +269,14 @@ test('新建项目按组织选择、调整规则并保存组合授权，授权�
     reader_rule:{include_self:true,manager_levels:[1,2],specified_ids:['u13']},
     rules:{central_release:false,allow_exemption:true,relation_min:{up:1},uniform_ratio:.91,check_missing:false}})
   expect(Date.parse(records[0].open_at)).toBe(Date.parse('2030-02-01T12:00+08:00'))
+  await visit(page,'rules&project='+records[0].id)
+  const savedPolicy=page.locator('[data-editor=policy]')
+  await expect(savedPolicy.locator('[name=readerSelf]')).toBeChecked()
+  await expect(savedPolicy.locator('[name=readerLevels]')).toHaveValue('1,2')
+  await expect(savedPolicy.locator('[data-chips=readerId]')).toContainText('郑HR')
+  await expect(savedPolicy.locator('[name=mode][value=auto]')).toBeChecked()
+  await expect(savedPolicy.locator('[name=open]')).toHaveValue(/^2030-02-01T12:00/)
+  await expect(savedPolicy.locator('[name=manual]')).toHaveValue(manualOnly[0].id)
   await visit(page,'projects&mode=copy&source='+records[0].id)
   await button(page,'3 评价规则与通知模板').click()
   await expect(task).toHaveValue('请结合最近半年的共事经历作答。')
