@@ -18,8 +18,9 @@ from app.core.common import project_staff
 from app.core.config import settings
 from app.core.models import Delivery, Participant, Project, Report, Task, User
 from app.core.schemas import RosterItem
-from app.platform.directory import DirectoryEntry, EmployeeContact, Publication
+from app.platform.directory import EmployeeContact, Publication
 from app.platform.integrations import link_to
+from app.platform.notice_text import assignment_text, report_text, review_text
 
 ZONE = timezone(timedelta(hours=8))
 TITLES = {"launch": "请指定评价人", "assignment": "指定评价人提醒", "release": "测评邀请",
@@ -233,6 +234,7 @@ def assignment_limits(project):
 
 def render(db, job):
     from app.assessment.policy import deadline
+    from app.assessment.workflow import task_notice
 
     p = job.payload
     project, user = db.get(Project, p["project_id"]), db.get(User, job.recipient_id)
@@ -241,45 +243,42 @@ def render(db, job):
     report = db.get(Report, p["report_id"]) if event == "report" else None
     sid = task.subject_id if task else report.subject_id if report else p["subject_id"]
     subject = db.get(User, sid)
-    entry = db.get(DirectoryEntry, sid)
-    org = " · ".join(filter(None, (subject.department, entry.position if entry else "")))
-    who = subject.name + (f"（{org}）" if org else "")
+    title = ""
     if event in ("launch", "assignment"):
-        limits = assignment_limits(project)
-        text = (f"您尚未为{subject.name}指定评价人。\n" if event == "assignment" else "")
-        text += f"请在 {assignment_deadline(db, project)} 前为{subject.name}指定 360 评价人。{limits}"
-        if project.rules.get("allow_exemption", True):
-            text += "\n人员结构无法满足要求时，可在系统内提交豁免申请，由 HR 审核。"
         action, url = "进入指定", link_to("todo", sid, project=project.id)
+        title, text = assignment_text(project, user.name, subject.name, assignment_deadline(db, project),
+                                      url, assignment_limits(project), reminder=event == "assignment")
     elif event == "report":
-        text = ("您" if sid == user.id else who) + "的 360 评估报告已生成，您可登录系统查看。"
         action, url = "查看报告", link_to("my-report", report.id)
+        title, text = report_text(db, project, report, user, url)
     elif event == "anomaly":
-        text = f"{db.get(User, task.rater_id).name}的答卷触发异常规则，请及时登录系统复核。"
         action, url = "处理异常答卷", link_to("scores", task.id, project=project.id)
+        title, text = review_text(project, user.name, db.get(User, task.rater_id).name, url)
     else:
         end = deadline(db, project, task)
-        until = datetime.fromisoformat(end).astimezone(ZONE).strftime("%Y-%m-%d %H:%M（北京时间）") if end else "未设置"
-        own = task.relation == "self"
-        if event == "release":
-            text = ("诚邀您完成对自身的客观评价。" if own else
-                    f"诚邀您参与对{who}的 360 度评价。您的评价将以匿名方式呈现。")
-            action = "进入作答"
-        elif event == "return":
-            text = f"您对{subject.name}的答卷已退回。原因：{p['reason']}。请重新作答。"
-            action = "重新作答"
-        else:
-            text = ("您的自评" if own else f"您对{subject.name}的评价") + "尚未完成。"
-            action = "继续作答"
-        text += f"\n截止时间：{until}。"
         if end and datetime.fromisoformat(end) <= datetime.now(timezone.utc):
-            text += "已逾期，请联系测评管理员确认补交安排。"
-            action = "查看任务"
-        url = link_to("survey", task.id)
+            text = f"您对{subject.name}的评价已逾期，请联系测评管理员确认补交安排。"
+            action, url = "查看任务", link_to("tasks", "")
+        else:
+            notice = task_notice(project, task, subject.name, end, db=db, reminder=event == "answer",
+                                 return_reason=p.get("reason", ""))
+            title, text, url = notice.get("title", ""), notice["message"], notice["url"]
+            action = {"release":"进入作答", "return":"重新作答", "answer":"继续作答"}[event]
+            if event == "release" and task.relation != "self" and "匿名" not in text:
+                text += "\n您的评价将以匿名方式呈现。"
     if p.get("note"):
         text += "\n" + p["note"]
-    title = f"【{project.name}】{TITLES[event]}"
-    return title, f"{user.name}，您好！\n\n《{project.name}》\n{text}\n\n{action}：{url}\n\n感谢您的支持！"
+    parts = []
+    if not text.startswith(user.name):
+        parts.append(f"{user.name}，您好！")
+    if project.name not in text:
+        parts.append(f"《{project.name}》")
+    parts.append(text)
+    if url not in text:
+        parts.append(f"{action}：{url}")
+    if "感谢" not in text:
+        parts.append("感谢您的支持！")
+    return title or f"【{project.name}】{TITLES[event]}", "\n\n".join(parts)
 
 
 def prepare(db, job):

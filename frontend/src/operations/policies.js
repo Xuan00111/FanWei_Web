@@ -1,6 +1,6 @@
 import {mailOptions,mailEvents,mailValues,mailSaved} from '../shared/mail.js'
 import {e,b,enc,field,request,select,sec} from '../shared/ui.js'
-import {noticeNames,noticeKey,reminderDays,automaticNotices as events,channelOptions,channelHelp,currentChannel} from '../shared/notices.js'
+import {noticeNames,noticeKey,reminderDays,automaticNotices as events,channelOptions,channelHelp,currentChannel,moreTemplates,moreTemplateHelp} from '../shared/notices.js'
 import {anchor} from './common.js'
 
 const relations={up:'上级',peer:'平级',down:'下属',self:'自评'}
@@ -39,6 +39,14 @@ export function relationFields(t,defaults){
   return `<div class="op-pair">${Object.entries(wording).map(([k,title])=>area(k,title,t[k]||defaults[k])).join('')}</div>`
 }
 
+export function otherTemplates(t={}){
+  return `<details class="op-config"><summary>指定评价人、异常答卷、退回重填及分对象模板</summary>
+    <p class="op-note">${moreTemplateHelp}</p>
+    <div class="op-pair">${moreTemplates.map(([k,label,sample])=>field(label,k.endsWith('_title')?
+      `<input name="${k}" maxlength="80" value="${e(t[k]||'')}" placeholder="${e(sample)}">`:
+      `<textarea name="${k}" maxlength="500" rows="3" placeholder="${e(sample)}">${e(t[k]||'')}</textarea>`)).join('')}</div></details>`
+}
+
 export function strategies(ctx,config,mail,embedded=false){
   const {p,flags}=ctx
   const channels=channelOptions(flags)
@@ -72,6 +80,7 @@ export function templates({p}){
     <div class="op-pair">${Object.entries(noticeNames).map(([k,label])=>`<div>
       ${text(k+'_title',label+'标题',t[k+'_title'],'maxlength="80"')}
       ${area(noticeKey(k),k==='task'||k==='reminder'?'附加说明（接在关系正文后）':'正文',t[noticeKey(k)])}</div>`).join('')}</div>
+    ${otherTemplates(t)}
     ${footer('saveProjectNotice','保存项目模板','data-template-state')}</section>`
 }
 

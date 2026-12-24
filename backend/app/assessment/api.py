@@ -23,7 +23,7 @@ from app.core.common import audit, get_or_404, is_staff, locked_project, manages
 from app.core.db import SessionLocal, database, timestamp, identifier
 from app.platform.delivery import cancel_pending_tasks, enqueue, finish_relations
 from app.platform.integrations import link_to
-from app.platform.notice_text import notice_text
+from app.platform.notice_text import assignment_text
 from app.core.models import AnswerArchive, EmployeeProfile, Score, Delivery, Participant, Project, QuestionBank, Task, User
 from app.platform import mail
 from app.assessment.workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, AssignmentSchedule, direct_manager, issue_tasks,
@@ -63,6 +63,14 @@ async def reminder_lifespan(_):
 router = APIRouter(tags=["assessments"], lifespan=reminder_lifespan)
 
 class NoticeInput(BaseModel):
+    launch: str = Field(default="", max_length=500)
+    launch_title: str = Field(default="", max_length=80)
+    anomaly: str = Field(default="", max_length=500)
+    anomaly_title: str = Field(default="", max_length=80)
+    return_message: str = Field(default="", max_length=500)
+    return_title: str = Field(default="", max_length=80)
+    reminder_self: str = Field(default="", max_length=500)
+    report_other: str = Field(default="", max_length=500)
     task: str = Field(default="", max_length=500)
     task_up: str = Field(default="", max_length=500)
     task_down: str = Field(default="", max_length=500)
@@ -547,9 +555,10 @@ def publish_project(project: str, key: RetryKey = None, db: Session = Depends(da
         mail.queue(db, row, "launch", manager.id, person.subject_id, subject=person.subject_id, policy=policy)
         if launch == "off":
             continue
+        title, message = assignment_text(row, manager.name, name, assignment_due,
+            link_to("todo", person.subject_id, project=project), mail.assignment_limits(row))
         notify_assignment(db, row, person.subject_id, manager, f"assignment:{project}:{person.subject_id}",
-            f"{manager.name}，您好！请在 {assignment_due} 前为{name}指定《{row.name}》的评价人。"
-            f"{mail.assignment_limits(row)}", channel=launch)
+                          message, title=title, channel=launch)
     waiting = len(invitations) if launch != "off" or "launch" in policy.get("email_events", []) else 0
     row.status = "active"
     audit(db, actor.id, "发布测评项目", project, f"已排队 {waiting} 条指定待办")
@@ -1202,7 +1211,7 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
                       "message": f"您对{subject_name}的评价已截止，尚未提交。请联系测评管理员确认补交安排。",
                       "url": link_to("tasks", "")}
         else:
-            notice = task_notice(row, task, subject_name, end, reminder=True)
+            notice = task_notice(row, task, subject_name, end, reminder=True, db=db)
         if note := (delivery or {}).get("note"):
             notice["message"] += "\n" + note
         enqueue(db, key, "task_reminder", task.rater_id, {
@@ -1303,11 +1312,10 @@ def assignment_job(db, row, person, expected=None, day=None, channels=None):
     gaps = rule_summary(row, editable_assignments(db, row.id, subject.id))["shortages"]
     group_name = {"up": "上级", "peer": "平级", "down": "下属", "self": "自评"}
     missing = "、".join(f"{group_name[k]}还差 {count} 人" for k, count in gaps.items())
-    title, template = notice_text(row, "assignment", row.notice_templates.get("assignment_reminder", "").strip(),
-        subject=subject.name, end=row.end_at, 截止日期=mail.assignment_deadline(db, row), 上级姓名=manager.name, 下属姓名=subject.name,
-        指定链接=link_to("todo", subject.id, project=row.id))
+    title, template = assignment_text(row, manager.name, subject.name, mail.assignment_deadline(db, row),
+        link_to("todo", subject.id, project=row.id), mail.assignment_limits(row), reminder=True)
     notify_assignment(db, row, subject.id, manager, key,
-        "\n".join(filter(None, (f"请为{subject.name}指定评价人。", missing, template))),
+        "\n".join(filter(None, (template, missing))),
         title=title, channel=channel)
     return "queued"
 

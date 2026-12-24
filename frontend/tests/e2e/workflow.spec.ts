@@ -189,6 +189,10 @@ test('新建项目按组织选择、调整规则并保存组合授权，授权�
   await expect(page.locator('[name=days_before]')).toHaveValue('7,2,1')
   await expect(page.locator('#autoNotices .op-channel-row')).toHaveCount(7)
   await expect(page.locator('[name=answers_overdue]')).toBeChecked()
+  await page.getByText('指定评价人、异常答卷、退回重填及分对象模板',{exact:true}).click()
+  await page.locator('[name=launch_title]').fill('请为{{被评价人姓名}}指定评价人')
+  await page.locator('[name=return_message]').fill('请核对退回原因后重新提交。')
+  await shot(page,'templates')
   await page.locator('[name=return_channel]').selectOption('inbox')
   await page.locator('[name=report_channel]').selectOption('oa_only')
   await page.locator('[name=email_sender]').selectOption('personal')
@@ -269,7 +273,8 @@ test('新建项目按组织选择、调整规则并保存组合授权，授权�
     days_before:[7,2,1],local_hour:9,assignment_daily:true,answers_overdue:true,
     return_channel:'inbox',report_channel:'oa_only',email_events:['launch']})
   expect(await (await page.request.get(policyPath+'/mail-status')).json()).toMatchObject({sender:'personal'})
-  expect(records[0].notice_templates).toMatchObject({task:'请结合最近半年的共事经历作答。',report:expect.stringContaining('{{报告链接}}')})
+  expect(records[0].notice_templates).toMatchObject({task:'请结合最近半年的共事经历作答。',report:expect.stringContaining('{{报告链接}}'),
+    launch_title:'请为{{被评价人姓名}}指定评价人',return_message:'请核对退回原因后重新提交。'})
   expect(records[0]).toMatchObject({status:'draft',automatic_relationships:true,send_mode:'auto',
     reader_rule:{include_self:true,manager_levels:[1,2],specified_ids:['u13']},
     rules:{central_release:false,allow_exemption:true,relation_min:{up:1},uniform_ratio:.91,check_missing:false}})

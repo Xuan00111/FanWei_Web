@@ -89,6 +89,23 @@ class MailCase(CProjectCase):
         self.login("rater-demo")
         self.assertEqual(self.api("GET", "/messages")["items"], [])
 
+    def test_project_template_used_for_oa_inbox_and_email_without_duplicate_links(self):
+        self.api("PUT", ROUTE, {"email_events": ["release"]})
+        self.api("PUT", PROJECT + "/templates", {
+            "task_title": "邀请您评价{{被评价人姓名}}",
+            "task": "{{评价人}}，您好！请结合{{被评价人}}在{{部门}}{{岗位}}的表现评分。\n{{作答链接}}"})
+        self.address()
+        with self.sessions.begin() as db:
+            issue_tasks(db, db.get(Project, PID), [db.get(Task, self.task)])
+            job = db.scalar(select(Delivery).where(Delivery.kind == "email"))
+            _, _, title, body = mail.prepare(db, job)
+            invite = db.get(Delivery, f"task:{self.task}:1")
+            self.assertEqual(title, "邀请您评价周明")
+            self.assertEqual(title, invite.payload["title"])
+            self.assertIn(invite.payload["message"], body)
+            self.assertEqual(body.count("?page=survey"), 1)
+            self.assertNotIn("{{", body)
+
     def test_sender_permissions_and_missing_recipient_retry(self):
         self.api("PUT", ROUTE, {"email_days": [31]}, 400)
         self.login("admin-demo")
@@ -186,6 +203,8 @@ class MailCase(CProjectCase):
 
     def test_launch_and_manual_assignment_use_current_supervisor(self):
         self.address("manager-demo")
+        self.api("PUT", PROJECT + "/templates", {"launch_title":"请为{{被评价人姓名}}指定",
+            "launch":"请在{{项目发布顺延三个工作日的24点}}前为{{下属姓名/被评价人姓名}}指定。\n{{指定链接}}"})
         with self.sessions.begin() as db:
             project = db.get(Project, PID)
             project.status = "draft"
@@ -203,6 +222,10 @@ class MailCase(CProjectCase):
                 body = mail.prepare(db, j)[3]
                 self.assertIn("24:00", body)
                 self.assertIn("林悦", body)
+                self.assertNotIn("{{", body)
+                self.assertEqual(body.count("?page=todo"), 1)
+                if j.payload["event"] == "launch":
+                    self.assertEqual(mail.prepare(db, j)[2], "请为林悦指定")
         delivery.cycle_once()
         self.assertEqual([j["status"] for j in self.jobs()], ["simulated"] * 2)
 
