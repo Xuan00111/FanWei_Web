@@ -1,5 +1,6 @@
 import {mailOptions,mailEvents,mailValues,mailSaved} from '../shared/mail.js'
-import {noticeNames, noticeKey, reminderDays, automaticNotices, channelOptions, channelHelp, currentChannel, moreTemplates, moreTemplateHelp} from '../shared/notices.js'
+import {noticeNames, noticeKey, reminderDays, automaticNotices, channelOptions, channelHelp, currentChannel,
+        moreTemplates, moreTemplateHelp, manualChannel} from '../shared/notices.js'
 import {request,operationKey,enc,e,b,date,field,check,area,select,card,tools,link,lines,base64,reload,dataFor,toast,scoped} from '../shared/forms.js'
 
 export async function settings(ctx){
@@ -187,7 +188,7 @@ export async function notify(ctx){
     '<details><summary>勾选被评人</summary><div class="live-list">'+p.participants.map(u=>check('person',u.name+' · '+u.department,false,u.id)).join('')+'</div></details>'+
     field('title','标题',t.reminder_title||'测评提醒','maxlength="80"')+area('message','正文',t.reminder||'请在截止时间前处理待办。')+
     tools(b('预览收件人','previewNotice',null,'primary'))+'<div data-preview aria-live="polite"></div>')+
-    card('答卷催办',tools(check('channel','OA',true,'oa'),check('channel','邮件（按项目发件配置发送）',false,'email'))+
+    card('答卷催办',tools(check('channel',manualChannel(flags),true,'oa'),check('channel','邮件（按项目发件配置发送）',false,'email'))+
       area('note','补充说明','',500)+tools(b('催办未交答卷','remindAll'),link('按人催办','progress','',p.id),'<span data-result></span>'))+
     card('当前项目通知模板','<h4>发卷与催答卷 · 按评价关系设置正文</h4>'+
       '<p>可插入 {被评价人}、{项目名}、{截止时间}。系统自动附上轮次。清空后保存可恢复默认正文，已发消息保持不变。</p>'+
