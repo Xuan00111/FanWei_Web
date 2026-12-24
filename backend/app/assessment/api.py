@@ -33,7 +33,7 @@ from app.assessment.policy import (scoring_rules, ActiveClock, BankRelease, Staf
 from app.scoring.review import assess_submission, correction_for
 from app.scoring.rules import check_review_items, fingerprint
 from app.core.receipts import Operation, RetryKey
-from app.platform.directory import DirectoryEntry, Publication, roster, candidates, eligible_ids, page, permitted, prototype_directory
+from app.platform.directory import DirectoryEntry, Publication, roster, candidates, assignments_allowed, page, permitted, prototype_directory
 from app.core.schemas import FREQUENCY_LABELS, Question, Rules, Relation, AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
 
 logger = logging.getLogger(__name__)
@@ -553,7 +553,7 @@ def publication_plan(db, row, actor):
             reason = "被评人账号未激活或已停用"
         elif manager.role not in {"manager", "hr", "admin"}:
             reason = "直属上级账号角色没有指定权限"
-        elif central(row) and not all(permitted(directory, user.id, manager.id, viewer)
+        elif central(row) and not all(permitted(directory, user.id, manager.id, viewer, "up")
                                       for viewer in (manager.id, actor.id)):
             reason = "直属上级不在可选范围内，请核对部门及汇报关系"
         else:
@@ -838,8 +838,8 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
     ids = {a.rater_id for a in assignments}
     if len(ids) != len(assignments) or subject not in ids or any((a.rater_id == subject) != (a.relation == "self") for a in assignments):
         raise HTTPException(400, "评价人不可重复，且须包含被评人本人的自评")
-    if not ids.issubset(eligible_ids(db, project, subject, actor)):
-        raise HTTPException(403, "名单含停用、跨部门或不在发布范围内的人员，请重新选择")
+    if not assignments_allowed(db, project, subject, actor, assignments):
+        raise HTTPException(403, "名单中有人员已停用、评价关系不符或不在发布范围内，请重新选择")
     if [a.rater_id for a in assignments if a.relation == "up"] != [actor.id]:
         raise HTTPException(400, "直属上级不可更换")
     if len(ids) > config.rules.get("max_raters", 25):
@@ -924,17 +924,18 @@ def replace_rater(project: str, subject: str, payload: ReplacementInput,
     person = get_or_404(db, Participant, (project, subject))
     if person.review != "approved" or db.get(Score, (project, subject)):
         raise HTTPException(409, "仅可更换已发放、未计分的评价人")
-    if payload.replacement not in eligible_ids(db, project, subject, actor):
-        raise HTTPException(403, "接替人不在当前可选范围内")
     tasks = {t.rater_id: t for t in group_tasks(db, project, subject)}
     task = tasks.get(payload.previous)
     if not task or task.revision != payload.revision:
         raise HTTPException(409, "任务已变更，请刷新后重新确认")
+    replacement = Assignment(rater_id=payload.replacement, relation=task.relation)
+    if not assignments_allowed(db, project, subject, actor, [replacement]):
+        raise HTTPException(403, "接替人不在当前评价关系的可选范围内")
     check_window(config, deadline(db, config, task))
     if (task.relation not in {"peer", "down"} or payload.replacement in tasks
             or not get_or_404(db, User, payload.replacement).active):
         raise HTTPException(400, "仅可将平级或下属更换为尚未参与的在职人员")
-    validate_candidates(db, config, subject, [Assignment(rater_id=payload.replacement, relation=task.relation)])
+    validate_candidates(db, config, subject, [replacement])
     if central(config) and not payload.reason.strip():
         raise HTTPException(400, "请说明换人原因")
     snapshot = {key: getattr(task, key) for key in ("status", "answers", "flags", "disposition",
@@ -982,7 +983,7 @@ def review_relationships(project: str, subject: str, decision: str, payload: Rev
     row.review = "approved" if decision == "approve" else "returned"
     if decision == "approve":
         tasks = group_tasks(db, project, subject)
-        if not tasks or not {t.rater_id for t in tasks}.issubset(eligible_ids(db, project, subject, actor)):
+        if not tasks or not assignments_allowed(db, project, subject, actor, tasks):
             raise HTTPException(409, "名单已变动，请退回后重新指定")
         manager = direct_manager(db, subject)
         if (not manager or [t.rater_id for t in tasks if t.relation == "up"] != [manager.id]
@@ -1024,7 +1025,7 @@ def issue_project(project: str, key: RetryKey = None, db: Session = Depends(data
         tasks = group_tasks(db, project, p.subject_id)
         if not tasks:
             raise HTTPException(409, "名单为空，无法发卷")
-        if not {task.rater_id for task in tasks}.issubset(eligible_ids(db, project, p.subject_id, actor)):
+        if not assignments_allowed(db, project, p.subject_id, actor, tasks):
             raise HTTPException(409, "候选范围已变化，请退回并核对名单")
         validate_candidates(db, config, p.subject_id, tasks)
         missing = absent_groups(config, tasks)

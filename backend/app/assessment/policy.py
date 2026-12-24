@@ -6,6 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.db import Base, timestamp
 from app.core.models import User, Task
 from app.platform.delivery import enqueue
+from app.platform.directory import peer_group
 from app.assessment.workflow import GROUPS
 from app.core.schemas import FREQUENCY_LABELS
 
@@ -98,8 +99,8 @@ def validate_candidates(db, project, subject, choices):
         user = db.get(User, choice.rater_id)
         if not user or not user.active:
             raise HTTPException(400, "候选人不在职")
-        if choice.relation == "peer" and user.department != person.department:
-            raise HTTPException(400, "平级仅限同部门在职人员")
+        if choice.relation == "peer" and not peer_group(user, person):
+            raise HTTPException(400, "平级评价人须与被评人同部门或有同一位直属上级")
         if choice.relation == "down" and user.manager_id != subject:
             raise HTTPException(400, "下属仅限被评人的直接下属")
         if choice.relation == "up" and (user.id != person.manager_id or user.role == "employee"):

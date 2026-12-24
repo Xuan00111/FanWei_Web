@@ -9,7 +9,9 @@
 - `GET /auth/me` 保留旧字段，新增 `user_id, roles, permissions, scope, department_id, position, org_snapshot_id, synced_at`。模拟身份中的评价人和被评人属于业务身份，基础角色均可为 employee。
 - 管理员导入花名册时可传 `department_id, parent_department_id, position`。每个父部门须有人员记录。旧花名册只传部门名时按名称生成平面部门 ID，同名部门需要乙方提供唯一编码。导入会更新组织版本，导入人员没有模拟跨部门权限。
 - HR 或平台管理员用 `GET /departments` 查询根节点，传 `parent_id` 查下一级。`GET /people` 与 `GET /assignable` 支持 `keyword, department_id, include_children`。旧调用返回数组，带 `cursor=0&limit=50` 返回 `items, total, next_cursor`。
-- `GET /projects/{p}/relations/{s}/candidates?relation=peer&keyword=周` 返回分页结果。主管仅可为直属下属选人。跨部门仅允许本地预置模拟人员，正式环境等待乙方确认。旧关系详情、提交、批准共用范围检查。草稿项目须先发布。发布时冻结组织信息，HR 用 `GET /projects/{p}/organization-changes` 查调岗和停用差异。历史项目缺少快照时返回 404，不伪造历史。
+- `GET /projects/{p}/relations/{s}/candidates?relation=peer&keyword=周` 返回分页结果。主管只能为自己的直接下属选人。除同部门同事外，直属上级相同的两人也可以跨部门互评。系统按两人的 `manager_id` 判断，两个空值不算相同。
+- `GET /auth/me` 在 `scope` 中新增 `cross_department_peers`，值为 `same_manager`。原有 `cross_department` 字段保留。仅因直属上级相同而入选的跨部门同事，候选接口返回 `can_peer=true`、`can_down=false`。内部版的跨部门直属上级和本地预置模拟人员仍按原规则处理。
+- 项目发布时冻结组织信息。选人、保存草稿、提交、审批、统一发卷和换人时，所选评价关系须同时符合发布时和当前的名册。HR 可用 `GET /projects/{p}/organization-changes` 核对调岗和停用情况。历史项目没有快照时，该查询返回 404。
 - 保存答案带 `attempt`、最新 `revision` 和完整 `answers`。冲突返回 409。交卷返回 `receipt_id`，它是办结事件标识，实际投递结果单独查询。`status` 为作答状态，`disposition` 为计分有效性。题本 `bank_version_id` 仍指向项目锁定的 `bank_id`。
 
 ## C 组复核提醒与交接
