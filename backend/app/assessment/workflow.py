@@ -157,6 +157,8 @@ def issue_tasks(db, project: Project, tasks: list[Task], *, return_reason=""):
         return
     policy = notification_policy(db, project.id)
     channel = policy.get("release_channel", "oa")
+    if return_reason:
+        channel = policy.get("return_channel", channel)
     extensions = expiry_map(db, project)
     names = dict(db.execute(select(User.id, User.name).where(
         User.id.in_({task.subject_id for task in tasks}))).all())
@@ -176,7 +178,7 @@ def issue_tasks(db, project: Project, tasks: list[Task], *, return_reason=""):
 
 def notify_assignment(db, project: Project, subject_id: str, manager: User, key: str, message: str, title: str = "", *, channel="oa"):
     enqueue(db, key, "relation_assignment", manager.id, {
-        **({"channel": "inbox"} if channel == "inbox" else {}),
+        **({"channel": channel} if channel != "oa" else {}),
         "project_id": project.id, "subject_id": subject_id, "message": message, **({"title": title} if title else {}),
         "url": link_to("todo", subject_id, project=project.id),
     })

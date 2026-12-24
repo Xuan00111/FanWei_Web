@@ -94,7 +94,7 @@ def policy_version(db, project):
     manual = sorted(p.subject_id for p in participants(db, project.id) if p.manual_only)
     return fingerprint([project.send_mode, project.open_at, manual, preset(db, project.id)])
 
-AutoChannel = Literal["off", "inbox", "oa"]
+AutoChannel = Literal["off", "inbox", "oa", "oa_only"]
 
 
 class ReminderScheduleInput(BaseModel):
@@ -104,6 +104,8 @@ class ReminderScheduleInput(BaseModel):
     email_overdue: bool = True
     launch_channel: AutoChannel = "oa"
     release_channel: AutoChannel = "oa"
+    return_channel: AutoChannel = "oa"
+    report_channel: AutoChannel = "oa"
     anomaly_channel: AutoChannel = "oa"
     assignment_channel: AutoChannel = "oa"
     answer_channel: AutoChannel = "oa"
@@ -113,6 +115,7 @@ class ReminderScheduleInput(BaseModel):
     local_hour: StrictInt | None = Field(default=None, ge=0, le=23)
     assignment_daily: bool | None = None
     answers_daily: bool | None = None
+    answers_overdue: bool = False
     days_before: list[StrictInt] = Field(default_factory=list, max_length=10)
     assignment_days_before: list[StrictInt] | None = Field(default=None, max_length=10)
 
@@ -628,7 +631,9 @@ def apply_schedule(db, config, payload, actor):
     if extra:
         old = db.get(ReminderWindow, project)
         window = {**(old.config if old else {}), **extra}
-        if (window.get("assignment_daily") or window.get("answers_daily")) and (not config.end_at or config.status == "closed"):
+        if (not config.end_at or config.status == "closed") and any(
+                window.get(key) and not (old and old.config.get(key))
+                for key in ("assignment_daily", "answers_daily", "answers_overdue")):
             raise HTTPException(409, "自动提醒需要未关闭且已设置截止时间的项目")
         db.merge(ReminderWindow(project_id=project, config=window))
         changed.update(window)
@@ -639,7 +644,8 @@ def apply_schedule(db, config, payload, actor):
         days = sorted(set(values), reverse=True)
         if any(day < 1 or day > 30 for day in days):
             raise HTTPException(400, "提醒天数须在 1–30 天之间")
-        if days and (not config.end_at or config.status == "closed"):
+        if days and (not config.end_at or config.status == "closed") and (
+                not (previous := db.get(model, project)) or previous.days_before != days):
             raise HTTPException(409, "自动提醒需要未关闭且已设置截止时间的项目")
         db.merge(model(project_id=project, days_before=days))
         changed[name] = days
@@ -1155,17 +1161,20 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
             return 0, 0
         if policy.get("answer_relations"):
             query = query.where(Task.relation.in_(policy["answer_relations"]))
-        if policy.get("answer_channel") == "inbox":
-            delivery = {"channel": "inbox"}
+        if policy.get("answer_channel") in ("inbox", "oa_only"):
+            delivery = {"channel": policy["answer_channel"]}
     batch = identifier()
     queued, skipped = 0, 0
     extensions = expiry_map(db, row)
     now = datetime.now(timezone.utc)
     for task, subject_name in db.execute(query.order_by(Task.id)):
         end = max(row.end_at or "", extensions.get(task.id, ""))
-        if end and datetime.fromisoformat(end) <= now:
+        overdue = bool(end and datetime.fromisoformat(end) <= now)
+        if overdue and not (daily and policy.get("answers_overdue")):
             if task_id:
                 raise HTTPException(409, "该任务已截止")
+            continue
+        if daily and not overdue and not policy.get("answers_daily"):
             continue
         if scheduled_day and not reminder_due(end, now, scheduled_day, policy):
             continue
@@ -1188,7 +1197,12 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
             queued += int(emailed)
             skipped += int(not emailed)
             continue
-        notice = task_notice(row, task, subject_name, end, reminder=True)
+        if overdue:
+            notice = {"overdue": True, "title": f"【{row.name}】作答已逾期",
+                      "message": f"您对{subject_name}的评价已截止，尚未提交。请联系测评管理员确认补交安排。",
+                      "url": link_to("tasks", "")}
+        else:
+            notice = task_notice(row, task, subject_name, end, reminder=True)
         if note := (delivery or {}).get("note"):
             notice["message"] += "\n" + note
         enqueue(db, key, "task_reminder", task.rater_id, {
@@ -1239,7 +1253,7 @@ def apply_scheduled_reminders():
                             for p in participants(db, project_id) if p.review in {"draft", "returned"})
                 if count:
                     audit(db, "system", "每日指定提醒", project_id, str(count))
-            if started and window.get("answers_daily"):
+            if started and (window.get("answers_daily") or window.get("answers_overdue")):
                 approved = {p.subject_id for p in participants(db, project_id) if p.review == "approved"}
                 count, _ = queue_answer_reminders(db, project, approved, daily=day_key)
                 if count:

@@ -1,5 +1,5 @@
 import {mailOptions,mailEvents,mailValues,mailSaved} from '../shared/mail.js'
-import {noticeNames, noticeKey, reminderDays} from '../shared/notices.js'
+import {noticeNames, noticeKey, reminderDays, automaticNotices, channelOptions, channelHelp, currentChannel} from '../shared/notices.js'
 import {request,operationKey,enc,e,b,date,field,check,area,select,card,tools,link,lines,base64,reload,dataFor,toast,scoped} from '../shared/forms.js'
 
 export async function settings(ctx){
@@ -87,11 +87,9 @@ export async function users({id,user,roles,action,grid}){
 async function autoNotices(ctx, base, project) {
   const url=base+'/reminder-schedule'
   const [config,mail]=await Promise.all([request(url),request(base+'/mail-status')])
-  const channels=[['off','停用'],['inbox','仅站内'],['oa',ctx.flags.demo?'站内 + OA（模拟）':'站内 + OA']]
-  const events={launch:'项目启动 · 待指定主管',release:'发卷 · 各评价人',anomaly:'异常答卷 · 项目 HR',
-    assignment:'催指定 · 未完成指定的主管',answer:'催作答 · 未交卷评价人'}
+  const channels=channelOptions(ctx.flags)
   const scope={up:'上级',peer:'平级',down:'下属',self:'自评'}
-  const keys=Object.keys(events).map(k=>k+'_channel')
+  const keys=automaticNotices.map(([k])=>k+'_channel')
   const timingHint=project.status==='closed'?'项目已关闭，自动催办暂停。':
     !project.end_at?'当前项目没有截止时间。设置截止时间后，才能启用每日催办或提前提醒。':''
   ctx.main.addEventListener('input',ev=>{
@@ -100,7 +98,7 @@ async function autoNotices(ctx, base, project) {
   ctx.action('saveAutoNotices',async(_,el)=>{
     const form=dataFor(el)
     const values={...mailValues(el.closest('.live-form')),...Object.fromEntries(keys.map(k=>[k,form.get(k)])),
-      assignment_daily:form.has('assignment_daily'),answers_daily:form.has('answers_daily'),
+      assignment_daily:form.has('assignment_daily'),answers_daily:form.has('answers_daily'),answers_overdue:form.has('answers_overdue'),
       days_before:reminderDays(form.get('days_before')),assignment_days_before:reminderDays(form.get('assignment_days_before')),
       local_hour:form.get('local_hour')===''?null:Number(form.get('local_hour')),
       cooldown_hours:Number(form.get('cooldown_hours')),answer_relations:form.getAll('answer_relations')}
@@ -117,8 +115,8 @@ async function autoNotices(ctx, base, project) {
       panel.querySelector('[data-saved]').textContent='策略已保存，后续触发时生效'
     }finally{panel.inert=false}
   })
-  return card('自动通知策略','<p>每类通知可单独设置渠道。停用通知后，待办任务仍会保留。</p>'+
-    '<div class="live-columns">'+Object.entries(events).map(([k,title])=>select(k+'_channel',title,channels,config[k+'_channel']||'oa')).join('')+'</div>'+
+  return card('自动通知策略','<p>'+channelHelp(ctx.flags)+'</p>'+
+    '<div class="live-columns">'+automaticNotices.map(([k,title,scope])=>select(k+'_channel',title+' · '+scope,channels,currentChannel(config,k))).join('')+'</div>'+
     '<h4>自动催办时间与范围</h4>'+(timingHint?'<p class="live-note">'+timingHint+'</p>':'')+
     '<p>提前天数用逗号分隔，每类最多 10 个，范围为 1 至 30 天。留空且不勾选每日催办时，不自动催办。手动和自动催办共用同一间隔。</p>'+
     '<div class="live-columns">'+field('assignment_days_before','催指定 · 提前天数',(config.assignment_days_before||[]).join(','))+
@@ -126,6 +124,7 @@ async function autoNotices(ctx, base, project) {
     field('local_hour','北京时间（0–23 时，留空不限）',config.local_hour??'','type="number" min="0" max="23"')+
     field('cooldown_hours','催办间隔（24–168 小时）',config.cooldown_hours??24,'type="number" min="24" max="168" required')+'</div>'+
     tools(check('assignment_daily','每日催指定',config.assignment_daily),check('answers_daily','每日催作答',config.answers_daily))+
+    check('answers_overdue','逾期后每日提醒未交卷人员联系 HR，项目关闭后停止',config.answers_overdue)+
     tools('自动催作答对象',...Object.entries(scope).map(([k,label])=>check('answer_relations',label,!config.answer_relations||config.answer_relations.includes(k),k)))+
     '<h4>邮件通知</h4><p>独立使用花名册企业邮箱。催指定和催作答在北京时间 9 点检查，运行包需保持开启。</p>'+
     select('email_sender','邮件发件人',mailOptions(mail),mail.sender)+

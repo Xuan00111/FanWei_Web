@@ -176,7 +176,8 @@ def delivery_list(project: str | None = None, event: str | None = None, batch_id
              **({"email_event": mail.TITLES.get(row.payload["event"]),
                  "email_sender": "公司邮箱" if row.payload["sender"] == "company" else "HR 邮箱"}
                 if row.kind == "email" else {}),
-             "channels": row.payload.get("channels") or [row.payload.get("channel", "oa")]}
+             "channels": ["oa"] if row.payload.get("channel") == "oa_only" else
+                         [row.payload["channel"]] if row.payload.get("channel") else row.payload.get("channels") or ["oa"]}
             for row, pid, attempt_no in rows]
 
 
