@@ -394,12 +394,47 @@ def visible_project(db, row, actor):
         return project_staff(db, actor, row.id)
     return any(p.subject_id == actor.id or manages(db, actor, p.subject_id) for p in participants(db, row.id))
 
+def overview_summaries(db):
+    """Only aggregate data for the admin overview. No individual tasks or roster snapshots."""
+    staff_names = defaultdict(list)
+    for pid, name in db.execute(select(ProjectOfficer.project_id, User.name)
+                                .join(User, User.id == ProjectOfficer.user_id)
+                                .where(User.active.is_(True)).order_by(User.id)):
+        staff_names[pid].append(name)
+    totals = select(Participant.project_id, func.count(),
+                    func.count().filter(Participant.review.in_(("ready", "approved"))),
+                    func.count().filter(Participant.review == "ready")).group_by(Participant.project_id)
+    people = {pid: (total, ready, waiting) for pid, total, ready, waiting in db.execute(totals)}
+    issued = (select(Task.project_id, func.count(), func.count().filter(Task.status == "submitted"))
+              .join(Participant, (Participant.project_id == Task.project_id) &
+                    (Participant.subject_id == Task.subject_id))
+              .where(Participant.review == "approved").group_by(Task.project_id))
+    tasks = {pid: (assigned, submitted) for pid, assigned, submitted in db.execute(issued)}
+    published = dict(db.execute(select(Publication.project_id, Publication.captured_at)).all())
+
+    def summary(row):
+        total, ready, waiting = people.get(row.id, (0, 0, 0))
+        assigned, submitted = tasks.get(row.id, (0, 0))
+        return {"id": row.id, "name": row.name, "status": row.status, "read_only": True,
+                "bank_id": row.bank_id, "send_mode": row.send_mode, "published_at": published.get(row.id),
+                "start_at": row.start_at, "end_at": row.end_at, "participant_count": total,
+                "rules": {k: row.rules[k] for k in ("year", "weights", "no_down_weights", "central_release")
+                          if k in row.rules},
+                "summary": {"staff": staff_names[row.id], "assigned": assigned, "submitted": submitted,
+                            "relations_ready": ready, "all_waiting": total > 0 and waiting == total}}
+    return summary
+
+
 @router.get("/projects")
-def projects(db: Session = Depends(database), actor: User = Depends(current_user)):
+def projects(db: Session = Depends(database), actor: User = Depends(current_user), overview: bool = False):
     query = select(Project).order_by(Project.name, Project.id)
     if prototype_directory(db):
         query = query.order_by(None).order_by((Project.status == "active").desc(), Project.start_at.desc(),
                                                Project.name, Project.id)
+    if overview and actor.role == "admin":
+        managed = set(db.scalars(managed_projects(actor)))
+        summary = overview_summaries(db)
+        return [project_view(db, row, actor) if row.id in managed else summary(row) for row in db.scalars(query)]
     if is_staff(actor):
         query = query.where(Project.id.in_(managed_projects(actor)))
     return [project_view(db, row, actor) for row in db.scalars(query)

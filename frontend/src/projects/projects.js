@@ -4,7 +4,9 @@ import {catalogVersion,relationName} from '../shared/api.ts'
 import {describePreset} from '../reports/readerRules.js'
 import {setBadge} from '../app/frame.js'
 import {canRelease} from './projectRelease.js'
-const rowState=p=>p.status==='active'&&p.participants.length&&!p.summary.assigned&&p.summary.relations_ready<p.participants.length?'assign':p.status
+const sizeOf=p=>p.participant_count??p.participants.length
+const readyForRelease=p=>p.read_only?p.rules.central_release&&p.status==='active'&&Date.parse(p.end_at)>Date.now()&&p.summary.all_waiting:canRelease(p)
+const rowState=p=>p.status==='active'&&sizeOf(p)&&!p.summary.assigned&&p.summary.relations_ready<sizeOf(p)?'assign':p.status
 const stages={draft:'草稿',assign:'评价关系指定中',active:'作答中',closed:'已关闭'}
 const published=p=>Date.parse(p.published_at)||0
 const meter=(n,total,color)=>`<div class="s-ratio"><span>${n} / ${total}</span><b>${pct(n,total)}</b></div>${total?bar(n,total,color):''}`
@@ -37,7 +39,7 @@ export function projectRows(ctx,projects,banks){
   const config=p=>`<div class="s-config"><div><small>题本版本</small>${e(books.get(p.bank_id)||p.bank_id)}</div>
     <div><small>计分权重</small>${Object.entries(p.rules.weights||{}).map(([k,v])=>e(relationName[k])+' '+v+'%').join('　')}</div>
      ${p.rules.no_down_weights?'<div><small>无下属权重</small>'+['up','self','peer'].map(k=>e(relationName[k])+' '+p.rules.no_down_weights[k]+'%').join('　')+'</div>':''}
-    <div><small>授权对象预设</small>${e(describePreset(p.reader_rule,p.participants))}</div>
+    ${p.read_only?'':'<div><small>授权对象预设</small>'+e(describePreset(p.reader_rule,p.participants))+'</div>'}
     <div><small>报告开放</small>${p.send_mode==='auto'?'自动开放':'手动开放'}
       <small>发布时间</small>${p.status==='draft'?'未发布':day(p.published_at,false,true)}</div></div>`
   function row(p){
@@ -45,19 +47,11 @@ export function projectRows(ctx,projects,banks){
     const status=rowState(p),draft=status==='draft'
     const go=(name,target,style='')=>link(name,target,'',p.id,style)
     const isOpen=expanded.has(p.id)
+    const actions=()=>{
+      if(p.read_only)return `<div class="s-tools">${badge('只读','gray')}<button type="button" data-expand="${e(p.id)}" aria-expanded="${isOpen}">${isOpen?'收起配置':'查看配置'}</button></div>`
     const edit=draft&&launch?b('继续编辑','editProject',p.id,'subtle'):p.can_reopen&&launch?b('重新启用','showReopen',p.id,'subtle'):
-      canRelease(p)?go('前往统一发卷','progress','btn primary sm'):p.pending_anomalies?go('异常答卷','scores'):go('评价关系','relations')
-    return `<tr class="s-project">
-      <td data-label="项目"><div class="s-tools"><button type="button" data-expand="${e(p.id)}" aria-label="展开项目配置" aria-expanded="${isOpen}">${ico(isOpen?'down':'right')}</button>
-        <div>${go(p.name,'projects')}<small>${e(books.get(p.bank_id)||p.bank_id)}</small></div></div></td>
-      <td data-label="状态">${badge(canRelease(p)?'待统一发卷':stages[status]||ctx.status(status),draft?'warn':status==='closed'?'gray':'blue')}</td>
-      <td data-label="测评周期"><div><span class="s-date">${day(p.start_at)} 至</span><span class="s-date">${day(p.end_at)}</span>
-        ${status==='active'&&p.end_at&&Date.parse(p.end_at)<Date.now()?'<small class="s-down">已过截止时间</small>':''}</div></td>
-      <td data-label="被评价者">${p.participants.length} 人</td>
-      <td data-label="关系完成率"><div>${meter(relations_ready,p.participants.length,'green')}</div></td>
-      <td data-label="答卷回收率"><div>${meter(submitted,assigned,'')}</div></td>
-      <td data-label="负责人">${e(staff.join('、')||'—')}</td>
-      <td data-label="操作"><div class="s-tools">${go('详情','projects')} ${edit}
+      readyForRelease(p)?go('前往统一发卷','progress','btn primary sm'):p.pending_anomalies?go('异常答卷','scores'):go('评价关系','relations')
+      return `<div class="s-tools">${go('详情','projects')} ${edit}
         ${launch&&p.status==='active'?b('关闭项目','closeProject',p.id,'subtle'):''}
         <a title="通知与提醒" aria-label="通知与提醒" href="?page=notify&amp;project=${enc(p.id)}">${ico('notify')}</a>
         <details class="s-menu"><summary>更多${ico('down')}</summary><div>
@@ -65,7 +59,19 @@ export function projectRows(ctx,projects,banks){
           ${go('评价关系处理','relations')}${go('进度看板','progress')}${go('异常与计分','scores')}
           ${go('报告管理','reports')}${go('报告授权设置','rules')}${go('通知与提醒','notify')}
           ${p.can_extend?b('调整测评周期','cycle',p.id,'subtle'):''}</div></details>
-        </div></td></tr>${isOpen?'<tr class="s-project-info"><td colspan="8">'+config(p)+'</td></tr>':''}`
+        </div>`
+    }
+    return `<tr class="s-project">
+      <td data-label="项目"><div class="s-tools"><button type="button" data-expand="${e(p.id)}" aria-label="展开项目配置" aria-expanded="${isOpen}">${ico(isOpen?'down':'right')}</button>
+        <div>${p.read_only?'<strong>'+e(p.name)+'</strong>':go(p.name,'projects')}<small>${e(books.get(p.bank_id)||p.bank_id)}</small></div></div></td>
+      <td data-label="状态">${badge(readyForRelease(p)?'待统一发卷':stages[status]||ctx.status(status),draft?'warn':status==='closed'?'gray':'blue')}</td>
+      <td data-label="测评周期"><div><span class="s-date">${day(p.start_at)} 至</span><span class="s-date">${day(p.end_at)}</span>
+        ${status==='active'&&p.end_at&&Date.parse(p.end_at)<Date.now()?'<small class="s-down">已过截止时间</small>':''}</div></td>
+      <td data-label="被评价者">${sizeOf(p)} 人</td>
+      <td data-label="关系完成率"><div>${meter(relations_ready,sizeOf(p),'green')}</div></td>
+      <td data-label="答卷回收率"><div>${meter(submitted,assigned,'')}</div></td>
+      <td data-label="负责人">${e(staff.join('、')||'—')}</td>
+      <td data-label="操作">${actions()}</td></tr>${isOpen?'<tr class="s-project-info"><td colspan="8">'+config(p)+'</td></tr>':''}`
   }
   const yearOf=p=>String(p.rules.year||day(p.end_at).slice(0,4))
   const filtered=()=>rows.filter(p=>(!stage||rowState(p)===stage)&&(!year||year===yearOf(p))&&
@@ -115,7 +121,7 @@ export function projectRows(ctx,projects,banks){
   })
   ctx.mounted=()=>{
     setBadge(ctx.root,'scores',rows.reduce((n,p)=>n+(p.pending_anomalies||0),0))
-    setBadge(ctx.root,'relations',rows.reduce((n,p)=>n+p.participants.filter(r=>r.review==='review').length,0))
+    setBadge(ctx.root,'relations',rows.reduce((n,p)=>n+(p.read_only?0:p.participants.filter(r=>r.review==='review').length),0))
     if(launch&&mode==='new')find('[data-act=newProject]')?.click()
     if(launch&&['copy','edit'].includes(mode)&&id)Array.from(main.querySelectorAll('[data-act="'+mode+'Project"]')).find(el=>el.dataset.arg===id)?.click()
     if(focus)Array.from(main.querySelectorAll('[data-expand]')).find(el=>el.dataset.expand===focus)?.closest('tr').scrollIntoView({block:'center'})
