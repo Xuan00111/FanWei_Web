@@ -34,6 +34,11 @@ export async function downloadEvaluations(scope){
     const rows=[head([...columns,'水印'])]
     for(const r of responses){
       if(!r.answers||Object.keys(r.answers).some(id=>!keys.has(id)))throw Error('答卷与题本不匹配，已停止导出。')
+      for(const [key,prompt] of Object.entries(r.prompts||{})){
+        const q=questions.find(item=>item.id===key)
+        if(q)reference.push(cells([project+' · 答卷 '+rows.length,item.bank_id,key,q.kind==='text'?'开放题':'评分题',
+          q.dimension,prompt,'','','','',data.watermark]))
+      }
       // Scores remain numbers for Excel formulas. Open answers and employee numbers stay inline strings.
       rows.push(cells([project,item.project_id,r.subject,r.employee_no||r.subject_id,r.department,
         relationName[r.relation]||r.relation,rows.length,states[r.disposition]||'待复核',
@@ -42,6 +47,7 @@ export async function downloadEvaluations(scope){
     count+=responses.length
     return {name:(i+1)+' '+project,widths:[...widths,45],freeze:1,rows}
   })
+  if(reference.length>1048576)throw Error('题目对照超出 Excel 单表容量，请缩小导出范围。')
   sheets.push({name:'题目对照',widths:[36,24,12,12,20,46,46,46,46,46,45],freeze:1,rows:reference})
   const label=scope.projects.length===1?scope.projects[0]:sheets.length-1+'个项目'
   writer.download('原始评价数据-'+label+'.xlsx',sheets)

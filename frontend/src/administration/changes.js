@@ -105,7 +105,8 @@ export async function render(ctx){
       if(btn){phase=btn.dataset.state;tabs();draw(true)}
     }
   }
-  return projectHeader(ctx,anchor(ico('my-report')+' 外部报告归档','archives',{project:p.id},'btn')+
+  return projectHeader(ctx,(ctx.admin?link('直接修改问卷与评分','corrections','',p.id,'btn'):'')+
+      anchor(ico('my-report')+' 外部报告归档','archives',{project:p.id},'btn')+
       b(ico('plus')+' 发起申请','createRequest','','primary'))+
     `<div class="s-tabs"><div class="s-row" data-scope></div><div class="s-right">${b(ico('org')+' 组织差异（'+diff.length+' 人）','differences','','subtle')}</div></div>`+
     filters(search('q','搜索对象、工号、申请人或理由')+selectAll('kind','事项',names)+check('mine','只看我申请的'))+listHost+

@@ -20,7 +20,7 @@ export async function administration(ctx){
     const crumb=root.querySelector('.s-breadcrumb>span')
     if(crumb&&!nav(page))crumb.firstChild.textContent=parent.getAttribute('aria-label')+' '
     for(const group of root.querySelectorAll('.s-nav-group')){
-      if(!group.contains(parent)&&!group.querySelector('[href="?page=inbox"]'))
+      if(!group.contains(parent)&&!group.querySelector('[href="?page=inbox"],[href="?page=corrections"]'))
         group.firstElementChild.setAttribute('aria-expanded','false')
     }
   }
@@ -36,6 +36,7 @@ export async function administration(ctx){
       const message=ctx.project?'项目不存在或当前账号没有项目权限。':'当前账号暂无可经办的项目。'
       return sec({changes:'待确认事项',jobs:'报告生成记录',rules:'报告授权设置'}[page])+
         '<div class="adm-empty">'+empty(message)+'<div class="s-tools">'+
+        (ctx.admin&&page==='changes'?link('直接修改问卷与评分','corrections','',ctx.project,'btn primary'):'')+
         (projects.length?link('查看已授权项目',page,'',projects[0].id,'btn primary'):link('项目总览','projects','','','btn'))+
         (ctx.admin?anchor(ico('users')+' 管理项目经办权限','users',{action:'officers'},'btn primary'):'')+'</div></div>'
     }

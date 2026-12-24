@@ -15,12 +15,14 @@ import {projectDetail} from '../projects/detail.js'
 
 const roles={employee:'员工', manager:'上级', hr:'测评管理员', admin:'超级管理员'}
 const names={inbox:'消息提醒',tasks:'我的测评任务',reports:'报告汇总',history:'历史对比',idp:'反馈与IDP',compare:'对比分析',
+  corrections:'问卷与评分',
   team:'下属测评结果',projects:'项目总览',relations:'评价关系',progress:'进度看板',scores:'异常答卷',notify:'通知与提醒',
   users:'用户与权限',people:'组织与人员',settings:'系统设置',audit:'审计日志',deliveries:'消息投递',model:'能力模型',
   qbank:'题本管理',talent:'九宫格配置',archives:'外部报告归档',export:'数据导出',import:'数据导入',changes:'待确认事项',
   templates:'报告模板',jobs:'报告生成记录',rules:'授权对象与提醒设置',me:'我的',todo:'指定评价人','rel-hr':'关系审核',
   'my-report':'报告详情',survey:'参与测评',accounts:'账号管理',password:'修改密码'}
 const sections = {
+  corrections: async ctx => (await import('../corrections/index.js')).corrections(ctx),
   management: async ctx => (await import('../management/index.js')).manage(ctx),
   catalog: async ctx => (await import('../catalog/index.js')).catalogPage(ctx),
   operations: async ctx => (await import('../operations/index.js')).operations(ctx),
@@ -101,6 +103,7 @@ async function login({root,brand,productName,flags,accounts,mobile,query,ticket,
 }
 function mine({user,accounts,flags}) {
   return card(e(user.name),`<p>${e(user.department)} · ${e(roles[user.role])}</p>`+
+    (user.role==='admin'?tools(link('项目总览','projects'),link('问卷与评分','corrections')):'')+
     tools(link('报告汇总','reports'),link('历史对比','history'),link('反馈与IDP','idp'),
       user.role==='manager'?link('下属测评结果','team'):'','<a href="./">电脑端</a>'))+
     card('账号',tools(flags.internal && user.role==='admin'?link('账号管理','accounts')+link('题本管理','qbank'):'',
@@ -124,7 +127,8 @@ export async function start(env){
   if (!mobile && page === 'rules') labels.rules = '报告授权设置'
   if (!mobile && page === 'templates') labels.templates = '报告模板与 AI 提示词'
   if (section !== 'mobile') labels.tasks = '测评任务'
-  const groups=admin?[['工作台','inbox','tasks','relations'],['系统管理','users','people','changes','audit','settings']]:[
+  const groups=admin?[['工作台','inbox','tasks'],['测评项目管理','projects','corrections','relations'],
+    ['系统管理','users','people','changes','audit','settings']]:[
     ['工作台','inbox','tasks'],
     ...(!staff?[['我的报告','reports','history','idp']]:[]),
     ...(user.role==='manager'?[['团队','team','compare','talent']]:[]),
@@ -135,7 +139,7 @@ export async function start(env){
       ['系统','audit','settings']]:[])
   ]
   if(flags.internal&&admin){
-    groups[1].splice(1,0,'accounts')
+    groups[2].splice(1,0,'accounts')
     groups.push(['数据与配置','model','qbank'])
   }
   if(user.oa===false)groups[0]=groups[0].filter(key=>key!=='tasks')

@@ -478,7 +478,7 @@ export async function projects(ctx) {
     window.alert(`已排队 ${result.queued} 条指定待办` + (result.needs_hr.length ? '\n以下人员缺少有效主管，请核对组织关系：' + result.needs_hr.join('、') : ''))
     location.reload()
   })
-  return `<div class="tools">${canLaunch ? '' : '请由测评管理员新建或发起项目。'}</div>
+  return `<div class="tools">${canLaunch ? '' : '可在下方编辑任一项目的问卷和评分。新建和发起项目由测评管理员办理。'}</div>
     <section id="bReview" class="card b-panel" hidden></section><section id="bDraft" class="card b-panel" hidden></section>` +
     '<div id="bList">' + projectRows() + '</div>'
 

@@ -16,7 +16,7 @@ const intro=r=>r.template?.intro||'请结合岗位要求和日常观察解读测
 const tint=r=>/^#[0-9a-f]{6}$/i.test(r.template?.color)?r.template.color:'#164e88'
 const warnState=r=>['review','customer'].includes(r.status)?'warn':r.status==='published'?'ok':'blue'
 const parts={all:'整份报告',...textLabels}
-const sources={prototype:'演示样例',original:'恢复初稿',template:'本地模板',ai:'已配置模型',template_fallback:'回退模板',failed:'生成失败'}
+const sources={correction:'超管更正同步',prototype:'演示样例',original:'恢复初稿',template:'本地模板',ai:'已配置模型',template_fallback:'回退模板',failed:'生成失败'}
 
 function overview(r,metrics){
   const entries=Object.entries(r.score.dimensions||{})

@@ -7,10 +7,11 @@ import {filters,paginated,check,note,status,listHost} from './common.js'
 const descriptions={
   'tasks.own':'本人任务','reports.read':'获授权报告','messages.own':'本人消息','relations.assign':'指定评价人',
   'people.read':'查看人员','projects.manage':'受托项目管理','relations.review':'关系审核','scores.manage':'计分',
+  'projects.correct':'跨项目编辑项目与问卷','scores.correct':'更正个人评分并同步报告',
   'reports.grants':'报告授权','reports.edit':'编辑报告','reports.review':'审核报告','reports.confirm':'确认报告',
   'reports.send':'开放报告','deliveries.retry':'投递重试','organization.import':'组织导入','people.role':'角色分配'
 }
-const scopes={employee:'本人',manager:'本人及直属下属',hr:'经办项目',admin:'系统及经办项目'}
+const scopes={employee:'本人',manager:'本人及直属下属',hr:'经办项目',admin:'系统管理及全部项目更正'}
 const icons=['person','team-result','todo','users']
 const tones=['','ok','warn','bad']
 
@@ -70,7 +71,7 @@ export async function render(ctx){
   action('personPermissions',openPerson)
   const heading=`<div class="s-row adm-title"><h2>角色权限</h2>${b('查看基础权限 '+ico('right'),'roleMatrix','','subtle')}
     <div class="s-right s-tools">${anchor(ico('org')+' 组织与人员','people',{},'btn')}
-    ${admin?b(ico('compare')+' 项目经办权限','manageOfficers','',''):''}
+    ${admin?link('问卷与评分','corrections','','','btn')+b(ico('compare')+' 项目经办权限','manageOfficers','',''):''}
     ${b(ico('score-adjust')+' 角色与权限配置','roleMatrix','','primary')}</div></div>`
   const departments=uniq(rows.map(u=>u.department).filter(Boolean)).map(k=>[k,k])
   ctx.mounted=()=>{
