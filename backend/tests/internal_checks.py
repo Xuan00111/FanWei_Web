@@ -331,7 +331,9 @@ class InternalChecks(unittest.TestCase):
         from app.platform import delivery, e9
         from app.reports.grants import Grant
         uid = "test-5"
-        self.enterContext(patch.dict(ac.settings.__dict__, {"dual": True, "oa_e9_enabled": True}))
+        self.enterContext(patch.dict(ac.settings.__dict__, {"dual": True, "oa_e9_enabled": True,
+                               "oa_entry": "https://oa.example.invalid/entry"}))
+        self.enterContext(patch("app.platform.oa_login.ready", return_value=True))
         self.manage(uid, "oa", numbers={uid: "T005"})
         with SessionLocal.begin() as db:
             bank = QuestionBank(name="通知验收", version=1, items=[])
@@ -379,6 +381,7 @@ class InternalChecks(unittest.TestCase):
             delivery.cycle_once()
             push.assert_not_called()
             self.assertEqual(smtp.call_args.args[0][1], "member@example.invalid")
+            self.assertIn("https://oa.example.invalid/entry?device=pc&page=my-report&id=", smtp.call_args.args[0][3])
         self.manage(uid, "email", email="new@example.invalid")
         with SessionLocal() as db:
             self.assertIsNone(db.get(ac.Account, uid).verified_email)
@@ -400,6 +403,8 @@ class InternalChecks(unittest.TestCase):
             self.manage("test-5", "oa", numbers={"test-5":"T005"})
             with SessionLocal.begin() as db:
                 delivery.enqueue(db, "disabled", "task_reminder", "test-5", {"channels":["oa"]})
+                delivery.enqueue(db, "oa-only", "task_reminder", "test-5", {"channel":"oa_only"})
+                self.assertEqual(db.get(Delivery, "oa-only").status, "skipped")
                 with patch.dict(ac.settings.__dict__, {"oa_e9_enabled": True}):
                     delivery.enqueue(db, "local", "anomaly_review", "test-2", {})
                     delivery.enqueue(db, "inbox", "task_create", "test-5", {"channel":"inbox"})
