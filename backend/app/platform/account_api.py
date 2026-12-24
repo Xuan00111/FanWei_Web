@@ -117,8 +117,9 @@ def redeem(data: Redemption, request: Request, db: Session = Depends(database)):
     if not uid:
         raise HTTPException(400, ac.INVALID)
     ac.consume(db, uid, data.code, data.purpose, data.password)
+    oa_verified = data.purpose == "verify" and settings.dual and db.get(ac.OAMember, uid) is not None
     db.commit()
-    return {"ok": True}
+    return {"ok": True, **({"oa": True} if oa_verified else {})}
 
 
 @router.post("/auth/password")
@@ -254,6 +255,8 @@ def manage(data: Action, tasks: BackgroundTasks, db: Session = Depends(database)
                 result["count"] -= 1
                 result["skipped"] = result.get("skipped", 0) + 1
         elif operation in ac.PURPOSES:
+            if operation == "verify" and data.email is not None and data.email.strip().lower() != ac.address(db, uid):
+                raise HTTPException(409, "收件邮箱已变化，请刷新并核对地址")
             secret, expires, email = ac.issue(db, user, account, operation, by_mail, actor.id)
             if by_mail:
                 deliveries.append((uid, operation, secret, email))

@@ -142,11 +142,16 @@ def check_config():
     if (not settings.internal or settings.demo or os.getenv("DEMO_MODE", "").lower() != "false"
             or settings.sso_issuer or settings.sso_client_id or settings.sso_client_secret
             or settings.oa_roster_url or settings.oa_daily_sync or settings.oa_delivery_url
-            or settings.oa_token or settings.oa_jwt_enabled or settings.oa_e9_enabled
+            or settings.oa_token or settings.oa_jwt_enabled
             or settings.dual != settings.oa_token_enabled
-            or (not settings.dual and settings.oa_token_secret) or settings.oa_jwt_key or settings.oa_e9_secret
+            or (not settings.dual and (settings.oa_token_secret or settings.oa_e9_enabled))
+            or settings.oa_jwt_key or (settings.oa_e9_secret and not settings.oa_e9_enabled)
             or os.getenv("BOOTSTRAP_ADMIN_ID")):
-        raise RuntimeError("内部版要求关闭演示、泛微及默认管理员初始化")
+        raise RuntimeError("请核对内部版隔离配置，只有双入口支持 OA 登录和 E9 消息")
+    if settings.oa_e9_enabled:
+        from app.platform import e9
+        if local or not e9.ready(settings):
+            raise RuntimeError("双入口 E9 推送仅支持已配置 OA 登录和消息凭据的正式环境")
     if (not os.getenv("PUBLIC_URL") or not url.hostname or url.username is not None
             or url.path or url.query or url.fragment):
         raise RuntimeError("请配置内部版专用 PUBLIC_URL（仅域名和端口）")
@@ -313,11 +318,12 @@ def roster_applied(db, rows, people, before, actor):
 
 
 def issue(db, user, account, purpose, by_mail, actor):
-    if settings.dual and db.get(OAMember, user.id):
-        raise HTTPException(409, "OA 账号仅通过 OA 登录")
     if not user.active or not account or account.disabled:
         raise HTTPException(409, "请先核准在职状态并启用账号")
-    if bool(account.password_hash) == (purpose == "activate"):
+    if settings.dual and db.get(OAMember, user.id):
+        if purpose != "verify" or not db.scalar(oa_participants().where(OAMember.user_id == user.id)):
+            raise HTTPException(409, "已核准的 OA 账号只能验证通知邮箱，仍须通过 OA 登录")
+    elif bool(account.password_hash) == (purpose == "activate"):
         raise HTTPException(409, "账号状态已变化，请刷新后重试")
     if purpose == "verify" and not by_mail:
         raise HTTPException(400, "邮箱验证需要本人收取验证邮件")
@@ -343,11 +349,17 @@ def consume(db, uid, secret, purpose, password):
     user = db.get(User, uid)
     digest, now = sha(secret.strip()), timestamp()
     ticket = db.get(Ticket, uid)
-    if ((settings.dual and db.get(OAMember, uid)) or not user or not user.active or not account or account.disabled or not ticket
-            or not account.approved_at or not secrets.compare_digest(ticket.digest, digest)
+    if (not user or not user.active or not account or account.disabled or not ticket
+            or not secrets.compare_digest(ticket.digest, digest)
             or ticket.purpose != purpose or ticket.expires_at <= now or ticket.used_at
-            or bool(account.password_hash) == (purpose == "activate")
+            or (purpose == "verify" and not ticket.email)
             or (ticket.email and (address(db, uid) != ticket.email or frequencies(db)[ticket.email] != 1))):
+        raise HTTPException(400, INVALID)
+    if settings.dual and db.get(OAMember, uid):
+        # OA users can prove ownership of a mailbox but cannot acquire a local password.
+        if purpose != "verify" or not db.scalar(oa_participants().where(OAMember.user_id == uid)):
+            raise HTTPException(400, INVALID)
+    elif not account.approved_at or bool(account.password_hash) == (purpose == "activate"):
         raise HTTPException(400, INVALID)
     # Compare-and-set also protects the local SQLite preview (which ignores SELECT FOR UPDATE).
     applied = db.execute(update(Ticket).where(Ticket.user_id == uid, Ticket.digest == digest,

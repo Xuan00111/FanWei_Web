@@ -17,9 +17,16 @@ from app.platform.integrations import deliver, link_to
 from app.platform.notice_text import notice_text
 from app.core.models import Delivery, Participant, Project, Report, Task, User
 
+def _internal_e9_recipient(db, kind, recipient):
+    from app.platform.directory import can_participate
+    return (settings.dual and settings.oa_e9_enabled and kind in e9.EVENTS
+            and can_participate(db, recipient))
+
+
 def _enqueue_once(db, key, kind, recipient, payload):
-    if settings.internal and kind != "email" and payload.get("channel") != "off":
-        payload = {**payload, "channel": "inbox"}
+    if (settings.internal and kind != "email" and payload.get("channel") != "off"
+            and (payload.get("channel") == "inbox" or not _internal_e9_recipient(db, kind, recipient))):
+        payload = {**payload, "channel": "inbox", "channels": ["inbox"]}
     if db.get(Delivery, key) is not None:
         return False
     try:
@@ -267,6 +274,11 @@ def cycle_once():
                     job.status, job.lease_until, job.error = "failed", None, str(exc)
                     continue
             inbox_only = job.payload.get("channel") == "inbox"
+            # A queued message can outlive an OA approval or a configuration change.
+            if (settings.internal and kind != "email" and not inbox_only
+                    and not _internal_e9_recipient(db, kind, recipient)):
+                job.payload = {**job.payload, "channel": "inbox", "channels": ["inbox"]}
+                inbox_only = True
             payload = envelope if kind == "email" else current_payload(db, job)
             native = settings.oa_e9_enabled and kind != "email" and not inbox_only
             if native and kind not in e9.EVENTS:

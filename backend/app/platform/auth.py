@@ -82,7 +82,8 @@ def open_session(response: Response, db: Session, user: User):
 @router.get("/capabilities")
 def capabilities():
     if settings.internal:
-        return {"demo": False, "sso": False, "internal": True}
+        return {"demo": False, "sso": False, "internal": True,
+                **({"oa_push": settings.oa_e9_enabled} if settings.dual else {})}
     return {"demo": settings.demo, "sso": oa_login.ready(settings)}
 
 @router.get("/demo-users")

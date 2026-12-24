@@ -66,7 +66,7 @@ export function internalLogin({root,brand,productName,mark,mobile,target,ticket,
     const identify=mode==='login'||mode==='forgot'
     const fromMail=ticket?.purpose===mode
     const help=mode==='forgot'?'输入工号或已验证邮箱。没有独立邮箱时，请联系管理员领取重置码。':
-      mode==='verify'?'输入本人工号，确认将此邮箱用于登录和密码找回。':
+      mode==='verify'?'输入本人工号，验证接收测评通知的邮箱。验证不会改变登录方式。':
       fromMail?'已读取邮件中的一次性链接，请核对本人工号并设置密码。':
       mode==='activate'?'请使用管理员单独交给你的一次性激活码。':
       mode==='reset'?'请使用管理员核验身份后签发的重置码。':''
@@ -90,9 +90,13 @@ export function internalLogin({root,brand,productName,mark,mobile,target,ticket,
         const result=await request('/auth/forgot','POST',data)
         show('reset',result.message)
       }else{
-        await request('/auth/redeem','POST',{...data,purpose:mode,code:fromMail?ticket.code:data.code.trim().toUpperCase()})
+        const result=await request('/auth/redeem','POST',{...data,purpose:mode,code:fromMail?ticket.code:data.code.trim().toUpperCase()})
         ticket=null
         account=data.employee_no
+        if(result.oa){
+          form.innerHTML='<div class="ia-title"><h2>邮箱验证成功</h2></div><p role="status">此邮箱可接收测评通知。请返回实达 OA 打开测评系统。</p>'
+          return
+        }
         if(user){
           location.replace(location.pathname)
           return

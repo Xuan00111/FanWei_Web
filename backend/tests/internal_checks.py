@@ -325,6 +325,88 @@ class InternalChecks(unittest.TestCase):
             self.login(self.other, "T005")
             self.assertEqual(self.other.get("/api/tasks").json(), [])
 
+    def test_dual_report_delivery_and_notification_email_verification(self):
+        from app.assessment.workflow import ReminderWindow
+        from app.core.models import Project, QuestionBank, Report
+        from app.platform import delivery, e9
+        from app.reports.grants import Grant
+        uid = "test-5"
+        self.enterContext(patch.dict(ac.settings.__dict__, {"dual": True, "oa_e9_enabled": True}))
+        self.manage(uid, "oa", numbers={uid: "T005"})
+        with SessionLocal.begin() as db:
+            bank = QuestionBank(name="通知验收", version=1, items=[])
+            db.add(bank)
+            db.flush()
+            project = Project(name="报告授权", bank_id=bank.id, status="closed", rules={})
+            db.add(project)
+            db.flush()
+            db.add(ReminderWindow(project_id=project.id, config={"email_events": ["report"]}))
+            report = Report(project_id=project.id, subject_id=uid, version=1, source="test",
+                            content={}, score={}, status="published")
+            db.add(report)
+            db.flush()
+            grant = Grant(report_id=report.id, recipient_id=uid, recipient_type="self", status="active",
+                          granted_by="test-1", granted_at=ac.timestamp())
+            db.add(grant)
+            delivery.notify_report(db, project, report, grant, "batch", "grant")
+            key = grant.notification_id
+            email_key = db.scalar(select(Delivery.id).where(Delivery.kind == "email"))
+        with patch.object(e9, "send", return_value="accepted") as push, patch.object(mail, "dispatch") as smtp:
+            delivery.cycle_once()
+            smtp.assert_not_called()
+            self.assertEqual(push.call_args.args[1:3], ("report_release", "T005"))
+            with SessionLocal() as db:
+                self.assertEqual(db.get(Delivery, key).status, "accepted")
+                failed = db.get(Delivery, email_key)
+                self.assertEqual(failed.status, "failed")
+                self.assertIn("验证", failed.error)
+        with simulated_mail() as sent:
+            self.manage(uid, "verify", 400)
+            self.manage(uid, "verify", 409, channel="mail", email="previous@example.invalid")
+            self.manage(uid, "verify", channel="mail", email="member@example.invalid")
+            self.redeem("T005", "reset", sent[0], 400)
+            self.assertTrue(self.redeem("T005", "verify", sent[0])["oa"])
+            self.redeem("T005", "verify", sent[0], 400)
+            self.manage(uid, "reset", 409, channel="mail")
+            self.call("/auth/forgot", {"identifier": "member@example.invalid"})
+            self.assertEqual(len(sent), 1)
+        self.login(self.other, "member@example.invalid", 401)
+        with SessionLocal() as db:
+            self.assertIsNone(db.get(ac.Account, uid).password_hash)
+        self.call("/deliveries/" + email_key + "/retry")
+        with patch.object(e9, "send") as push, patch.object(mail, "account", return_value={"url":"https://example.invalid/"}), \
+                patch.object(mail, "dispatch", return_value=("sent", None)) as smtp:
+            delivery.cycle_once()
+            push.assert_not_called()
+            self.assertEqual(smtp.call_args.args[0][1], "member@example.invalid")
+        self.manage(uid, "email", email="new@example.invalid")
+        with SessionLocal() as db:
+            self.assertIsNone(db.get(ac.Account, uid).verified_email)
+
+    def test_internal_routes_only_approved_recipients_to_enabled_e9(self):
+        from app.platform import delivery, e9
+        with patch.dict(ac.settings.__dict__, {"oa_e9_enabled": True}):
+            with self.assertRaises(RuntimeError):
+                ac.check_config()
+            with patch.dict(ac.settings.__dict__, {"dual": True, "oa_token_enabled": True,
+                    "secure_cookie": True, "public_url": "https://test.example.invalid"}), \
+                    patch.dict("os.environ", {"SENDEX_LOCAL_ONLY":"0", "DATABASE_HOST":"example.invalid"}):
+                with self.assertRaises(RuntimeError):
+                    ac.check_config()
+                with patch.object(e9, "ready", return_value=True):
+                    ac.check_config()
+                    self.assertTrue(self.admin.get("/api/auth/capabilities").json()["oa_push"])
+        with patch.dict(ac.settings.__dict__, {"dual": True}):
+            self.manage("test-5", "oa", numbers={"test-5":"T005"})
+            with SessionLocal.begin() as db:
+                delivery.enqueue(db, "disabled", "task_reminder", "test-5", {"channels":["oa"]})
+                with patch.dict(ac.settings.__dict__, {"oa_e9_enabled": True}):
+                    delivery.enqueue(db, "local", "anomaly_review", "test-2", {})
+                    delivery.enqueue(db, "inbox", "task_create", "test-5", {"channel":"inbox"})
+                    delivery.enqueue(db, "receipt", "task_cancel", "test-5", {"task_id":"a","attempt":1})
+                for key in ("disabled", "local", "inbox", "receipt"):
+                    self.assertEqual(db.get(Delivery, key).payload["channels"], ["inbox"])
+
     def test_dual(self):
         self.activate(4)
         self.activate(2)
