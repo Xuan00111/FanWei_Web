@@ -11,17 +11,18 @@ const binding=(m,q)=>m?.items.find(v=>v.active!==false&&v.category===q.category&
 const enabled=m=>(m?.items||[]).filter(v=>v.active!==false)
 const asQuestion=q=>({...structuredClone(q),include:true,required:true,options:{...options},role_prompts:{},max_chars:q.max_chars||2000})
 
-export function editBank(ctx,{models},source,modelId,importing,refresh,index){
+export function editBank(ctx,{models},source,modelId,refresh,index){
+  const importing=!source
   const init=source?{...source,version_label:''}:{}
   let items=(source?.items||[]).map(asQuestion)
   let model=models.find(m=>m.id===modelId)
-  const title=importing?'导入题本':source?'编辑题目 · 保存为新版本':'新建题本版本'
+  const title=importing?'导入题本':'编辑题目 · 保存为新版本'
   const win=modal(ctx,title,
     sec('关联能力模型',template('questions','下载题本模板'))+
     `<div class="s-row ct-bind">${select('binding','关联能力模型',[['','暂不绑定模型'],...models.map(v=>[v.id,label(v)+(available(v)?'':'（不可用）')])],modelId)}
     <span data-model-info></span></div>${sec('题本信息')}${versionMeta('bank',init)}
     <p class="s-help">新版本采用通用题干、五级频率选项，所有题目必答。原版本及其已发布项目不变。保存后需核对并发布，才能用于新项目。</p>
-    ${importing?sec('上传题本文件')+upload('bankFile','题本文件')+
+    ${importing?sec('上传题本文件（可选）')+upload('bankFile','题本文件')+
       '<small>表头依次为题号、一级维度、二级维度、子维度、子维度定义、题目陈述和五个评分锚点。</small>':''}
     <div id="bankNotes"></div>${sec('题目维护',button(ico('plus')+' 量表题','data-add="scale"','subtle')+button(ico('plus')+' 开放题','data-add="text"','subtle'))}
     <div id="bankGroups"></div><div class="s-tools ct-pilot"><label><input type="checkbox" id="pilotCheck" ${source?.pilot?'checked':''}> 核对一期 85 题清单</label>
@@ -71,6 +72,7 @@ export function editBank(ctx,{models},source,modelId,importing,refresh,index){
   }
   function render(i){
     showModel();renderGroups()
+    if(importing)$('[data-save]').textContent=items.length&&!d.dataset.upload?'保存为新版本':'确认导入'
     list.innerHTML=items.map(question).join('')||'<p class="s-help">可导入文件或手动添加量表题和开放题。</p>'
     items.forEach((q,n)=>summary(list.children[n],q,n))
     if(i!=null)reveal(i)
@@ -149,7 +151,9 @@ export function editBank(ctx,{models},source,modelId,importing,refresh,index){
     pilot.checked=true;setDirty();render()
   }
   function serialize(draft=false){
-    if(importing&&d.dataset.upload!=='ready')throw Error('请先选择有效的题本文件，等读取完成后再保存。')
+    if(d.dataset.upload==='pending')throw Error('题本文件正在读取，请稍候。')
+    if(d.dataset.upload==='error')throw Error('题本文件读取失败，请重新选择有效的文件。')
+    if(importing&&!items.length)throw Error('请上传题本文件或手动添加量表题。')
     const codes=new Set(),prompts=new Set()
     if(model&&!available(model))throw Error('该模型版本不可用，请选择已启用的能力模型。')
     const data=[]
