@@ -89,10 +89,22 @@
  .sx #bList .s-project td:first-child{min-width:180px}
  .sx #bList .s-projects th{font-weight:500}
  .sx #bList .s-project .s-date:last-child{margin-left:4px}
-}
-@media(min-width:801px) and (max-width:1150px){
- .sx #bList [data-project-list]{overflow-x:auto}
- .sx #bList .s-projects{min-width:925px}
+ /* Use the space left by the sidebar to keep project actions in view. */
+ .sx #bList [data-project-list]{container-type:inline-size}
+ @container (max-width:925px){
+  .sx #bList :is(.s-projects,.s-projects tbody,.s-project-info,.s-project-info td){display:block}
+  .sx #bList .s-projects thead{display:none}
+  .sx #bList .s-project{display:grid;grid-template-columns:1.65fr .85fr 1fr 1fr .8fr;gap:12px 16px;align-items:start;padding:16px 0;border-bottom:1px solid var(--line)}
+  .sx #bList .s-project:hover{background:#f9fbff}
+  .sx #bList .s-project td{padding:0;border:0;min-width:0;background:transparent}
+  .sx #bList .s-project td:first-child{grid-column:1/3}
+  .sx #bList .s-project td:nth-child(2){align-self:center}
+  .sx #bList .s-project td:last-child{grid-area:1/4/2/-1;align-self:center}
+  .sx #bList .s-project td:last-child .s-tools{justify-content:flex-end}
+  .sx #bList .s-project td:nth-child(n+3):not(:last-child)::before{content:attr(data-label);display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
+  .sx #bList .s-project .s-ratio{min-width:0;gap:0 6px;flex-wrap:wrap}
+  .sx #bList .s-config{grid-template-columns:1fr 1fr}
+ }
 }
 .sx .s-project .s-tools{gap:8px}
 .sx .s-ratio{display:flex;white-space:nowrap;justify-content:space-between;gap:10px;min-width:88px;font-size:13px;color:var(--muted)}
@@ -143,7 +155,6 @@
 .sx .s-form-footer .tools{margin:0}
 @media(max-width:1080px){
  .sx .s-projects :is(th,td){font-size:13px;padding:10px 5px}
- .sx .s-projects :is(th,td):nth-child(7){display:none}
  .sx .s-split{grid-template-columns:1.6fr 1fr;gap:16px}
 }
 @media(max-width:900px){
@@ -163,7 +174,6 @@
  .sx .s-plot{grid-template-columns:0 18px minmax(0,1fr);gap:3px}
  .sx .s-y{visibility:hidden}.sx .s-boxes button{min-height:94px;font-size:11px}.sx .s-boxes button b{font-size:13px}
  .sx .s-boxes button strong{font-size:18px}
- .sx .s-projects :is(td):nth-child(7){display:flex}
  .sx .s-projects td:first-child .s-tools{align-items:flex-start;text-align:right}
  .sx .s-config{grid-template-columns:1fr}
  .sx .s-strip>div{max-width:100%}
