@@ -23,8 +23,8 @@ def scoring_settings(config):
     if "self" not in weights:
         weights = DEFAULT_WEIGHTS
     return {"weights": {key: float(weights[key]) for key in DEFAULT_WEIGHTS},
-            "min_other_raters": config["min_other_raters"],
-            "group_min": {g: config["group_min"].get(g, 1) for g in OTHERS},
+            "min_other_raters": config.get("min_other_raters", 1),
+            "group_min": {g: config.get("group_min", {}).get(g, 1) for g in OTHERS},
             "missing_groups": "normalize_available", "visibility": "suppress_derived"}
 
 

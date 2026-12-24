@@ -126,7 +126,7 @@ def identity(db, user):
         permissions += ["people.read", "projects.manage", "relations.review", "scores.manage",
                         "reports.grants", "reports.edit", "reports.review", "reports.confirm", "reports.send", "deliveries.retry"]
     if user.role == "admin":
-        permissions += ["organization.import", "people.role"]
+        permissions += ["organization.import", "people.role", "projects.correct", "scores.correct"]
     extra = {}
     if settings.dual:
         extra["oa"] = bool(db.scalar(assessment_scope(select(User.id).where(User.id == user.id))))

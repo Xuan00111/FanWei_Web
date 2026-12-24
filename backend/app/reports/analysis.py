@@ -11,6 +11,7 @@ from sqlalchemy import JSON, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.platform.auth import admin, current_user, staff
+from app.assessment.wording import custom_prompts, project_items, project_prompts
 from app.core.common import audit, get_or_404, require_project_staff
 from app.core.db import Base, database, identifier, timestamp
 from app.reports.development import Material
@@ -209,13 +210,15 @@ def evaluations(payload: EvaluationScope, response: Response, preview: bool = Tr
     banks = {b.id: b for b in db.scalars(select(QuestionBank).where(
         QuestionBank.id.in_({p.bank_id for p in projects.values()})))}
     rows = defaultdict(list)
-    query = (select(Task.project_id, Task.subject_id, User.name, User.department, EmployeeProfile.employee_no,
+    personal = custom_prompts(db, ids)
+    query = (select(Task.id, Task.project_id, Task.subject_id, User.name, User.department, EmployeeProfile.employee_no,
                     Task.relation, Task.disposition, Task.answers)
              .join(User, User.id == Task.subject_id).outerjoin(EmployeeProfile, EmployeeProfile.user_id == User.id)
              .where(*scope).order_by(Task.project_id, Task.subject_id, Task.relation, Task.id))
-    for pid, uid, name, department, number, relation, state, answers in db.execute(query):
+    for task, pid, uid, name, department, number, relation, state, answers in db.execute(query):
         rows[pid].append({"subject_id": uid, "subject": name, "department": department, "employee_no": number,
-                          "relation": relation, "disposition": state, "answers": answers})
+                          "relation": relation, "disposition": state, "answers": answers,
+                          **({"prompts": personal[task]} if task in personal else {})})
     if not rows:
         raise HTTPException(409, "当前范围暂无已提交的答卷")
     items = []
@@ -224,7 +227,8 @@ def evaluations(payload: EvaluationScope, response: Response, preview: bool = Tr
             continue
         project = projects[pid]
         bank = banks[project.bank_id]
-        questions = [{k: q.get(k) for k in ("id", "dimension", "kind", "prompt", "role_prompts")} for q in bank.items]
+        questions = [{k: q.get(k) for k in ("id", "dimension", "kind", "prompt", "role_prompts")}
+                     for q in project_items(bank.items, project_prompts(db, pid))]
         items.append({"project_id": pid, "project": project.name, "bank_id": bank.id,
                       "questions": questions, "responses": rows[pid]})
         audit(db, actor.id, "导出原始评价数据", pid, f"已提交答卷 {len(rows[pid])} 份")

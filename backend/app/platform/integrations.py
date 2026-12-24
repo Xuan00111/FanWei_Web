@@ -54,9 +54,9 @@ def link_to(page: str, key: str, *, project: str | None = None) -> str:
     return f"{settings.public_url.rstrip('/')}/?{urlencode(params)}"
 
 def write_report(score: dict, *, template_only=False) -> tuple[ReportText, str]:
-    basis = "加权" if score.get("weights") else "他评"
-    known = [(name, data.get("weighted", data["other"])) for name, data in score["dimensions"].items()
-             if data.get("weighted", data["other"]) is not None]
+    basis = "核定" if score.get("adjusted") else "加权" if score.get("weights") else "他评"
+    known = [(name, data.get("weighted", data.get("other"))) for name, data in score.get("dimensions", {}).items()
+             if data.get("weighted", data.get("other")) is not None]
     known.sort(key=lambda item: item[1], reverse=True)
     strengths = f"暂无可用的{basis}分数，暂不判断优势。"
     development = f"待有可用的{basis}分数后，再讨论发展重点。"
@@ -75,7 +75,7 @@ def write_report(score: dict, *, template_only=False) -> tuple[ReportText, str]:
             development = f"{lowest}得分相对较低（{low:.2f} 分），可选取近期工作事例复盘。"
     fallback = ReportText(
         summary=(f"本轮{basis}综合分为 {score['overall']:.2f} 分。"
-                 if score["overall"] is not None else f"暂无可用的{basis}综合分。"),
+                 if score.get("overall") is not None else f"暂无可用的{basis}综合分。"),
         strengths=strengths, development=development, actions=actions,
     )
     if template_only or not known or not (settings.ai_enabled and settings.ai_base_url and settings.ai_key and settings.ai_model):

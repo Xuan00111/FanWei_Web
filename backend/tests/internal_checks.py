@@ -539,6 +539,17 @@ class InternalChecks(unittest.TestCase):
             target="/tasks/"+task["id"]
             self.call(target+"/start",client=browser)
             self.call(target+"/answers",{"answers":{"q1":4},"submit":True},200,browser,"PUT")
+            edit = "/admin" + path + target
+            self.call(edit, client=browser, method="GET", status=403)
+            item = self.call(edit, method="GET")
+            patch_form = {k: item[k] for k in ("attempt", "version", "revision")}
+            self.call(edit, {**patch_form, "answers":{"q1":5}, "reason":"双入口问卷核对"}, method="PUT")
+            self.assertEqual(self.call(edit, method="GET")["answers"]["q1"], 5)
+            person = "/admin" + path + "/people/test-4"
+            version = self.call(person, method="GET")["version"]
+            self.call(person + "/scores", {"values":{"overall":4.5}, "version":version,
+                                           "reason":"双入口评分核对"}, method="PUT")
+            self.assertEqual(self.call(person, method="GET")["result"]["overall"], 4.5)
             self.manage("test-2","oa",numbers={"test-2":"T002"})
             self.assertEqual(hr.get("/api/auth/me").status_code,401)
             exchange("T002",200)

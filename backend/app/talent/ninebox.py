@@ -10,7 +10,8 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from app.platform.auth import current_user, staff
 from app.core.common import audit, get_or_404, is_staff, manages, require_project_staff
 from app.core.db import Base, database, identifier, timestamp
-from app.core.models import EmployeeProfile, Participant, Project, QuestionBank, Score, User
+from app.core.models import EmployeeProfile, Participant, Project, QuestionBank, User
+from app.scoring.runs import current_scores
 from app.talent.performance import TalentValue, Text, source_id, sources, year_of
 
 router = APIRouter(prefix="/talent/boxes", tags=["ninebox"])
@@ -161,9 +162,9 @@ def axis_data(db, axis, project, catalog):
     source = get_or_404(db, Project, pid)
     validate_model(db, axis, source)
     name = source.name
-    values = db.scalars(select(Score).where(Score.project_id == pid))
+    values = current_scores(db, source)
     label = "全部能力项均分" if axis.scope == "all" else axis.scope.split(":", 1)[1]
-    return f"{name} · 总分（加权） · {label}", {s.subject_id: weighted(s.result, axis.scope) for s in values}
+    return f"{name} · 总分（加权） · {label}", {uid: weighted(score, axis.scope) for uid, (score, _) in values.items()}
 
 
 def distribution(db, config, project, actor):

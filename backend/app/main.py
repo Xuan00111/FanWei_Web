@@ -13,6 +13,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.assessment import api as assessment, catalog
 from app.scoring import api as scoring
+from app.corrections import api as corrections
 from app.platform import auth, organization, officers, inbox, workspace, oa_login, oa_token, e9
 from app.platform.directory import has_demo_roster
 from app.reports import api as reports, analysis, development, grants, reader_plans, templates
@@ -80,7 +81,7 @@ async def lifespan(application: FastAPI):
 app = FastAPI(title="360° 测评系统 API", version="0.2.0", lifespan=lifespan,
     docs_url="/api/docs" if settings.demo else None, openapi_url="/api/openapi.json" if settings.demo else None)
 for module in (auth, organization, assessment, scoring, grants, workspace, development, templates,
-               reports, performance, ninebox, officers, catalog, inbox, reader_plans, analysis):
+               reports, performance, ninebox, officers, catalog, inbox, reader_plans, analysis, corrections):
     app.include_router(module.router, prefix="/api")
 
 if settings.internal:

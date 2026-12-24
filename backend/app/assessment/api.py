@@ -30,6 +30,8 @@ from app.assessment.workflow import (previous_return, ReturnScope, CompetencyMod
     notify_assignment, rule_summary, TASK_MESSAGES, task_notice)
 from app.assessment.policy import (scoring_rules, ActiveClock, BankRelease, StaffingDecision, SlotWindow, absent_groups, cancel_slot,
     central, check_pilot, deadline, expiry_map, tick, validate_candidates, validate_weights)
+from app.assessment.wording import ProjectWording, TaskWording, wording_for
+from app.corrections.records import CorrectionLog
 from app.scoring.review import assess_submission, correction_for
 from app.scoring.rules import check_review_items, fingerprint
 from app.core.receipts import Operation, RetryKey
@@ -434,7 +436,10 @@ def projects(db: Session = Depends(database), actor: User = Depends(current_user
     if overview and actor.role == "admin":
         managed = set(db.scalars(managed_projects(actor)))
         summary = overview_summaries(db)
-        return [project_view(db, row, actor) if row.id in managed else summary(row) for row in db.scalars(query)]
+        # read_only refers to the ordinary officer workflow. Cross-project
+        # corrections use an independent permission and separate write routes.
+        return [{**(project_view(db, row, actor) if row.id in managed else summary(row)), "can_correct": True}
+                for row in db.scalars(query)]
     if is_staff(actor):
         query = query.where(Project.id.in_(managed_projects(actor)))
     return [project_view(db, row, actor) for row in db.scalars(query)
@@ -453,6 +458,13 @@ def save_draft(db, actor, payload, project):
     if not creating and (project.status != "draft" or db.scalar(select(Task.id).where(Task.project_id == project.id))):
         raise HTTPException(409, "仅可编辑尚未指定评价人的项目草稿")
     require_bank(db, payload.bank_id)
+    if not creating and project.bank_id != payload.bank_id:
+        from app.scoring.adjustments import ManualScore
+        if db.scalar(select(ManualScore.subject_id).where(ManualScore.project_id == project.id).limit(1)):
+            raise HTTPException(409, "项目已保存人工分数，请先在问卷与评分中清除后再更换题本")
+        wording = db.get(ProjectWording, project.id)
+        if wording:
+            db.delete(wording)
     if not creating and payload.expected_rules_version is not None and payload.expected_rules_version != fingerprint(project.rules):
         raise HTTPException(409, "复核或计分规则已更新，请刷新后再编辑项目")
     bank = get_or_404(db, QuestionBank, payload.bank_id)
@@ -946,6 +958,9 @@ def replace_rater(project: str, subject: str, payload: ReplacementInput,
     if task.status == "pending":
         enqueue(db, f"cancel:{task.id}:{task.attempt}", "task_cancel", task.rater_id,
                 {"project_id": project, "task_id": task.id, "attempt": task.attempt})
+    individual = db.get(TaskWording, task.id)
+    if individual:
+        db.delete(individual)
     task.attempt += 1
     task.rater_id, task.status, task.disposition = payload.replacement, "pending", "pending"
     task.started_at = task.submitted_at = None
@@ -1602,7 +1617,7 @@ def task_detail(task: str, db: Session = Depends(database), actor: User = Depend
     if row.status == "submitted":
         return {**base, **answer_result(row), "writable": False, "items": [], "answers": {}}
     check_window(project, deadline(db, project, row))
-    items = [{**frequency_item(item), "prompt": item["role_prompts"].get(row.relation, item["prompt"])} for item in bank.items]
+    items = [frequency_item(item) for item in wording_for(db, row, bank.items)]
     correction = correction_for(db, row, items)
     items, answers = correction.form(items, row.answers)
     for item in items:
@@ -1685,12 +1700,13 @@ def record_answers(task: str, payload: WorkspaceAnswerInput, key: RetryKey = Non
         raise HTTPException(409, "任务轮次已变，请重新打开问卷")
     items = db.get(QuestionBank, project.bank_id).items
     correction = correction_for(db, row, items)
-    answers = correction.merge(payload.answers)
+    answers = correction.merge(payload.answers, row.answers)
     if row.status == "submitted":
         if payload.submit and answers == row.answers:
             return op.commit(answer_result(row))
         raise HTTPException(409, "答卷已提交")
-    if ((payload.revision is None and row.attempt > 1)
+    if ((payload.revision is None and (row.attempt > 1 or db.get(ProjectWording, project.id)
+            or db.scalar(select(CorrectionLog.id).where(CorrectionLog.task_id == row.id).limit(1))))
             or (payload.revision is not None and payload.revision != row.revision)):
         raise HTTPException(409, "答卷在其他页面更新过。请重新打开任务后继续。")
     check_window(project, deadline(db, project, row))

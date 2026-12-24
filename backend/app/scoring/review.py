@@ -62,13 +62,16 @@ class Correction:
         return ([item for item in items if item["id"] in allowed],
                 {key: value for key, value in draft.items() if key in allowed})
 
-    def merge(self, answers):
+    def merge(self, answers, retained=None):
         if not self.scope:
             return answers
         allowed = set(self.scope.question_ids)
         if answers.keys() - allowed:
             raise HTTPException(400, "只允许补填本次退回的主观题")
-        original = {k: v for k, v in self.archive.answers.items() if k not in allowed}
+        # An admin may have corrected a retained rating after a text-only return.
+        # Only the server-side draft can supersede the archive outside the return scope.
+        source = retained if retained and retained.keys() - allowed else self.archive.answers
+        original = {k: v for k, v in source.items() if k not in allowed}
         return {**original, **answers}
 
 

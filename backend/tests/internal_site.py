@@ -23,6 +23,21 @@ def people():
             ], 1)]
 
 
+def closed_project(db):
+    from app.core.models import Participant, Project, QuestionBank, Task
+    from app.core.schemas import Question, Rules
+
+    bank = QuestionBank(id="history-bank", name="内部复核题本", version=1,
+                        items=[Question(id="q1", dimension="协作", prompt="及时沟通").model_dump(mode="json")])
+    db.add(bank)
+    db.flush()
+    db.add(Project(id="history", name="历史项目核对", bank_id=bank.id, status="closed", rules=Rules().model_dump()))
+    db.flush()
+    db.add(Participant(project_id="history", subject_id="test-5", review="approved"))
+    db.add(Task(id="past", project_id="history", subject_id="test-5", rater_id="test-3",
+                relation="up", status="submitted", disposition="valid", answers={"q1": 3}))
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         port = int(sys.argv[1])
@@ -33,5 +48,6 @@ if __name__ == "__main__":
         _, purpose, code = bootstrap()
         with SessionLocal.begin() as db:
             consume(db, "test-1", code, purpose, os.environ.pop("INTERNAL_FIXTURE_SECRET"))
+            closed_project(db)
         serve(port, launch=False, stdin=True)
         engine.dispose()

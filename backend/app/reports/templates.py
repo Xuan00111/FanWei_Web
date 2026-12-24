@@ -84,7 +84,9 @@ def record(db, actor, row, source, start, section="all"):
 
 
 def original(db, row):
-    return db.scalar(select(Generation).where(Generation.report == row.id, Generation.section == "all"))
+    # Corrections establish a new restore point. Several can occur in the same second.
+    return db.scalar(select(Generation).where(Generation.report == row.id, Generation.section == "all")
+                     .order_by(Generation.snapshot["revision"].as_integer().desc().nulls_last()))
 
 
 def public_style(db, row):
