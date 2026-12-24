@@ -25,7 +25,7 @@ COOKIE = "sendex_internal_session" if settings.internal else "assessment_session
 
 def sha(value: str) -> str:
     prefix = "oa-jwt:" if settings.oa_jwt_enabled else ""
-    if settings.oa_token_enabled:
+    if settings.oa_token_enabled and not settings.internal:
         prefix = "oa-token:"
     return hashlib.sha256((prefix + value).encode()).hexdigest()
 
@@ -36,8 +36,9 @@ def current_user(request: Request, db: Session = Depends(database)) -> User:
     if user is None or not user.active:
         raise HTTPException(401, "请登录")
     if settings.internal:
-        from app.platform.accounts import usable
-        if not usable(db, user.id):
+        from app.platform.accounts import usable, oa_participants
+        if not usable(db, user.id) and not (settings.dual and db.scalar(
+                oa_participants().where(User.id == user.id))):
             raise HTTPException(401, "请重新登录")
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
@@ -81,7 +82,8 @@ def open_session(response: Response, db: Session, user: User):
 @router.get("/capabilities")
 def capabilities():
     if settings.internal:
-        return {"demo": False, "sso": False, "internal": True}
+        return {"demo": False, "sso": False, "internal": True,
+                **({"oa_push": settings.oa_e9_enabled} if settings.dual else {})}
     return {"demo": settings.demo, "sso": oa_login.ready(settings)}
 
 @router.get("/demo-users")

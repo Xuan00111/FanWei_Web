@@ -14,6 +14,8 @@ test('项目邮件发件选择、七类开关及提前天数独立保存',async(
     await expect(events).toHaveCount(7)
     await expect(sender).toHaveValue('company')
     await sender.selectOption('personal')
+    await page.locator('[name=return_channel]').selectOption('off')
+    await page.locator('[name=report_channel]').selectOption('inbox')
     await page.locator('[name=email_days]').fill('2，7,2')
     await events.first().check()
     await events.last().check()
@@ -30,6 +32,8 @@ test('项目邮件发件选择、七类开关及提前天数独立保存',async(
     await page.setViewportSize({width:390,height:844})
     await page.goto('/mobile.html?page=notify&project=P2026')
     await expect(sender).toHaveValue('personal')
+    await expect(page.locator('[name=return_channel]')).toHaveValue('off')
+    await expect(page.locator('[name=report_channel]')).toHaveValue('inbox')
     await expect(events.first()).toBeChecked()
     await sender.selectOption('company')
     await page.locator('#autoNotices [name=email_overdue]').uncheck()
@@ -39,6 +43,7 @@ test('项目邮件发件选择、七类开关及提前天数独立保存',async(
     await expect(sender).toHaveValue('company')
     await expect(page.locator('#autoNotices [name=email_overdue]')).not.toBeChecked()
   }finally{
-    await page.request.put(path,{data:{email_events:[],email_sender:'company',email_days:[7,2,1],...old}})
+    await page.request.put(path,{data:{email_events:[],email_sender:'company',email_days:[7,2,1],
+      return_channel:old.release_channel||'oa',report_channel:'oa',...old}})
   }
 })

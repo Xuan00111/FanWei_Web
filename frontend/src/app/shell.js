@@ -70,14 +70,14 @@ function logo(brand,white=false,compact=false) {
   if(!brand.logo)return logoHtml(height,white)
   return `<span class="brand-logo${white?' on-dark':''}"><img height="${compact?height:brand.height}" src="${e(brand.logo)}" alt="${e(brand.name)}"></span>`
 }
-async function login({root,brand,flags,accounts,mobile,query,ticket,user}) {
+async function login({root,brand,productName,flags,accounts,mobile,query,ticket,user}) {
   const target=new URLSearchParams()
   for(const key of ['page','id','project']) if(query.has(key)) target.set(key,query.get(key))
-  document.title='登录 · Sendex 360 · '+brand.name
+  document.title='登录 · '+productName+' · '+brand.name
   root.className='platform'
   if(flags.internal){
     const {internalLogin}=await import('../internal/login.js')
-    return internalLogin({root,brand,mark:logo(brand),mobile,target,ticket,user})
+    return internalLogin({root,brand,productName,mark:logo(brand),mobile,target,ticket,user})
   }
   if(!mobile){
     const {desktopLogin}=await import('../details/login.js')
@@ -103,21 +103,22 @@ function mine({user,accounts,flags}) {
   return card(e(user.name),`<p>${e(user.department)} · ${e(roles[user.role])}</p>`+
     tools(link('报告汇总','reports'),link('历史对比','history'),link('反馈与IDP','idp'),
       user.role==='manager'?link('下属测评结果','team'):'','<a href="./">电脑端</a>'))+
-    card('账号',tools(flags.internal && user.role==='admin'?link('账号管理','accounts'):'',
-      flags.internal?link('修改密码','password'):'',switcher(flags,accounts,user),b('退出登录','logout')))
+    card('账号',tools(flags.internal && user.role==='admin'?link('账号管理','accounts')+link('题本管理','qbank'):'',
+      flags.internal&&!user.oa?link('修改密码','password'):'',switcher(flags,accounts,user),b('退出登录','logout')))
 }
 function switcher(flags,accounts,user){
   return flags.demo?`<label class="role-switch">切换账号 <select id="switchUser">${options(accounts.map(u=>[u.id,u.name+'（'+roles[u.role]+'）']),user.id)}</select></label>`:''
 }
 export async function start(env){
-  const {user,brand,root,flags,accounts,mobile,query}=env
+  const {user,brand,productName,root,flags,accounts,mobile,query}=env
+  if(flags.internal) Object.assign(window.BRAND,{name:productName,defaultName:productName})
   if(!user||(flags.internal&&env.ticket))return login(env)
   const staff=['hr','admin'].includes(user.role)
   const admin=user.role==='admin'
   const id=query.get('id')||'',project=query.get('project')||''
   const page = flags.internal && admin && !query.get('page') ? 'accounts' : pageFor(query, user.role, mobile)
   const section = flags.internal && admin && page==='accounts' ? 'accounts'
-    : flags.internal && page==='password' ? 'password' : sectionFor(page, user.role, mobile)
+    : flags.internal && !user.oa && page==='password' ? 'password' : sectionFor(page, user.role, mobile)
   const labels={...names,...(staff?{reports:'报告管理',team:'部门/团队结果'}:{})}
   if (user.role === 'manager') labels.talent = '团队九宫格'
   if (!mobile && page === 'rules') labels.rules = '报告授权设置'
@@ -133,7 +134,11 @@ export async function start(env){
       ['数据与配置','export','import','talent','model','qbank','people'],
       ['系统','audit','settings']]:[])
   ]
-  if(flags.internal&&admin)groups[1].splice(1,0,'accounts')
+  if(flags.internal&&admin){
+    groups[1].splice(1,0,'accounts')
+    groups.push(['数据与配置','model','qbank'])
+  }
+  if(user.oa===false)groups[0]=groups[0].filter(key=>key!=='tasks')
   const guards=createLeaveGuards()
   function protect(event){if(!guards.allow()){event.preventDefault();event.returnValue=true}}
   window.addEventListener('beforeunload',protect)
@@ -144,7 +149,7 @@ export async function start(env){
     location.replace(location.pathname)
   }
   action('logout',()=>leave('/auth/logout'))
-  document.title=(Object.hasOwn(labels,page)?labels[page]:'工作台')+' · Sendex 360 · '+brand.name
+  document.title=(Object.hasOwn(labels,page)?labels[page]:'工作台')+' · '+productName+' · '+brand.name
   root.className='connected live'
   const tab=['inbox','me','reports','history','my-report','idp','team'].includes(page)?(page==='inbox'?'inbox':'me'):'tasks'
   if(section !== 'mobile')frame(env,{page:section ? page : 'unavailable',groups,labels,staff,role:roles[user.role],brand:logo(brand),switcher:switcher(flags,accounts,user)})

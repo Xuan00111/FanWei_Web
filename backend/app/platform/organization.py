@@ -51,6 +51,8 @@ def set_role(person: str, role: Role, db: Session = Depends(database), actor: Us
         raise HTTPException(409, "角色已变化，请刷新后重试")
     if account.id == actor.id and role != "admin":
         raise HTTPException(400, "当前管理员不能移除自己的管理权限")
+    if settings.dual and role == "admin" and db.get(accounts.OAMember, person):
+        raise HTTPException(409, "OA 参评人员不能设为超级管理员，可设为测评管理员")
     previous = account.role
     if previous != role:
         if settings.internal:
@@ -174,7 +176,8 @@ def delivery_list(project: str | None = None, event: str | None = None, batch_id
              **({"email_event": mail.TITLES.get(row.payload["event"]),
                  "email_sender": "公司邮箱" if row.payload["sender"] == "company" else "HR 邮箱"}
                 if row.kind == "email" else {}),
-             "channels": row.payload.get("channels") or [row.payload.get("channel", "oa")]}
+             "channels": ["oa"] if row.payload.get("channel") == "oa_only" else
+                         [row.payload["channel"]] if row.payload.get("channel") else row.payload.get("channels") or ["oa"]}
             for row, pid, attempt_no in rows]
 
 

@@ -16,13 +16,14 @@ from app.core.common import managed_projects, project_staff, reviewers
 from app.core.models import ProjectOfficer
 from app.assessment.workflow import ReminderWindow, notification_policy
 from app.core.config import settings
+from app.platform.directory import can_participate
 from app.demo.prototype import PROGRESS_PREFIX, nomination_scope, survey_project
 from app.reports.reader_rules import ReaderRule, preset, save_preset, freeze_granted
 from app.core.common import audit, get_or_404, is_staff, locked_project, manages, participants
 from app.core.db import SessionLocal, database, timestamp, identifier
 from app.platform.delivery import cancel_pending_tasks, enqueue, finish_relations
 from app.platform.integrations import link_to
-from app.platform.notice_text import notice_text
+from app.platform.notice_text import assignment_text
 from app.core.models import AnswerArchive, EmployeeProfile, Score, Delivery, Participant, Project, QuestionBank, Task, User
 from app.platform import mail
 from app.assessment.workflow import (previous_return, ReturnScope, CompetencyModel, ReplacedAttempt, GROUPS, ProjectSetup, QuestionBankSettings, RelationshipException, ReminderSchedule, AssignmentSchedule, direct_manager, issue_tasks,
@@ -32,7 +33,7 @@ from app.assessment.policy import (scoring_rules, ActiveClock, BankRelease, Staf
 from app.scoring.review import assess_submission, correction_for
 from app.scoring.rules import check_review_items, fingerprint
 from app.core.receipts import Operation, RetryKey
-from app.platform.directory import DirectoryEntry, Publication, roster, candidates, eligible_ids, page, permitted, prototype_directory
+from app.platform.directory import DirectoryEntry, Publication, roster, candidates, assignments_allowed, page, permitted, prototype_directory
 from app.core.schemas import FREQUENCY_LABELS, Question, Rules, Relation, AnswerInput, Assignment, BankInput, PolicyInput, ProjectInput, RelationInput, to_timestamp
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,14 @@ async def reminder_lifespan(_):
 router = APIRouter(tags=["assessments"], lifespan=reminder_lifespan)
 
 class NoticeInput(BaseModel):
+    launch: str = Field(default="", max_length=500)
+    launch_title: str = Field(default="", max_length=80)
+    anomaly: str = Field(default="", max_length=500)
+    anomaly_title: str = Field(default="", max_length=80)
+    return_message: str = Field(default="", max_length=500)
+    return_title: str = Field(default="", max_length=80)
+    reminder_self: str = Field(default="", max_length=500)
+    report_other: str = Field(default="", max_length=500)
     task: str = Field(default="", max_length=500)
     task_up: str = Field(default="", max_length=500)
     task_down: str = Field(default="", max_length=500)
@@ -93,7 +102,7 @@ def policy_version(db, project):
     manual = sorted(p.subject_id for p in participants(db, project.id) if p.manual_only)
     return fingerprint([project.send_mode, project.open_at, manual, preset(db, project.id)])
 
-AutoChannel = Literal["off", "inbox", "oa"]
+AutoChannel = Literal["off", "inbox", "oa", "oa_only"]
 
 
 class ReminderScheduleInput(BaseModel):
@@ -103,6 +112,8 @@ class ReminderScheduleInput(BaseModel):
     email_overdue: bool = True
     launch_channel: AutoChannel = "oa"
     release_channel: AutoChannel = "oa"
+    return_channel: AutoChannel = "oa"
+    report_channel: AutoChannel = "oa"
     anomaly_channel: AutoChannel = "oa"
     assignment_channel: AutoChannel = "oa"
     answer_channel: AutoChannel = "oa"
@@ -112,6 +123,7 @@ class ReminderScheduleInput(BaseModel):
     local_hour: StrictInt | None = Field(default=None, ge=0, le=23)
     assignment_daily: bool | None = None
     answers_daily: bool | None = None
+    answers_overdue: bool = False
     days_before: list[StrictInt] = Field(default_factory=list, max_length=10)
     assignment_days_before: list[StrictInt] | None = Field(default=None, max_length=10)
 
@@ -382,12 +394,47 @@ def visible_project(db, row, actor):
         return project_staff(db, actor, row.id)
     return any(p.subject_id == actor.id or manages(db, actor, p.subject_id) for p in participants(db, row.id))
 
+def overview_summaries(db):
+    """Only aggregate data for the admin overview. No individual tasks or roster snapshots."""
+    staff_names = defaultdict(list)
+    for pid, name in db.execute(select(ProjectOfficer.project_id, User.name)
+                                .join(User, User.id == ProjectOfficer.user_id)
+                                .where(User.active.is_(True)).order_by(User.id)):
+        staff_names[pid].append(name)
+    totals = select(Participant.project_id, func.count(),
+                    func.count().filter(Participant.review.in_(("ready", "approved"))),
+                    func.count().filter(Participant.review == "ready")).group_by(Participant.project_id)
+    people = {pid: (total, ready, waiting) for pid, total, ready, waiting in db.execute(totals)}
+    issued = (select(Task.project_id, func.count(), func.count().filter(Task.status == "submitted"))
+              .join(Participant, (Participant.project_id == Task.project_id) &
+                    (Participant.subject_id == Task.subject_id))
+              .where(Participant.review == "approved").group_by(Task.project_id))
+    tasks = {pid: (assigned, submitted) for pid, assigned, submitted in db.execute(issued)}
+    published = dict(db.execute(select(Publication.project_id, Publication.captured_at)).all())
+
+    def summary(row):
+        total, ready, waiting = people.get(row.id, (0, 0, 0))
+        assigned, submitted = tasks.get(row.id, (0, 0))
+        return {"id": row.id, "name": row.name, "status": row.status, "read_only": True,
+                "bank_id": row.bank_id, "send_mode": row.send_mode, "published_at": published.get(row.id),
+                "start_at": row.start_at, "end_at": row.end_at, "participant_count": total,
+                "rules": {k: row.rules[k] for k in ("year", "weights", "no_down_weights", "central_release")
+                          if k in row.rules},
+                "summary": {"staff": staff_names[row.id], "assigned": assigned, "submitted": submitted,
+                            "relations_ready": ready, "all_waiting": total > 0 and waiting == total}}
+    return summary
+
+
 @router.get("/projects")
-def projects(db: Session = Depends(database), actor: User = Depends(current_user)):
+def projects(db: Session = Depends(database), actor: User = Depends(current_user), overview: bool = False):
     query = select(Project).order_by(Project.name, Project.id)
     if prototype_directory(db):
         query = query.order_by(None).order_by((Project.status == "active").desc(), Project.start_at.desc(),
                                                Project.name, Project.id)
+    if overview and actor.role == "admin":
+        managed = set(db.scalars(managed_projects(actor)))
+        summary = overview_summaries(db)
+        return [project_view(db, row, actor) if row.id in managed else summary(row) for row in db.scalars(query)]
     if is_staff(actor):
         query = query.where(Project.id.in_(managed_projects(actor)))
     return [project_view(db, row, actor) for row in db.scalars(query)
@@ -412,6 +459,10 @@ def save_draft(db, actor, payload, project):
     check_review_items(bank.items, payload.rules.blank_subjective_ids)
     ids = set(payload.participants)
     active = set(db.scalars(select(User.id).where(User.active.is_(True), User.id.in_(ids))))
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        if ids - set(db.scalars(oa_participants())):
+            raise HTTPException(400, "仅可选择已核准 OA 登录的在职参评人员")
     if active != ids or not payload.name.strip():
         raise HTTPException(400, "请填写项目名称并选择在职人员")
     rules = payload.rules
@@ -502,7 +553,7 @@ def publication_plan(db, row, actor):
             reason = "被评人账号未激活或已停用"
         elif manager.role not in {"manager", "hr", "admin"}:
             reason = "直属上级账号角色没有指定权限"
-        elif central(row) and not all(permitted(directory, user.id, manager.id, viewer)
+        elif central(row) and not all(permitted(directory, user.id, manager.id, viewer, "up")
                                       for viewer in (manager.id, actor.id)):
             reason = "直属上级不在可选范围内，请核对部门及汇报关系"
         else:
@@ -539,9 +590,10 @@ def publish_project(project: str, key: RetryKey = None, db: Session = Depends(da
         mail.queue(db, row, "launch", manager.id, person.subject_id, subject=person.subject_id, policy=policy)
         if launch == "off":
             continue
+        title, message = assignment_text(row, manager.name, name, assignment_due,
+            link_to("todo", person.subject_id, project=project), mail.assignment_limits(row))
         notify_assignment(db, row, person.subject_id, manager, f"assignment:{project}:{person.subject_id}",
-            f"{manager.name}，您好！请在 {assignment_due} 前为{name}指定《{row.name}》的评价人。"
-            f"{mail.assignment_limits(row)}", channel=launch)
+                          message, title=title, channel=launch)
     waiting = len(invitations) if launch != "off" or "launch" in policy.get("email_events", []) else 0
     row.status = "active"
     audit(db, actor.id, "发布测评项目", project, f"已排队 {waiting} 条指定待办")
@@ -623,7 +675,9 @@ def apply_schedule(db, config, payload, actor):
     if extra:
         old = db.get(ReminderWindow, project)
         window = {**(old.config if old else {}), **extra}
-        if (window.get("assignment_daily") or window.get("answers_daily")) and (not config.end_at or config.status == "closed"):
+        if (not config.end_at or config.status == "closed") and any(
+                window.get(key) and not (old and old.config.get(key))
+                for key in ("assignment_daily", "answers_daily", "answers_overdue")):
             raise HTTPException(409, "自动提醒需要未关闭且已设置截止时间的项目")
         db.merge(ReminderWindow(project_id=project, config=window))
         changed.update(window)
@@ -634,7 +688,8 @@ def apply_schedule(db, config, payload, actor):
         days = sorted(set(values), reverse=True)
         if any(day < 1 or day > 30 for day in days):
             raise HTTPException(400, "提醒天数须在 1–30 天之间")
-        if days and (not config.end_at or config.status == "closed"):
+        if days and (not config.end_at or config.status == "closed") and (
+                not (previous := db.get(model, project)) or previous.days_before != days):
             raise HTTPException(409, "自动提醒需要未关闭且已设置截止时间的项目")
         db.merge(model(project_id=project, days_before=days))
         changed[name] = days
@@ -783,8 +838,8 @@ def assign(project: str, subject: str, payload: WorkspaceRelationInput, submit: 
     ids = {a.rater_id for a in assignments}
     if len(ids) != len(assignments) or subject not in ids or any((a.rater_id == subject) != (a.relation == "self") for a in assignments):
         raise HTTPException(400, "评价人不可重复，且须包含被评人本人的自评")
-    if not ids.issubset(eligible_ids(db, project, subject, actor)):
-        raise HTTPException(403, "名单含停用、跨部门或不在发布范围内的人员，请重新选择")
+    if not assignments_allowed(db, project, subject, actor, assignments):
+        raise HTTPException(403, "名单中有人员已停用、评价关系不符或不在发布范围内，请重新选择")
     if [a.rater_id for a in assignments if a.relation == "up"] != [actor.id]:
         raise HTTPException(400, "直属上级不可更换")
     if len(ids) > config.rules.get("max_raters", 25):
@@ -869,17 +924,18 @@ def replace_rater(project: str, subject: str, payload: ReplacementInput,
     person = get_or_404(db, Participant, (project, subject))
     if person.review != "approved" or db.get(Score, (project, subject)):
         raise HTTPException(409, "仅可更换已发放、未计分的评价人")
-    if payload.replacement not in eligible_ids(db, project, subject, actor):
-        raise HTTPException(403, "接替人不在当前可选范围内")
     tasks = {t.rater_id: t for t in group_tasks(db, project, subject)}
     task = tasks.get(payload.previous)
     if not task or task.revision != payload.revision:
         raise HTTPException(409, "任务已变更，请刷新后重新确认")
+    replacement = Assignment(rater_id=payload.replacement, relation=task.relation)
+    if not assignments_allowed(db, project, subject, actor, [replacement]):
+        raise HTTPException(403, "接替人不在当前评价关系的可选范围内")
     check_window(config, deadline(db, config, task))
     if (task.relation not in {"peer", "down"} or payload.replacement in tasks
             or not get_or_404(db, User, payload.replacement).active):
         raise HTTPException(400, "仅可将平级或下属更换为尚未参与的在职人员")
-    validate_candidates(db, config, subject, [Assignment(rater_id=payload.replacement, relation=task.relation)])
+    validate_candidates(db, config, subject, [replacement])
     if central(config) and not payload.reason.strip():
         raise HTTPException(400, "请说明换人原因")
     snapshot = {key: getattr(task, key) for key in ("status", "answers", "flags", "disposition",
@@ -927,7 +983,7 @@ def review_relationships(project: str, subject: str, decision: str, payload: Rev
     row.review = "approved" if decision == "approve" else "returned"
     if decision == "approve":
         tasks = group_tasks(db, project, subject)
-        if not tasks or not {t.rater_id for t in tasks}.issubset(eligible_ids(db, project, subject, actor)):
+        if not tasks or not assignments_allowed(db, project, subject, actor, tasks):
             raise HTTPException(409, "名单已变动，请退回后重新指定")
         manager = direct_manager(db, subject)
         if (not manager or [t.rater_id for t in tasks if t.relation == "up"] != [manager.id]
@@ -969,7 +1025,7 @@ def issue_project(project: str, key: RetryKey = None, db: Session = Depends(data
         tasks = group_tasks(db, project, p.subject_id)
         if not tasks:
             raise HTTPException(409, "名单为空，无法发卷")
-        if not {task.rater_id for task in tasks}.issubset(eligible_ids(db, project, p.subject_id, actor)):
+        if not assignments_allowed(db, project, p.subject_id, actor, tasks):
             raise HTTPException(409, "候选范围已变化，请退回并核对名单")
         validate_candidates(db, config, p.subject_id, tasks)
         missing = absent_groups(config, tasks)
@@ -1078,6 +1134,8 @@ def my_workspace(db: Session = Depends(database), actor: User = Depends(current_
             reminders.setdefault((payload.get("project_id"), payload.get("subject_id")), created)
         for a in assignments:
             a["reminded_at"] = reminders.get((a["project_id"], a["subject_id"]))
+    if not can_participate(db, actor.id):
+        progress, assignments, managed = [], [], []
     workspace = {"progress": progress, "assignments": assignments, "managed": managed}
     if is_staff(actor):
         alerts = db.execute(select(Project.id, Project.name, func.count(Task.id)).join(Task)
@@ -1137,6 +1195,9 @@ def reminder_due(end, now, advance, window):
 def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, delivery=None, daily=None):
     query = select(Task, User.name).join(User, User.id == Task.subject_id).where(
         Task.project_id == row.id, Task.status == "pending", Task.subject_id.in_(approved))
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        query = query.where(Task.rater_id.in_(oa_participants()), Task.subject_id.in_(oa_participants()))
     if task_id is not None:
         query = query.where(Task.id == task_id)
     policy = notification_policy(db, row.id)
@@ -1145,17 +1206,20 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
             return 0, 0
         if policy.get("answer_relations"):
             query = query.where(Task.relation.in_(policy["answer_relations"]))
-        if policy.get("answer_channel") == "inbox":
-            delivery = {"channel": "inbox"}
+        if policy.get("answer_channel") in ("inbox", "oa_only"):
+            delivery = {"channel": policy["answer_channel"]}
     batch = identifier()
     queued, skipped = 0, 0
     extensions = expiry_map(db, row)
     now = datetime.now(timezone.utc)
     for task, subject_name in db.execute(query.order_by(Task.id)):
         end = max(row.end_at or "", extensions.get(task.id, ""))
-        if end and datetime.fromisoformat(end) <= now:
+        overdue = bool(end and datetime.fromisoformat(end) <= now)
+        if overdue and not (daily and policy.get("answers_overdue")):
             if task_id:
                 raise HTTPException(409, "该任务已截止")
+            continue
+        if daily and not overdue and not policy.get("answers_daily"):
             continue
         if scheduled_day and not reminder_due(end, now, scheduled_day, policy):
             continue
@@ -1178,7 +1242,12 @@ def queue_answer_reminders(db, row, approved, task_id=None, scheduled_day=None, 
             queued += int(emailed)
             skipped += int(not emailed)
             continue
-        notice = task_notice(row, task, subject_name, end, reminder=True)
+        if overdue:
+            notice = {"overdue": True, "title": f"【{row.name}】作答已逾期",
+                      "message": f"您对{subject_name}的评价已截止，尚未提交。请联系测评管理员确认补交安排。",
+                      "url": link_to("tasks", "")}
+        else:
+            notice = task_notice(row, task, subject_name, end, reminder=True, db=db)
         if note := (delivery or {}).get("note"):
             notice["message"] += "\n" + note
         enqueue(db, key, "task_reminder", task.rater_id, {
@@ -1229,7 +1298,7 @@ def apply_scheduled_reminders():
                             for p in participants(db, project_id) if p.review in {"draft", "returned"})
                 if count:
                     audit(db, "system", "每日指定提醒", project_id, str(count))
-            if started and window.get("answers_daily"):
+            if started and (window.get("answers_daily") or window.get("answers_overdue")):
                 approved = {p.subject_id for p in participants(db, project_id) if p.review == "approved"}
                 count, _ = queue_answer_reminders(db, project, approved, daily=day_key)
                 if count:
@@ -1279,11 +1348,10 @@ def assignment_job(db, row, person, expected=None, day=None, channels=None):
     gaps = rule_summary(row, editable_assignments(db, row.id, subject.id))["shortages"]
     group_name = {"up": "上级", "peer": "平级", "down": "下属", "self": "自评"}
     missing = "、".join(f"{group_name[k]}还差 {count} 人" for k, count in gaps.items())
-    title, template = notice_text(row, "assignment", row.notice_templates.get("assignment_reminder", "").strip(),
-        subject=subject.name, end=row.end_at, 截止日期=mail.assignment_deadline(db, row), 上级姓名=manager.name, 下属姓名=subject.name,
-        指定链接=link_to("todo", subject.id, project=row.id))
+    title, template = assignment_text(row, manager.name, subject.name, mail.assignment_deadline(db, row),
+        link_to("todo", subject.id, project=row.id), mail.assignment_limits(row), reminder=True)
     notify_assignment(db, row, subject.id, manager, key,
-        "\n".join(filter(None, (f"请为{subject.name}指定评价人。", missing, template))),
+        "\n".join(filter(None, (template, missing))),
         title=title, channel=channel)
     return "queued"
 
@@ -1439,6 +1507,11 @@ def reopen_collection(project: str, payload: ReopenInput, key: RetryKey = None,
     approved = {p.subject_id for p in participants(db, project) if p.review == "approved"}
     tasks = list(db.scalars(select(Task).where(Task.project_id == project, Task.status == "pending",
                                                Task.subject_id.in_(approved))))
+    if settings.dual:
+        members = {p.subject_id for p in participants(db, project)}
+        members.update(db.scalars(select(Task.rater_id).where(Task.project_id == project)))
+        if not can_participate(db, *members):
+            raise HTTPException(409, "有参评人员已转为独立账号或已停用，请先核对 OA 参评资格")
     old_end = row.end_at
     row.end_at, row.status = end, "active"
     # Closed reminders have cancellation receipts. A new attempt gives the invitation
@@ -1475,6 +1548,10 @@ def tasks(db: Session = Depends(database), actor: User = Depends(current_user)):
     rows = db.scalars(select(Task).join(Participant, (Task.project_id == Participant.project_id) &
         (Task.subject_id == Participant.subject_id)).where(Task.rater_id == actor.id,
         Participant.review == "approved")).all()
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        allowed = set(db.scalars(oa_participants().where(User.id.in_({actor.id, *(t.subject_id for t in rows)}))))
+        rows = [t for t in rows if actor.id in allowed and t.subject_id in allowed]
     # Show the most recent reminder only on a live task of the same round. OA delivery is separate.
     now = timestamp()
     pending = {(t.id, t.attempt) for t in rows if t.status == "pending"}
@@ -1503,6 +1580,8 @@ def tasks(db: Session = Depends(database), actor: User = Depends(current_user)):
 
 def own_task(db, id, actor):
     row = get_or_404(db, Task, id)
+    if not can_participate(db, actor.id, row.subject_id):
+        raise HTTPException(403, "评价人和被评人均须核准 OA 身份")
     if row.rater_id != actor.id or db.get(Participant, (row.project_id, row.subject_id)).review != "approved":
         raise HTTPException(404, "任务不存在")
     return row

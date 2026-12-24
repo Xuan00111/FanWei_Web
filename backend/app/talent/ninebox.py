@@ -182,9 +182,12 @@ def distribution(db, config, project, actor):
     ylabel, ys = axis_data(db, config.y, project, catalog)
     rows = []
     allowed = set(db.scalars(select(Participant.subject_id).where(Participant.project_id == project.id)))
-    people = select(User, EmployeeProfile).outerjoin(EmployeeProfile).where(
-        User.active.is_(True), User.role.not_in(["admin", "hr"])).order_by(User.name)
-    for user, profile in db.execute(people):
+    from app.core.config import settings
+    people = select(User, EmployeeProfile).outerjoin(EmployeeProfile).where(User.active.is_(True)).order_by(User.name)
+    if not settings.dual:
+        people = people.where(User.role.not_in(["admin", "hr"]))
+    from app.platform.directory import assessment_scope
+    for user, profile in db.execute(assessment_scope(people)):
         if not manages(db, actor, user.id):
             continue
         level = profile.level if profile else None

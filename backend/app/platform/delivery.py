@@ -9,17 +9,24 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.core.common import locked_project, project_staff, reviewers
-from app.core.config import settings
 from app.reports import grants
 from app.reports import reader_plans
 from app.core.db import SessionLocal, timestamp, identifier
 from app.platform.integrations import deliver, link_to
-from app.platform.notice_text import notice_text
+from app.platform.notice_text import report_text
 from app.core.models import Delivery, Participant, Project, Report, Task, User
 
+def _internal_e9_recipient(db, kind, recipient):
+    from app.platform.directory import can_participate
+    return (settings.dual and settings.oa_e9_enabled and kind in e9.EVENTS
+            and can_participate(db, recipient))
+
+
 def _enqueue_once(db, key, kind, recipient, payload):
-    if settings.internal and kind != "email" and payload.get("channel") != "off":
-        payload = {**payload, "channel": "inbox"}
+    if (settings.internal and kind != "email" and payload.get("channel") != "off"
+            and (payload.get("channel") == "inbox" or not _internal_e9_recipient(db, kind, recipient))):
+        channel = "off" if payload.get("channel") == "oa_only" else "inbox"
+        payload = {**payload, "channel": channel, "channels": [channel]}
     if db.get(Delivery, key) is not None:
         return False
     try:
@@ -44,6 +51,11 @@ def review_pending(task):
 def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
     if kind in {"task_cancel", "task_complete"}:
         original = db.get(Delivery, f"task:{payload['task_id']}:{payload['attempt']}")
+        if original and kind == "task_cancel" and original.status == "queued" and not original.attempts:
+            project = db.get(Project, payload["project_id"])
+            if project and project.start_at and project.start_at > timestamp():
+                original.status = "skipped"
+                payload = {**payload, "channel": "off"}
         if original and original.payload.get("channel") in {"inbox", "off"}:
             payload = {**payload, "channel": "inbox"}
     if not _enqueue_once(db, key, kind, recipient, payload) or kind != "task_complete":
@@ -63,22 +75,26 @@ def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
             continue
         _enqueue_once(db, f"anomaly:{task.id}:{task.attempt}:{uid}", "anomaly_review", uid, {
             "project_id": task.project_id, "task_id": task.id, "attempt": task.attempt,
-            **({"channel": "inbox"} if channel == "inbox" else {}),
+            **({"channel": channel} if channel != "oa" else {}),
             "url": link_to("scores", task.id, project=task.project_id),
         })
 
 
 def notify_report(db, project, report, grant, batch, mode):
+    from app.assessment.workflow import notification_policy
+    policy = notification_policy(db, project.id)
+    channel = policy.get("report_channel", "oa")
     # Each activation has a distinct identity. A retry reuses the stored job.
     grant.notification_id = f"report:{report.id}:{identifier()}"
     url = link_to("my-report", report.id)
-    title, message = notice_text(project, "report", project.notice_templates.get("report", ""),
-        subject=db.get(User, report.subject_id).name, end=project.end_at, 报告链接=url,
-        读者姓名=db.get(User, grant.recipient_id).name)
-    mail.queue(db, project, "report", grant.recipient_id, grant.notification_id, report=report, batch=batch)
+    title, message = report_text(db, project, report, db.get(User, grant.recipient_id), url)
+    emailed = mail.queue(db, project, "report", grant.recipient_id, grant.notification_id,
+                         report=report, batch=batch, policy=policy)
     enqueue(db, grant.notification_id, "report_release", grant.recipient_id, {
         "batch_id": batch, "project_id": project.id, "report_id": report.id, "version": report.version,
+        **({"channel": channel} if channel != "oa" else {}),
         **({"title": title} if title else {}), "mode": mode, "message": message, "url": url})
+    return channel != "off" or emailed
 
 
 def release(db, project, report, actor, mode, batch_id=None, expected_grants=None):
@@ -105,11 +121,13 @@ def release(db, project, report, actor, mode, batch_id=None, expected_grants=Non
     grants.advance(db, report, audience_version)
     report.status, report.published_at = "published", timestamp()
     batch = batch_id or identifier()
+    notified = 0
     for grant in pending:
         grant.status = "active"
-        notify_report(db, project, report, grant, batch, mode)
-        grants.log(db, actor, report, "报告开放并排队通知", grant.recipient_id, result=mode)
-    return {"status": "queued", "authorized_count": len(pending), "notification_count": len(pending)}
+        queued = notify_report(db, project, report, grant, batch, mode)
+        notified += int(queued)
+        grants.log(db, actor, report, "报告开放并排队通知" if queued else "报告开放（通知已停用）", grant.recipient_id, result=mode)
+    return {"status": "queued", "authorized_count": len(pending), "notification_count": notified}
 
 
 def auto_release(db: Session, project: Project):
@@ -155,10 +173,25 @@ def pending_reminder(db, recipient, payload):
     attempts = payload.get("attempts", {})
     tasks = db.scalars(select(Task).where(Task.id.in_(payload["task_ids"]), Task.project_id == project.id,
                                            Task.rater_id == recipient, Task.status == "pending").order_by(Task.id))
+    from app.platform.directory import can_participate
+    def relevant(task):
+        if not can_participate(db, recipient, task.subject_id):
+            return False
+        end = deadline(db, project, task)
+        if not payload.get("overdue"):
+            return not end or end > now
+        from app.assessment.workflow import notification_policy
+        policy = notification_policy(db, project.id)
+        person = db.get(Participant, (project.id, task.subject_id))
+        return (end and end <= now and person and person.review == "approved"
+                and policy.get("answers_overdue") and policy.get("answer_channel") != "off")
+
     ids = [t.id for t in tasks if t.attempt == attempts.get(t.id, payload.get("attempt", 1))
-           and (not (end := deadline(db, project, t)) or end > now)]
+           and relevant(t)]
     if not ids:
         return None
+    if payload.get("overdue"):
+        return payload
     current = {**payload, "task_ids": ids, "task_id": ids[0], "url": link_to("survey", ids[0])}
     if attempts:
         current["attempts"] = {key: attempts[key] for key in ids if key in attempts}
@@ -171,6 +204,7 @@ def current_payload(db, job):
     Completion and cancellation belong to the original attempt even when a
     replacement or a later submission already exists.
     """
+    from app.platform.directory import can_participate
     payload = job.payload
     if job.kind == "email":
         return payload if mail.active(db, job) else None
@@ -181,6 +215,8 @@ def current_payload(db, job):
         grant = db.get(grants.Grant, (report.id, job.recipient_id))
         return payload if grant.notification_id == job.id else None
     if job.kind == "relation_assignment":
+        if not can_participate(db, job.recipient_id, payload["subject_id"]):
+            return None
         manager = db.get(User, job.recipient_id)
         subject = db.get(User, payload["subject_id"])
         project = db.get(Project, payload["project_id"])
@@ -214,9 +250,22 @@ def current_payload(db, job):
             return None
         # Never forward questionnaire contents or review notes to OA.
         return {k: payload[k] for k in ("project_id", "task_id", "attempt", "url")}
+    if not can_participate(db, user.id, task.subject_id):
+        return None
     if (task.rater_id != user.id or task.status != "pending"
             or db.get(Delivery, f"cancel:{task.id}:{task.attempt}")):
         return None
+    from app.assessment.policy import deadline
+    project = db.get(Project, task.project_id)
+    now = timestamp()
+    if not project or project.status != "active" or (project.start_at and project.start_at > now):
+        return None
+    # Expiry of issued OA tasks is handled by the existing cancel event. A deferred
+    # invitation must not be released if the worker missed the whole survey window.
+    if project.start_at and job.created_at < project.start_at:
+        end = deadline(db, project, task)
+        if end and end <= now:
+            return None
     return payload
 
 
@@ -234,8 +283,14 @@ def cycle_once():
         (Delivery.status == "queued") & (Delivery.lease_until.is_(None) | (Delivery.lease_until <= now)),
         (Delivery.status == "sending") & (Delivery.lease_until < now),
     )
+    # Keep early invitations queued without consuming attempts or blocking other projects.
+    invitation = (Delivery.kind == "task_create") | (
+        (Delivery.kind == "email") & Delivery.payload["event"].as_string().in_(("release", "return")))
+    waiting = select(Project.id).where(Project.id == Delivery.payload["project_id"].as_string(),
+                                       Project.status == "active", Project.start_at > now).exists()
     with SessionLocal() as db:
-        keys = list(db.scalars(select(Delivery.id).where(ready).order_by(Delivery.created_at).limit(20)))
+        keys = list(db.scalars(select(Delivery.id).where(ready, ~(invitation & waiting))
+                               .order_by(Delivery.created_at).limit(20)))
     for key in keys:
         lease = (datetime.now(timezone.utc) + timedelta(seconds=45)).isoformat(timespec="seconds")
         with SessionLocal.begin() as db:
@@ -261,6 +316,15 @@ def cycle_once():
                     job.status, job.lease_until, job.error = "failed", None, str(exc)
                     continue
             inbox_only = job.payload.get("channel") == "inbox"
+            # A queued message can outlive an OA approval or a configuration change.
+            if (settings.internal and kind != "email" and not inbox_only
+                    and not _internal_e9_recipient(db, kind, recipient)):
+                if job.payload.get("channel") == "oa_only":
+                    job.status, job.lease_until, job.error = "skipped", None, None
+                    job.attempts -= 1
+                    continue
+                job.payload = {**job.payload, "channel": "inbox", "channels": ["inbox"]}
+                inbox_only = True
             payload = envelope if kind == "email" else current_payload(db, job)
             native = settings.oa_e9_enabled and kind != "email" and not inbox_only
             if native and kind not in e9.EVENTS:

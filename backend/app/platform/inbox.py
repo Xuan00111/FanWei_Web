@@ -29,7 +29,8 @@ class ReadInput(BaseModel):
 
 
 def message(db, actor, job):
-    if not job or job.recipient_id != actor.id or job.kind not in TITLES or job.status == "skipped":
+    if (not job or job.recipient_id != actor.id or job.kind not in TITLES or job.status == "skipped"
+            or job.payload.get("channel") == "oa_only"):
         return None
     payload = current_payload(db, job)
     if not payload:
@@ -69,13 +70,20 @@ def message(db, actor, job):
             page = "rel-hr"
     elif kind == "anomaly_review":
         page, key = "scores", payload["task_id"]
+        # Only the authorized HR inbox receives the review text. OA keeps the minimal payload.
+        from app.platform.notice_text import review_text
+        task = db.get(Task, key)
+        title, text = review_text(project, actor.name, db.get(User, task.rater_id).name, payload["url"])
+        payload = {**payload, "title": title, "message": text}
     elif kind == "report_release":
         page, key = "my-report", payload["report_id"]
     elif kind == "notice":
         page = "tasks"
+    elif kind == "task_reminder" and payload.get("overdue"):
+        page, key = "tasks", ""
     return {"id": job.id, "created_at": job.created_at, "title": payload.get("title") or TITLES[kind], "project": project.name,
             "message": payload.get("message", ""), "page": page, "target": key, "project_id": pid,
-            "actionable": kind not in {"report_release", "task_complete", "notice"}}
+            "actionable": kind not in {"report_release", "task_complete", "notice"} and not payload.get("overdue")}
 
 
 @router.get("/messages")

@@ -4,7 +4,7 @@ import json
 import secrets
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -210,6 +210,47 @@ class InternalChecks(unittest.TestCase):
             self.assertEqual(db.get(User,"test-6").role,"employee")
             self.assertIsNone(db.get(ac.Account,"test-6").approved_at)
 
+    def test_shared_manager_peers(self):
+        for n in range(2, 6):
+            self.activate(n)
+        self.login(self.other, "T002")
+        bank = self.call("/banks", {"name": "互评题本", "unified": True, "items": [
+            {"id": "q1", "dimension": "沟通", "prompt": "及时同步工作进展。"}]}, 201, self.other)
+        project = self.call("/projects", {
+            "name": "跨部门平级互评", "bank_id": bank["id"], "participants": ["test-2", "test-3"],
+            "end_at": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+            "rules": {"relation_min": {"up": 1, "down": 0, "peer": 1}},
+        }, 201, self.other)
+        path = "/projects/" + project["id"]
+        self.call(path + "/publish", client=self.other)
+        # Test-2 and test-3 report to test-1. Test-5 joins them only after publication.
+        with SessionLocal.begin() as db:
+            db.get(User, "test-5").manager_id = "test-1"
+        for subject, peer in (("test-2", "test-3"), ("test-3", "test-2")):
+            url = path + "/relations/" + subject
+            data = self.call(url, method="GET")
+            candidates = {p["id"]: p for p in data["candidates"]}
+            self.assertNotIn("test-5", candidates)
+            self.assertEqual(candidates[peer]["org_relation"], "peer")
+            self.assertTrue(candidates[peer]["can_peer"])
+            self.assertFalse(candidates[peer]["can_down"])
+            for relation in ("peer", "up", "down"):
+                rows = self.call(url + "/candidates?relation=" + relation, method="GET")["items"]
+                self.assertEqual(next(p["selectable"] for p in rows if p["id"] == peer), relation == "peer")
+            fixed = data["assignments"]
+            self.call(url, {"assignments": fixed + [{"rater_id": peer, "relation": "down"}]}, 403, method="PUT")
+            self.call(url, {"assignments": fixed + [{"rater_id": "test-5", "relation": "peer"}]}, 403, method="PUT")
+            choices = fixed + [{"rater_id": peer, "relation": "peer"}]
+            self.call(url + "?submit=false", {"assignments": choices}, method="PUT")
+            self.assertEqual(self.call(url, {"assignments": choices}, method="PUT")["review"], "review")
+            if subject == "test-2":
+                with SessionLocal.begin() as db:
+                    db.get(User, peer).manager_id = None
+                self.call(url + "/approve", status=409, client=self.other)
+                with SessionLocal.begin() as db:
+                    db.get(User, peer).manager_id = "test-1"
+            self.assertEqual(self.call(url + "/approve", client=self.other)["review"], "approved")
+
     def test_cross_department_project(self):
         for n in range(2,6):
             self.activate(n)
@@ -229,18 +270,27 @@ class InternalChecks(unittest.TestCase):
         with SessionLocal() as db:
             current=roster(db)
             self.assertTrue(permitted(current,"test-5","test-3","test-2"))
-            self.assertFalse(permitted(current,"test-5","test-4","test-2"))
+            self.assertTrue(permitted(current,"test-5","test-4","test-2", "peer"))
+            self.assertFalse(permitted(current,"test-5","test-4","test-2", "down"))
             self.assertTrue(all(job.payload["channel"]=="inbox" for job in db.scalars(select(Delivery))))
         manager = TestClient(app)
         self.login(manager,"T003")
         url=path+"/relations/test-5"
+        candidates = {p["id"]: p for p in self.call(url, client=manager, method="GET")["candidates"]}
+        self.assertTrue(candidates["test-4"]["can_peer"])
+        self.assertFalse(candidates["test-4"]["can_down"])
         assignments=[{"rater_id":"test-5","relation":"self"},{"rater_id":"test-3","relation":"up"}]
-        self.call(url,{"assignments":assignments+[{"rater_id":"test-4","relation":"peer"}]},403,manager,"PUT")
+        self.call(url,{"assignments":assignments+[{"rater_id":"test-2","relation":"peer"}]},403,manager,"PUT")
+        self.call(url,{"assignments":assignments+[{"rater_id":"test-4","relation":"down"}]},403,manager,"PUT")
+        assignments.append({"rater_id":"test-4","relation":"peer"})
         self.call(url,{"assignments":assignments},200,manager,"PUT")
-        self.assertEqual(hr(path+"/issue")["queued"],2)
+        self.assertEqual(hr(path+"/issue")["queued"],3)
         employee = TestClient(app)
         self.login(employee,"T005")
-        for client,score in [(manager,4),(employee,3)]:
+        peer = TestClient(app)
+        self.addCleanup(peer.close)
+        self.login(peer, "T004")
+        for client,score in [(manager,4),(employee,3),(peer,5)]:
             task = next(entry for entry in client.get("/api/tasks").json() if entry["project_id"]==project["id"])
             target = "/tasks/"+task["id"]
             self.call(target, status=404, client=manager if client==employee else employee, method="GET")
@@ -269,6 +319,217 @@ class InternalChecks(unittest.TestCase):
         self.manage("test-3","disable")
         self.assertEqual(manager.get("/api/auth/me").status_code,401)
         manager.close()
+
+    def test_existing_questions_resume_only_after_approval(self):
+        from app.core.models import Project, Participant, Task
+        self.activate(4)
+        self.login(self.other,"T004")
+        with SessionLocal.begin() as db:
+            from app.core.models import QuestionBank
+            bank=QuestionBank(name="测试",version=1,items=[])
+            db.add(bank)
+            db.flush()
+            project=Project(name="测试",status="active",bank_id=bank.id,rules={})
+            db.add(project)
+            db.flush()
+            db.add(Participant(project_id=project.id,subject_id="test-5",review="approved"))
+            task=Task(project_id=project.id,subject_id="test-5",rater_id="test-4",relation="peer")
+            db.add(task)
+            db.flush()
+            key=task.id
+        with patch.dict(ac.settings.__dict__, {"dual":True}):
+            self.assertEqual(self.other.get("/api/tasks").json(),[])
+            self.assertEqual(self.other.get("/api/tasks/"+key).status_code,403)
+            self.manage("test-4","oa",numbers={"test-4":"T004"})
+            self.assertEqual(self.other.get("/api/auth/me").status_code,401)
+            from app.assessment.api import tasks
+            with SessionLocal() as db:
+                self.assertEqual(tasks(db,db.get(User,"test-4")),[])
+            self.manage("test-5","oa",numbers={"test-5":"T005"})
+            with SessionLocal() as db:
+                self.assertEqual([r["id"] for r in tasks(db,db.get(User,"test-4"))],[key])
+
+            self.manage("test-4", "local", 409, numbers={"test-4":"T004"})
+            self.manage("test-5", "local", 409, numbers={"test-5":"T005"})
+            from app.core.models import Report
+            with SessionLocal.begin() as db:
+                task = db.get(Task, key)
+                task.status, task.answers = "submitted", {"q1": 4}
+                db.get(Project, task.project_id).status = "closed"
+                report = Report(project_id=task.project_id, subject_id="test-5", version=1,
+                                source="test", content={"text":"保留"}, score={})
+                db.add(report)
+                db.flush()
+                report_id = report.id
+            self.manage("test-4", "local", numbers={"test-4":"T004"})
+            self.manage("test-5", "local", numbers={"test-5":"T005"})
+            self.assertEqual(self.admin.get("/api/assignable").json(), [])
+            with SessionLocal() as db:
+                self.assertEqual(db.get(Task, key).answers, {"q1":4})
+                self.assertEqual(db.get(Report, report_id).content, {"text":"保留"})
+                self.assertIsNone(db.get(ac.OAMember, "test-5"))
+            self.login(self.other, "T005", 401)
+            with simulated_mail() as sent:
+                self.manage("test-5", "activate", channel="mail")
+                self.redeem("T005", "activate", sent[0])
+            self.login(self.other, "T005")
+            self.assertEqual(self.other.get("/api/tasks").json(), [])
+
+    def test_dual_report_delivery_and_notification_email_verification(self):
+        from app.assessment.workflow import ReminderWindow
+        from app.core.models import Project, QuestionBank, Report
+        from app.platform import delivery, e9
+        from app.reports.grants import Grant
+        uid = "test-5"
+        self.enterContext(patch.dict(ac.settings.__dict__, {"dual": True, "oa_e9_enabled": True,
+                               "oa_entry": "https://oa.example.invalid/entry"}))
+        self.enterContext(patch("app.platform.oa_login.ready", return_value=True))
+        self.manage(uid, "oa", numbers={uid: "T005"})
+        with SessionLocal.begin() as db:
+            bank = QuestionBank(name="通知验收", version=1, items=[])
+            db.add(bank)
+            db.flush()
+            project = Project(name="报告授权", bank_id=bank.id, status="closed", rules={})
+            db.add(project)
+            db.flush()
+            db.add(ReminderWindow(project_id=project.id, config={"email_events": ["report"]}))
+            report = Report(project_id=project.id, subject_id=uid, version=1, source="test",
+                            content={}, score={}, status="published")
+            db.add(report)
+            db.flush()
+            grant = Grant(report_id=report.id, recipient_id=uid, recipient_type="self", status="active",
+                          granted_by="test-1", granted_at=ac.timestamp())
+            db.add(grant)
+            delivery.notify_report(db, project, report, grant, "batch", "grant")
+            key = grant.notification_id
+            email_key = db.scalar(select(Delivery.id).where(Delivery.kind == "email"))
+        with patch.object(e9, "send", return_value="accepted") as push, patch.object(mail, "dispatch") as smtp:
+            delivery.cycle_once()
+            smtp.assert_not_called()
+            self.assertEqual(push.call_args.args[1:3], ("report_release", "T005"))
+            with SessionLocal() as db:
+                self.assertEqual(db.get(Delivery, key).status, "accepted")
+                failed = db.get(Delivery, email_key)
+                self.assertEqual(failed.status, "failed")
+                self.assertIn("验证", failed.error)
+        with simulated_mail() as sent:
+            self.manage(uid, "verify", 400)
+            self.manage(uid, "verify", 409, channel="mail", email="previous@example.invalid")
+            self.manage(uid, "verify", channel="mail", email="member@example.invalid")
+            self.redeem("T005", "reset", sent[0], 400)
+            self.assertTrue(self.redeem("T005", "verify", sent[0])["oa"])
+            self.redeem("T005", "verify", sent[0], 400)
+            self.manage(uid, "reset", 409, channel="mail")
+            self.call("/auth/forgot", {"identifier": "member@example.invalid"})
+            self.assertEqual(len(sent), 1)
+        self.login(self.other, "member@example.invalid", 401)
+        with SessionLocal() as db:
+            self.assertIsNone(db.get(ac.Account, uid).password_hash)
+        self.call("/deliveries/" + email_key + "/retry")
+        with patch.object(e9, "send") as push, patch.object(mail, "account", return_value={"url":"https://example.invalid/"}), \
+                patch.object(mail, "dispatch", return_value=("sent", None)) as smtp:
+            delivery.cycle_once()
+            push.assert_not_called()
+            self.assertEqual(smtp.call_args.args[0][1], "member@example.invalid")
+            self.assertIn("https://oa.example.invalid/entry?device=pc&page=my-report&id=", smtp.call_args.args[0][3])
+        self.manage(uid, "email", email="new@example.invalid")
+        with SessionLocal() as db:
+            self.assertIsNone(db.get(ac.Account, uid).verified_email)
+
+    def test_internal_routes_only_approved_recipients_to_enabled_e9(self):
+        from app.platform import delivery, e9
+        with patch.dict(ac.settings.__dict__, {"oa_e9_enabled": True}):
+            with self.assertRaises(RuntimeError):
+                ac.check_config()
+            with patch.dict(ac.settings.__dict__, {"dual": True, "oa_token_enabled": True,
+                    "secure_cookie": True, "public_url": "https://test.example.invalid"}), \
+                    patch.dict("os.environ", {"SENDEX_LOCAL_ONLY":"0", "DATABASE_HOST":"example.invalid"}):
+                with self.assertRaises(RuntimeError):
+                    ac.check_config()
+                with patch.object(e9, "ready", return_value=True):
+                    ac.check_config()
+                    self.assertTrue(self.admin.get("/api/auth/capabilities").json()["oa_push"])
+        with patch.dict(ac.settings.__dict__, {"dual": True}):
+            self.manage("test-5", "oa", numbers={"test-5":"T005"})
+            with SessionLocal.begin() as db:
+                delivery.enqueue(db, "disabled", "task_reminder", "test-5", {"channels":["oa"]})
+                delivery.enqueue(db, "oa-only", "task_reminder", "test-5", {"channel":"oa_only"})
+                self.assertEqual(db.get(Delivery, "oa-only").status, "skipped")
+                with patch.dict(ac.settings.__dict__, {"oa_e9_enabled": True}):
+                    delivery.enqueue(db, "local", "anomaly_review", "test-2", {})
+                    delivery.enqueue(db, "inbox", "task_create", "test-5", {"channel":"inbox"})
+                    delivery.enqueue(db, "receipt", "task_cancel", "test-5", {"task_id":"a","attempt":1})
+                for key in ("disabled", "local", "inbox", "receipt"):
+                    self.assertEqual(db.get(Delivery, key).payload["channels"], ["inbox"])
+
+    def test_dual(self):
+        self.activate(4)
+        self.activate(2)
+        secret = secrets.token_urlsafe(32)
+        domain = "https://test.example.invalid"
+        with patch.dict(ac.settings.__dict__, {
+            "dual": True, "oa_token_enabled": True, "oa_token_secret": secret, "secure_cookie": True,
+            "public_url": domain, "oa_entry": "https://oa.example.invalid"
+        }), closing(TestClient(app, base_url=domain)) as browser:
+            def exchange(no, status=403):
+                return self.call("/auth/sso/token", {"employee_no": no}, status, browser,
+                                 headers={"Authorization": "Bearer " + secret})
+
+            self.assertEqual(self.admin.get("/api/assignable").json(), [])
+            for n in ("T001", "T002", "T003", "T004", "T005", "missing"):
+                exchange(n)
+            self.manage("test-1", "oa", 409, numbers={"test-1":"T001"})
+            self.manage("test-2", "oa", 409, numbers={"test-2":"wrong"})
+            self.manage("test-3", "oa", 409, numbers={"test-3":"wrong"})
+            self.manage(["test-3","test-4"], "oa", numbers={"test-3":"T003","test-4":"T004"})
+            self.assertEqual({u["id"] for u in self.admin.get("/api/assignable").json()}, {"test-3","test-4"})
+            self.login(self.other,"T004",401)
+            self.manage("test-4","activate",409)
+            self.call("/people/test-4/role?role=admin",status=409,method="PUT")
+            self.call("/people/test-4/role?role=hr",method="PUT")
+            self.assertTrue(next(u for u in self.admin.get("/api/people").json() if u["id"]=="test-4")["oa"])
+            token = exchange("T004",200)["token"]
+            path = "/api/auth/sso/token/login?token=" + token
+            self.assertEqual(browser.get(path,follow_redirects=False).status_code,303)
+            self.assertEqual(self.other.get(domain + path,follow_redirects=False).status_code,401)
+            self.assertTrue(browser.get("/api/auth/me").json()["oa"])
+            self.assertEqual(browser.get("/api/auth/me").json()["role"], "hr")
+            result=self.manage(["test-4","test-5"],"oa",numbers={"test-4":"T004","test-5":"T005"})
+            self.assertEqual(result, {"count":1,"skipped":1})
+            self.assertEqual(browser.get("/api/accounts").status_code,403)
+            self.login(self.other,"T002")
+            hr = TestClient(app,base_url=domain)
+            self.login(hr,"T002")
+            bank = self.call("/banks",{"name":"验收题本","unified":True,"items":[
+                {"id":"q1","dimension":"沟通","prompt":"及时同步工作进展。"}]},201,hr)
+            body={"name":"双入口","automatic_relationships":True,"purpose":"核验","bank_id":bank["id"],"participants":["test-2"],
+                  "end_at":(datetime.now(timezone.utc)+timedelta(days=2)).isoformat(),
+                  "rules":{"central_release":True,"min_seconds":0,"min_other_raters":1,
+                           "relation_min":{"up":1,"down":0,"peer":0}}}
+            self.call("/projects",body,400,hr)
+            project=self.call("/projects",{**body,"participants":["test-4"]},201,browser)
+            path="/projects/"+project["id"]
+            self.call(path+"/publish",client=browser)
+            with closing(TestClient(app,base_url=domain)) as manager:
+                link="/api/auth/sso/token/login?token="+exchange("T003",200)["token"]
+                self.assertEqual(manager.get(link,follow_redirects=False).status_code,303)
+                assignments=[{"rater_id":"test-4","relation":"self"},{"rater_id":"test-3","relation":"up"}]
+                self.call(path+"/relations/test-4",{"assignments":assignments},200,manager,"PUT")
+            self.call(path+"/issue",client=browser)
+            task=next(t for t in browser.get("/api/tasks").json() if t["project_id"]==project["id"])
+            target="/tasks/"+task["id"]
+            self.call(target+"/start",client=browser)
+            self.call(target+"/answers",{"answers":{"q1":4},"submit":True},200,browser,"PUT")
+            self.manage("test-2","oa",numbers={"test-2":"T002"})
+            self.assertEqual(hr.get("/api/auth/me").status_code,401)
+            exchange("T002",200)
+            hr.close()
+            self.manage("test-4","local",409,numbers={"test-4":"T004"})
+            unused=exchange("T004",200)["token"]
+            self.manage("test-4","disable")
+            self.assertEqual(browser.get("/api/auth/me").status_code,401)
+            self.assertEqual(browser.get("/api/auth/sso/token/login?token="+unused).status_code,401)
+            exchange("T004")
 
     def test_limits(self):
         for _ in range(4):

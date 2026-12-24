@@ -14,6 +14,8 @@ async function boot() {
   if (import.meta.env.MODE === 'internal' && (!flags.internal || flags.demo || flags.sso)) {
     throw Error('站点配置与内部版不一致，请联系管理员')
   }
+  const productName = flags.internal ? 'STAL 360' : 'Sendex 360'
+  document.title = productName + ' · ' + document.title
   if (import.meta.env.MODE !== 'internal' && flags.demo === true && new URLSearchParams(location.search).get('preview') === '1') {
     const {preview} = await import('./app/prototypePreview.js')
     return preview(mobile)
@@ -27,11 +29,7 @@ async function boot() {
   const [brand, {start}, accounts] = await Promise.all([
     request('/branding'), import('./app/shell.js'), flags.demo ? request('/auth/demo-users') : [],
   ])
-  if (flags.internal && window.BRAND) {
-    const {default: internalLogo}=await import('./internal/sendex.svg')
-    Object.assign(window.BRAND,{logo:internalLogo,defaultLogo:internalLogo,name:'Sendex 360'})
-  }
-  await start({root, mobile, flags, user, accounts, brand, ticket, query: new URLSearchParams(location.search)})
+  await start({root, mobile, flags, user, accounts, brand, productName, ticket, query: new URLSearchParams(location.search)})
 }
 boot().catch(error => {
   root.innerHTML = '<div class="login-wrap"><div class="login-card"><h2>暂时无法连接测评系统</h2><p role="alert"></p><button class="btn primary">重新连接</button></div></div>'

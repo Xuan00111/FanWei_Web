@@ -68,6 +68,8 @@ def recipient_code(db, uid):
 
 def message(cfg, kind, number, payload):
     title, page, field = EVENTS[kind]
+    if kind == "task_reminder" and payload.get("overdue"):
+        page = "tasks"
     target = notice_query(page, payload.get(field) or "", payload.get("project_id") or "")
     if not target:
         raise PushError("通知目标不完整，请核对任务")

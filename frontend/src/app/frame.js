@@ -18,7 +18,7 @@ export function frame(env,nav){
     <div><b>${e(user.name)}</b><small>${e([user.department,user.position||nav.role].filter(Boolean).join(' · '))}</small>${switcher}
     <a href="${mobile?'./':'./mobile.html'}?${e(env.query)}">切换至${mobile?'电脑端':'手机端'}</a>
     ${flags.demo?'<a href="?preview=1" target="_blank" rel="noopener">对照原型</a>':''}
-    ${flags.internal?'<a href="?page=password">修改密码</a>':''}
+    ${flags.internal&&!user.oa?'<a href="?page=password">修改密码</a>':''}
     ${flags.internal&&user.role==='admin'?'<a href="?page=accounts">账号管理</a>':''}
     <button data-act="logout">${ico('logout')} 退出登录</button></div></details>`
   root.classList.add('sx')

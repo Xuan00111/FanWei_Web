@@ -1,15 +1,8 @@
 import {mailOptions,mailEvents,mailValues,mailSaved} from '../shared/mail.js'
 import {e,b,enc,field,request,select,sec} from '../shared/ui.js'
-import {noticeNames,noticeKey,reminderDays} from '../shared/notices.js'
+import {noticeNames,noticeKey,reminderDays,automaticNotices as events,channelOptions,channelHelp,currentChannel,moreTemplates,moreTemplateHelp} from '../shared/notices.js'
 import {anchor} from './common.js'
 
-const events=[
-  ['launch','项目启动','待指定评价人的主管'],
-  ['release','发卷通知','各评价人'],
-  ['anomaly','异常答卷','项目测评管理员'],
-  ['assignment','催指定','未完成指定的主管'],
-  ['answer','催作答','仍未提交的评价人']
-]
 const relations={up:'上级',peer:'平级',down:'下属',self:'自评'}
 const wording={task_down:'下属评价上级',task_peer:'同级互评',task_up:'上级评价下属',task_self:'本人自评'}
 const check=(name,text,on,v='1')=>`<label><input type="checkbox" name="${name}" value="${v}" ${on?'checked':''}> ${text}</label>`
@@ -33,7 +26,7 @@ function mailSettings(config,mail){
 export function strategyValues(panel){
   const find=name=>panel.querySelector('[name="'+name+'"]')
   const payload=Object.fromEntries(events.map(([k])=>[k+'_channel',find(k+'_channel').value]))
-  for(const key of ['assignment_daily','answers_daily'])payload[key]=find(key).checked
+  for(const key of ['assignment_daily','answers_daily','answers_overdue'])payload[key]=find(key).checked
   for(const key of ['days_before','assignment_days_before'])payload[key]=reminderDays(find(key).value)
   payload.local_hour=find('local_hour').value===''?null:Number(find('local_hour').value)
   payload.cooldown_hours=Number(find('cooldown_hours').value)
@@ -46,21 +39,30 @@ export function relationFields(t,defaults){
   return `<div class="op-pair">${Object.entries(wording).map(([k,title])=>area(k,title,t[k]||defaults[k])).join('')}</div>`
 }
 
+export function otherTemplates(t={}){
+  return `<details class="op-config"><summary>指定评价人、异常答卷、退回重填及分对象模板</summary>
+    <p class="op-note">${moreTemplateHelp}</p>
+    <div class="op-pair">${moreTemplates.map(([k,label,sample])=>field(label,k.endsWith('_title')?
+      `<input name="${k}" maxlength="80" value="${e(t[k]||'')}" placeholder="${e(sample)}">`:
+      `<textarea name="${k}" maxlength="500" rows="3" placeholder="${e(sample)}">${e(t[k]||'')}</textarea>`)).join('')}</div></details>`
+}
+
 export function strategies(ctx,config,mail,embedded=false){
   const {p,flags}=ctx
-  const channels=[['off','停用'],['inbox','仅站内'],['oa',flags.demo?'站内 + OA（模拟）':'站内 + OA']]
+  const channels=channelOptions(flags)
   const warning=p.status==='closed'?'项目已关闭，自动催办暂停。':!p.end_at?'项目未设置截止时间，暂时不能开启每日催办或提前提醒。':''
   const days=(name,title)=>text(name,title,(config[name]||[]).join(','),'placeholder="例如 7,3,1"')
   return `<section id="autoNotices" class="op-config">
     <div class="op-policy-grid">
-      <div>${sec('通知渠道')}<p class="op-note">此处设置站内与 OA，邮件请在下方单独勾选。</p>
+      <div>${sec('通知渠道')}<p class="op-note">${channelHelp(flags)}邮件请在下方单独勾选。</p>
       ${events.map(([k,title,scope])=>`<div class="op-channel-row"><div><b>${title}</b><small>${scope}</small></div>
-        ${select(k+'_channel',title+'渠道',channels,config[k+'_channel']||'oa')}</div>`).join('')}</div>
+        ${select(k+'_channel',title+'渠道',channels,currentChannel(config,k))}</div>`).join('')}</div>
       <div>${sec('催办时间与范围')}<p class="op-note">按北京时间执行。手动和自动催办共用同一间隔。</p>
         ${warning?'<p class="s-help">'+warning+'</p>':''}
         <div class="op-pair">${days('assignment_days_before','催指定 · 提前天数')}${days('days_before','催作答 · 提前天数')}
         ${check('assignment_daily','每日催指定',config.assignment_daily)}${check('answers_daily','每日催作答',config.answers_daily)}</div>
-        <p class="s-help">提前天数用逗号分隔，每类最多 10 个，范围 1 至 30 天。天数留空且未勾选每日催办时，不自动催办。</p>
+        ${check('answers_overdue','逾期后每日提醒未交卷人员联系 HR',config.answers_overdue)}
+        <p class="s-help">提前天数用逗号分隔，每类最多 10 个，范围 1 至 30 天。逾期提醒不会延长作答时间，关闭项目后停止催办。</p>
         <div class="op-pair">${text('local_hour','发送时间（0–23 时）',config.local_hour,'type="number" min="0" max="23" placeholder="不限"')}
         ${text('cooldown_hours','催办间隔（24–168 小时）',config.cooldown_hours??24,'type="number" min="24" max="168" required')}</div>
         <div class="s-tools op-audience"><b>自动催作答对象</b>${Object.entries(relations).map(([k,label])=>check('answer_relations',label,!config.answer_relations||config.answer_relations.includes(k),k)).join('')}</div>
@@ -78,6 +80,7 @@ export function templates({p}){
     <div class="op-pair">${Object.entries(noticeNames).map(([k,label])=>`<div>
       ${text(k+'_title',label+'标题',t[k+'_title'],'maxlength="80"')}
       ${area(noticeKey(k),k==='task'||k==='reminder'?'附加说明（接在关系正文后）':'正文',t[noticeKey(k)])}</div>`).join('')}</div>
+    ${otherTemplates(t)}
     ${footer('saveProjectNotice','保存项目模板','data-template-state')}</section>`
 }
 

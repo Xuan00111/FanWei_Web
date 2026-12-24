@@ -3,7 +3,7 @@ import {toast} from '../shared/dom.js'
 import './accounts.css'
 
 const states={all:'全部',pending:'待邀请',invited:'待注册',active:'正常',locked:'临时锁定',disabled:'已停用'}
-const titles={activate:'首次注册',reset:'密码重置',verify:'邮箱验证',disable:'停用账号',enable:'重新启用',
+const titles={oa:'核准 OA 登录与参评',local:'转为独立账号',activate:'首次注册',reset:'密码重置',verify:'邮箱验证',disable:'停用账号',enable:'重新启用',
   unlock:'解除锁定',revoke:'撤销凭证',email:'更换邮箱',role:'调整角色'}
 const dates=value=>value?new Date(value).toLocaleString('zh-CN',{hour12:false,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'—'
 const button=(action,label,kind='',value='',disabled=false)=>
@@ -11,7 +11,7 @@ const button=(action,label,kind='',value='',disabled=false)=>
 const badge=person=>`<span class="am-tag ${person.status}">${states[person.status]}</span>`
 function mailState(person){
   if(!person.email)return '未填写邮箱'
-  return person.shared?'共用 · 仅工号登录':person.verified?'已验证':'未验证'
+  return person.shared?(person.oa?'共用 · 无法接收通知邮件':'共用 · 仅工号登录'):person.verified?'已验证':'未验证'
 }
 const select=(key,label,rows)=>`<select name="${key}" aria-label="${label}">${options([['','全部'+label],...
   [...new Set(rows.map(item=>item[key]).filter(Boolean))].sort().map(x=>[x,x])])}</select>`
@@ -19,6 +19,8 @@ const select=(key,label,rows)=>`<select name="${key}" aria-label="${label}">${op
 export async function accountsPage(ctx){
   const {user,roles,main}=ctx
   let {items,mail_ready:mailer}=await request('/accounts')
+  const dual=items.some(item=>'oa' in item)
+  if(dual)states.oa='OA 登录'
   let state='all',page=1,selected=new Set(),filtered=[],visible=[]
   const size=15
   const person=id=>items.find(item=>item.id===id)
@@ -43,7 +45,7 @@ export async function accountsPage(ctx){
         ${selected.has(item.id)?'checked':''} ${me(item)||item.status==='disabled'?'disabled':''}></td>
         <td><b>${e(item.name)}</b>${me(item)?'<i>本人</i>':''}<small>${e(item.employee_no)}</small></td>
         <td>${e(item.department)}<small>${e(item.job_title||'—')} · ${item.active?'在职':'离职'}</small></td>
-        <td>${e(roles[item.role])}</td>
+        <td>${e(roles[item.role])}${dual?'<small>'+(item.oa?'OA 参评':'独立账号 · 不参评')+'</small>':''}</td>
         <td>${badge(item)}${item.ticket?`<small>${titles[item.ticket.purpose]} · ${dates(item.ticket.expires_at)} 到期</small>`:''}</td>
         <td class="am-email">${e(item.email||'—')}<small class="${item.shared?'am-warn':''}">${mailState(item)}</small></td>
         <td>${dates(item.last_login)}</td>
@@ -61,7 +63,7 @@ export async function accountsPage(ctx){
     all.checked=available.length>0&&available.every(item=>selected.has(item.id))
     all.indeterminate=!all.checked&&available.some(item=>selected.has(item.id))
     const count=selected.size
-    host.querySelector('.am-bulk').innerHTML=count?`已选 ${count} 人 ${button('batch','批量邮件邀请','', 'activate',!mailer)}${button('batch','批量停用','danger','disable')}${button('clear','取消选择','link')}`:''
+    host.querySelector('.am-bulk').innerHTML=count?`已选 ${count} 人 ${dual?button('batch','核准 OA 登录与参评','', 'oa'):''}${button('batch','批量邮件邀请','', 'activate',!mailer)}${button('batch','批量停用','danger','disable')}${button('clear','取消选择','link')}`:''
   }
 
   function modal(title,html){
@@ -78,6 +80,8 @@ export async function accountsPage(ctx){
     const manager=person(item.manager_id)
     const action=(name,title,kind='')=>button('choose',title,kind,name)
     const account=disabled?(item.active?action('enable','重新核准并启用','primary'):'请先通过名册核准复职。'):
+      item.oa?'仅通过实达 OA 登录。'+(email&&!item.verified?action('verify-mail',item.ticket?'重发验证邮件':'发送验证邮件'):'')+
+        (!mailer&&!item.verified?'请先配置账号验证邮件的发件邮箱。':''):
       active?`${item.status==='locked'?action('unlock','解除锁定','primary'):''}
         ${!me(item)?action('reset','签发重置码')+(email&&item.verified?action('reset-mail','发送密码重置邮件'):''):'<a href="?page=password">修改本人密码</a>'}
         ${email&&!item.verified?action('verify-mail','发送验证邮件'):''}`:
@@ -89,10 +93,11 @@ export async function accountsPage(ctx){
         <dt>平台角色</dt><dd>${e(roles[item.role])} ${!me(item)&&!disabled?action('role','调整角色','link'):''}</dd>
         <dt>企业邮箱</dt><dd>${e(item.email||'—')}<br>${mailState(item)} ${action('email','编辑邮箱','link')}</dd>
         <dt>上次登录</dt><dd>${dates(item.last_login)}</dd></dl>
-      ${item.shared?'<p class="am-callout">该邮箱关联多人，不能用于登录、邀请或找回密码。请分别核验本人身份并交付线下码。</p>':''}
+      ${item.shared?'<p class="am-callout">该邮箱关联多人，请先为此人填写独立的企业邮箱。</p>':''}
       ${item.locked_until?`<p>锁定至 ${dates(item.locked_until)}</p>`:''}
       ${item.ticket?`<p class="am-callout">${titles[item.ticket.purpose]} · ${item.ticket.channel==='mail'?'邮件链接':'线下码'}，${dates(item.ticket.expires_at)} 到期。${action('revoke','撤销凭证','link')}</p>`:''}
       <div class="am-actions">${account}</div>
+      ${dual&&!disabled&&item.role!=='admin'?`<div class="am-actions">${item.oa?action('local',titles.local):action('oa',titles.oa,'primary')}</div>`:''}
       <div class="am-last">${button('history','查看操作记录','link',item.id)}
       ${!me(item)&&!disabled?action('disable','停用账号','danger'):''}</div>`)
     dialog.dataset.person=item.id
@@ -106,9 +111,11 @@ export async function accountsPage(ctx){
       if(bad.length)throw Error('请取消选择已注册、缺邮箱或共用邮箱的人员')
     }
     const reason={
+      oa:'请核实所选人员均为实达员工且工号与 OA 一致。已核准人员自动跳过。新核准人员仅可从 OA 登录并参加测评，保留测评管理权限，原密码、会话及邀请立即失效。接收测评邮件前须重新验证企业邮箱。',
+      local:'转为独立账号后将关闭 OA 登录及参评资格，保留历史答卷和报告。请重新发送邮件邀请或签发激活码。仍有进行中测评的人员须等相关项目关闭后再转换。',
       activate:channel==='mail'?'将向本人邮箱发送 24 小时内有效的注册链接。':'请核实本人身份后单独交付激活码。有效期 15 分钟。',
       reset:channel==='mail'?'重置链接会发至已验证的邮箱，15 分钟内有效。':'请核实本人身份后单独交付重置码。有效期 15 分钟。',
-      verify:'将发送 15 分钟内有效的邮箱验证链接。验证成功后可用该邮箱登录或找回密码。',
+      verify:'将向 '+e(item.email)+' 发送 15 分钟内有效的邮箱验证链接。'+(item.oa?'验证后可接收测评通知，仍须通过 OA 登录。':'验证成功后可用该邮箱登录或找回密码。'),
       revoke:'尚未使用的激活码、重置码或邮件链接将立即失效。',
       disable:'立即退出所有设备，撤销凭证、角色、项目权限及报告授权。历史答卷和报告保留。重新启用时须再次邀请并授权。',
       enable:'重新启用后按员工身份等待邀请。请重新核对该人员的角色和项目权限。',
@@ -118,7 +125,7 @@ export async function accountsPage(ctx){
     }
     modal(titles[action],`<p>${names(rows)}</p><p class="am-callout">${reason[action]}${['activate','reset','verify'].includes(action)?' 重新签发后旧凭证失效。':''}</p>
       ${action==='email'?`<label>新邮箱<input type="email" name="email" maxlength="254" value="${e(item.email)}"></label>`:''}
-      ${action==='role'?`<label>平台角色<select name="role">${options(Object.entries(roles),item.role)}</select></label>`:''}
+      ${action==='role'?`<label>平台角色<select name="role">${options(Object.entries(roles).filter(([key])=>!item.oa||key!=='admin'),item.role)}</select></label>`:''}
       <label class="am-check"><input type="checkbox" name="confirm">我已核对人员和本次操作</label>
       <div class="am-actions">${button('back','返回','',rows.length===1?item.id:'')}${button('apply','确认'+titles[action],action==='disable'?'danger':'primary',command,true)}</div>`)
     dialog.dataset.users=JSON.stringify(rows.map(r=>r.id))
@@ -130,6 +137,8 @@ export async function accountsPage(ctx){
     const users=JSON.parse(dialog.dataset.users)
     const person0=person(users[0])
     const payload={action,users,channel,confirmed:true}
+    if(action==='verify')payload.email=person0.email
+    if(['oa','local'].includes(action))payload.numbers=Object.fromEntries(users.map(id=>[id,person(id).employee_no]))
     if(action==='email'){
       const field=dialog.querySelector('[name=email]')
       if(!field.reportValidity())return
@@ -147,7 +156,8 @@ export async function accountsPage(ctx){
         <div class="am-actions">${button('copy','复制'+label)}${button('close','已交付，关闭','primary')}</div>`)
     }else{
       dialog.close()
-      toast(channel==='mail'?'已提交发送，请在操作记录中查看结果':'操作成功')
+      if(action==='oa')toast(`新增核准 ${result.count} 人，已核准跳过 ${result.skipped||0} 人`)
+      else toast(channel==='mail'?'已提交发送，请在操作记录中查看结果':'操作成功')
     }
     selected.clear()
     items=(await request('/accounts')).items

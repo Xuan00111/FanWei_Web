@@ -41,6 +41,8 @@ async def scheduler(stop: asyncio.Event, run=cycle_once, interval=3):
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    if settings.dual and not settings.internal:
+        raise RuntimeError("双入口仅支持内部版")
     if settings.internal:
         accounts.check_installation(engine)
     elif inspect(engine).has_table("internal_installation"):
@@ -92,7 +94,11 @@ def health():
 @app.middleware("http")
 async def request_id(request: Request, call_next):
     request.state.request_id = identifier()
-    if settings.internal and request.url.path.startswith("/api/auth/sso/"):
+    if settings.internal and request.url.path.startswith("/api/auth/sso/") and not (
+        settings.dual and (request.method, request.url.path) in {
+            ("POST", "/api/auth/sso/token"), ("GET", oa_token.LOGIN_ROUTE)
+        }
+    ):
         return failure(request, 404, "当前站点未启用该入口")
     if settings.internal and request.method not in ("GET", "HEAD", "OPTIONS"):
         if request.headers.get("origin", settings.public_url) != settings.public_url:

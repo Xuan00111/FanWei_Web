@@ -1,5 +1,6 @@
 import {e,enc,request,badge,table,empty} from '../shared/ui.js'
 import {operationKey} from '../shared/api.ts'
+import {manualChannel} from '../shared/notices.js'
 import {panel,submit,bind,results,due,person} from './common.js'
 
 export function reminders(ctx,rows,kind,task){
@@ -20,7 +21,7 @@ export function reminders(ctx,rows,kind,task){
       `<input type="checkbox" name="target" aria-label="选择${e(assignment?g[0].manager:g[0].name)}" value="${i}" checked>`,
       assignment?e(g[0].manager):person(g[0]),assignment?g.map(u=>e(u.name)).join('、'):task?e(task.name)+' · 第 '+task.attempt+' 轮':g[0].outstanding+' 份'
     ]),'','keep')}
-    <div class="s-tools"><b>提醒渠道</b><label><input type="checkbox" name="channel" value="oa" checked> 泛微 OA</label><label><input type="checkbox" name="channel" value="email"> 邮件（按项目发件配置发送）</label></div>
+    <div class="s-tools"><b>提醒渠道</b><label><input type="checkbox" name="channel" value="oa" checked> ${manualChannel(ctx.flags)}</label><label><input type="checkbox" name="channel" value="email"> 邮件（按项目发件配置发送）</label></div>
       ${!assignment?`<label class="s-field">附加说明（可选）<textarea maxlength="500" name="note" rows="2"></textarea></label>`:''}
     <div class="s-row"><button data-toggle type="button" class="btn subtle">取消全选</button><b class="s-right" data-summary></b></div>`,submit('确认催办'))
   const inputs=Array.from(d.querySelectorAll('[name=target]'))
