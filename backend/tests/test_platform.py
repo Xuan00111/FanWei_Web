@@ -113,6 +113,43 @@ class PlatformTests(TestCase):
         self.assertIn("rater-demo", {row["user_id"] for row in changes["items"]})
         self.call("POST", rel + "/approve", status=409)
 
+    def test_cross_department_peers_need_an_actual_manager_and_active_accounts(self):
+        from app.platform.directory import permitted
+        people = {"a": {"department_id": "tech", "active": True, "manager_id": None},
+                  "b": {"department_id": "sales", "active": True, "manager_id": None}}
+        self.assertFalse(permitted(people, "a", "b", "manager", "peer"))
+        people["a"]["manager_id"] = people["b"]["manager_id"] = "manager"
+        self.assertTrue(permitted(people, "a", "b", "manager", "peer"))
+        self.assertFalse(permitted(people, "a", "b", "manager", "up"))
+        self.assertFalse(permitted(people, "a", "b", "manager", "down"))
+        people["a"]["active"] = False
+        self.assertFalse(permitted(people, "a", "b", "manager", "peer"))
+        self.assertFalse(permitted(people, "b", "a", "manager", "peer"))
+
+    def test_cross_department_replacement_must_be_peer(self):
+        self.login("admin-demo")
+        self.call("POST", "/organization/import", [
+            {"id": "other-lead", "name": "其他部门主管", "department": "市场部", "manager_id": "manager-demo"},
+            {"id": "direct-report", "name": "直属部员", "department": "生产管理部", "manager_id": "subject-one"},
+        ])
+        path = self.project()
+        rel = path + "/relations/subject-one"
+        self.call("POST", path + "/publish")
+        self.login("manager-demo")
+        data = self.call("GET", rel)
+        choices = data["assignments"] + [{"rater_id": "peer-demo", "relation": "peer"},
+                                         {"rater_id": "direct-report", "relation": "down"}]
+        self.call("PUT", rel, {"assignments": choices})
+        self.login("hr-demo")
+        self.call("POST", rel + "/approve")
+        self.login("manager-demo")
+        revisions = self.call("GET", rel)["revisions"]
+        for previous, status in (("direct-report", 403), ("peer-demo", 200)):
+            self.call("POST", rel + "/replacements", {
+                "previous": previous, "replacement": "other-lead", "revision": revisions[previous]
+            }, status)
+        self.assertIn({"rater_id": "other-lead", "relation": "peer"}, self.call("GET", rel)["assignments"])
+
     def test_submit_receipt_and_stale_attempt(self):
         self.login("rater-demo")
         task = next(t for t in self.call("GET", "/tasks") if t["status"] == "pending")

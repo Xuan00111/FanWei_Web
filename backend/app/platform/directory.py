@@ -102,6 +102,20 @@ def departments(db):
     return tree
 
 
+def can_participate(db, *ids):
+    if not settings.dual:
+        return True
+    from app.platform.accounts import oa_participants
+    return set(ids) == set(db.scalars(oa_participants().where(User.id.in_(ids))))
+
+
+def assessment_scope(query):
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        return query.where(User.id.in_(oa_participants()))
+    return query
+
+
 def identity(db, user):
     entry = db.get(DirectoryEntry, user.id)
     sync = db.get(DirectoryVersion, 1)
@@ -113,11 +127,17 @@ def identity(db, user):
                         "reports.grants", "reports.edit", "reports.review", "reports.confirm", "reports.send", "deliveries.retry"]
     if user.role == "admin":
         permissions += ["organization.import", "people.role"]
-    return {"user_id": user.id, "roles": [user.role], "permissions": permissions,
+    extra = {}
+    if settings.dual:
+        extra["oa"] = bool(db.scalar(assessment_scope(select(User.id).where(User.id == user.id))))
+        if not extra["oa"]:
+            permissions.remove("tasks.own")
+    return {**extra, "user_id": user.id, "roles": [user.role], "permissions": permissions,
             "department_id": directory_id(user, entry), "position": entry.position if entry else None,
             "scope": {"assignment": "direct" if is_staff(user) or user.role == "manager" else "none",
                       "cross_department": "direct_manager" if settings.internal else
-                      "synthetic_only" if settings.demo and entry and entry.synthetic else "disabled"},
+                      "synthetic_only" if settings.demo and entry and entry.synthetic else "disabled",
+                      "cross_department_peers": "same_manager"},
             "org_snapshot_id": sync.revision if sync else None, "synced_at": sync.synced_at if sync else None}
 
 
@@ -150,7 +170,15 @@ def search_people(db, department_id, keyword, include_children, active_only, sho
                             | DirectoryEntry.position.contains(term, autoescape=True)
                             | EmployeeProfile.level.contains(term, autoescape=True))
     active = set(db.scalars(select(User.id).where(User.active.is_(True))))
+    if settings.dual and active_only:
+        from app.platform.accounts import oa_participants
+        active = set(db.scalars(oa_participants()))
+        query = query.where(User.id.in_(oa_participants()))
     output = []
+    members = None
+    if settings.dual and show_email:
+        from app.platform.accounts import OAMember
+        members = set(db.scalars(select(OAMember.user_id)))
     contacts = dict(db.execute(select(EmployeeContact.user_id, EmployeeContact.email)).all()) if show_email else {}
     for user, entry, profile in db.execute(query):
         dept = directory_id(user, entry)
@@ -162,13 +190,18 @@ def search_people(db, department_id, keyword, include_children, active_only, sho
         item.update(employee_no=profile.employee_no if profile else None, level=profile.level if profile else None)
         if show_email:
             item["email"] = contacts.get(user.id)
+            if members is not None:
+                item["oa"] = user.id in members
         output.append(item)
     return output
 
 
 def roster(db):
     enabled = None
-    if settings.internal:
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        enabled = set(db.scalars(oa_participants()))
+    elif settings.internal:
         from app.platform.accounts import Account
         enabled = set(db.scalars(select(Account.user_id).where(
             Account.disabled.is_(False), Account.password_hash.is_not(None))))
@@ -179,28 +212,53 @@ def roster(db):
             for u, e in db.execute(select(User, DirectoryEntry).outerjoin(DirectoryEntry))}
 
 
-def permitted(people, subject, key, actor_id):
+def same_manager(first, second):
+    return bool(first) and first == second
+
+
+def peer_group(person, target):
+    if settings.dual:
+        return person.id not in (target.id, target.manager_id)
+    return person.department == target.department or same_manager(person.manager_id, target.manager_id)
+
+
+def permitted(people, subject, key, actor_id, relation=None):
     person, target = people.get(key), people.get(subject)
     if not person or not target or not person["active"] or not target["active"]:
         return False
+    if settings.dual and relation == "peer":
+        return key not in (subject, target.get("manager_id"))
     if person["department_id"] == target["department_id"]:
         return True
-    if settings.internal:
-        return key == target.get("manager_id") and person.get("role") in {"manager", "hr", "admin"}
-    return (settings.demo and person.get("synthetic") and target.get("synthetic")
-            and people.get(actor_id, {}).get("synthetic"))
+    manager_id = target.get("manager_id")
+    if settings.internal and key == manager_id:
+        return relation in (None, "up") and person.get("role") in {"manager", "hr", "admin"}
+    if (not settings.internal and settings.demo and person.get("synthetic") and target.get("synthetic")
+            and people.get(actor_id, {}).get("synthetic")):
+        return True
+    return (relation in (None, "peer") and key != manager_id
+            and same_manager(manager_id, person.get("manager_id")))
 
 
-def eligible_ids(db, project, subject, actor):
-    """Use the same allowlist for preview, selection, submission and approval."""
+def candidate_access(db, project, subject, actor):
+    """The same relationship must be allowed both now and at publication."""
     current = roster(db)
     frozen = db.get(Publication, project)
-    return {key for key in current if permitted(current, subject, key, actor.id)
-            and (not frozen or permitted(frozen.roster, subject, key, actor.id))}
+
+    def allows(key, relation):
+        return (permitted(current, subject, key, actor.id, relation)
+                and (not frozen or permitted(frozen.roster, subject, key, actor.id, relation)))
+
+    return allows
+
+
+def assignments_allowed(db, project, subject, actor, assignments):
+    allows = candidate_access(db, project, subject, actor)
+    return all(allows(a.rater_id, a.relation) for a in assignments)
 
 
 def candidates(db, project, subject, actor, keyword="", relation=None):
-    allowed = eligible_ids(db, project, subject, actor)
+    allows = candidate_access(db, project, subject, actor)
     query = (select(User, DirectoryEntry, EmployeeProfile).outerjoin(DirectoryEntry, DirectoryEntry.user_id == User.id)
              .outerjoin(EmployeeProfile, EmployeeProfile.user_id == User.id)
              .where(User.active.is_(True)).order_by(User.name, User.id))
@@ -212,23 +270,31 @@ def candidates(db, project, subject, actor, keyword="", relation=None):
     central = db.get(Project, project).rules.get("central_release", False)
     manager_id = target.manager_id if target else None
     for u, entry, profile in db.execute(query):
-        if u.id not in allowed:
-            continue
+        fixed = "self" if u.id == subject else "up" if u.id == manager_id else None
+        if fixed:
+            if not allows(u.id, fixed):
+                continue
+            can_peer = can_down = False
+        else:
+            can_peer = allows(u.id, "peer")
+            can_down = allows(u.id, "down")
+            if not (can_peer or can_down):
+                continue
+            if central:
+                can_peer = can_peer and peer_group(u, target)
+                can_down = can_down and u.manager_id == subject
         if relation == "up":
             valid = u.id == manager_id and u.id != subject and u.role in {"manager", "hr", "admin"}
             reason = "DIRECT_MANAGER_REQUIRED"
         else:
             valid = relation is None or (relation == "self") == (u.id == subject)
             reason = "SELF_MISMATCH"
-            if settings.internal and relation in ("peer", "down") and u.id == manager_id:
-                valid, reason = False, "RELATION_MISMATCH"
         slots = {}
-        if central:
-            slots = {"can_peer": u.department == target.department, "can_down": u.manager_id == subject}
-            if relation in ("peer", "down") and not slots["can_" + relation]:
-                valid, reason = False, "RELATION_MISMATCH"
-        org_relation = ("self" if u.id == subject else "up" if u.id == manager_id else
-                        "down" if u.manager_id == subject else "peer" if u.department == target.department else None)
+        if central or can_peer != can_down or (settings.internal and fixed):
+            slots = {"can_peer": can_peer, "can_down": can_down}
+        if relation in ("peer", "down") and slots.get("can_" + relation) is False:
+            valid, reason = False, "RELATION_MISMATCH"
+        org_relation = fixed or ("down" if u.manager_id == subject else "peer" if peer_group(u, target) else None)
         results.append({**slots, "employee_no": profile.employee_no if profile else None,
                         "position": entry.position if entry else None,
                         "level": profile.level if profile else None, "department_id": directory_id(u, entry),

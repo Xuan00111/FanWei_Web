@@ -51,6 +51,8 @@ def set_role(person: str, role: Role, db: Session = Depends(database), actor: Us
         raise HTTPException(409, "角色已变化，请刷新后重试")
     if account.id == actor.id and role != "admin":
         raise HTTPException(400, "当前管理员不能移除自己的管理权限")
+    if settings.dual and role == "admin" and db.get(accounts.OAMember, person):
+        raise HTTPException(409, "OA 参评人员不能设为超级管理员，可设为测评管理员")
     previous = account.role
     if previous != role:
         if settings.internal:

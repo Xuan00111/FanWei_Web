@@ -125,7 +125,9 @@ def parse_score(text):
 
 def matched_rows(db, rows, maximum):
     numbers, names = {}, defaultdict(list)
-    for user, profile in db.execute(select(User, EmployeeProfile).outerjoin(EmployeeProfile).where(User.active.is_(True))):
+    from app.platform.directory import assessment_scope
+    query = select(User, EmployeeProfile).outerjoin(EmployeeProfile).where(User.active.is_(True))
+    for user, profile in db.execute(assessment_scope(query)):
         if profile and profile.employee_no:
             numbers[profile.employee_no] = user
         names[user.name.strip()].append(user)

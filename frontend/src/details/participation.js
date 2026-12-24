@@ -12,13 +12,11 @@ const outline=(data,relations)=>stats(metric('已选人数（含自评）',relat
   }))
 function relationPage(ctx,v){
   const {main,staff,id}=ctx
-  const {groups}=v
+  const {groups,help}=v
   const {data,subject,pid,config,editable,canReview,replaceable,summary,read,groupedRows,fields,weights,picker,central,canIssue}=v
   const assigned=data.assignments.map(a=>a.relation)
   const status=state[data.review]||data.review
   const back=staff&&ctx.page==='rel-hr'?link('返回评价关系审核','relations','',pid,'btn'):link('返回我的测评任务','tasks','','','btn')
-  const help=central?'平级限同部门，下属限直接下属。各组按最低人数检查。'+(data.allow_exemption?'缺额须逐组书面说明。':'本项目禁止豁免。'):
-    '请选择熟悉被评人工作的同事。平级优先选择同一直属上级的同事，下属优先选择直接下属。'
   const actions=editable?b('保存草稿','assign','draft')+b('提交关系','assign','submit','primary'):
     canReview?b('退回修正','review','reject')+b(data.exemption?.state==='pending'?'豁免通过':central?'核准名单':'通过并发放','review','approve','primary'):
     canIssue?link('前往统一发卷','progress','',pid,'btn primary'):''

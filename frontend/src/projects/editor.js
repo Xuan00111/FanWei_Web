@@ -25,7 +25,7 @@ export async function projects(ctx) {
   const canLaunch = ctx.user.role === 'hr'
   const { esc, btn } = dom
   const [list, banks, roster, departmentTree] = await Promise.all([
-    request('/projects'), request('/banks'), request('/assignable'),
+    request(ctx.user.role==='admin'?'/projects?overview=true':'/projects'), request('/banks'), request('/assignable'),
     request('/departments?flat=true').catch(() => [])
   ])
   const find = selector => main.querySelector(selector)

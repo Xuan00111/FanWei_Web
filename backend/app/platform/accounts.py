@@ -58,6 +58,65 @@ class Account(Base):
     last_login: Mapped[str | None]
 
 
+class OAMember(Base):
+    """Only an explicit administrator decision binds a roster account to OA."""
+    __tablename__ = "internal_oa_members"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    employee_no: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+OA_ROLES = ("employee", "manager", "hr")
+
+
+def oa_participants():
+    return (select(OAMember.user_id).join(Account, Account.user_id == OAMember.user_id)
+            .join(EmployeeProfile, EmployeeProfile.user_id == OAMember.user_id)
+            .join(User, User.id == OAMember.user_id)
+            .where(User.active.is_(True), Account.disabled.is_(False),
+                   Account.password_hash.is_(None), User.role.in_(OA_ROLES),
+                   EmployeeProfile.employee_no == OAMember.employee_no))
+
+
+def classify(db, user, account, operation, actor, expected):
+    from app.core.models import Participant, Project, Task
+    from app.platform.oa_login import valid_employee
+    uid = user.id
+    profile = db.get(EmployeeProfile, uid)
+    member = db.get(OAMember, uid)
+    if not settings.dual or not profile or not valid_employee(profile.employee_no) or expected != profile.employee_no:
+        raise HTTPException(409, f"人员 {uid} 的工号或登录配置不匹配，请刷新核对")
+    if not user.active or account.disabled:
+        raise HTTPException(409, f"工号 {expected} 已离职或停用")
+    if user.role not in OA_ROLES:
+        raise HTTPException(409, f"工号 {expected} 为超级管理员，不能核准 OA 登录")
+    if operation == "oa" and member:
+        if member.employee_no != expected:
+            raise HTTPException(409, f"工号 {expected} 与原 OA 绑定不符")
+        return False
+    if operation == "local" and not member:
+        raise HTTPException(409, "账号已经使用独立登录，请刷新")
+    if user.role != "hr" and db.scalar(select(ProjectOfficer.user_id).where(ProjectOfficer.user_id == uid).limit(1)):
+        raise HTTPException(409, f"工号 {expected} 的项目经办权限与角色不一致，请核对")
+    if member:
+        involved = select(Participant.project_id).where(Participant.subject_id == uid).union(
+            select(Task.project_id).where(Task.rater_id == uid))
+        statuses = db.scalars(select(Project.status).where(
+            Project.id.in_(involved)).order_by(Project.id).with_for_update())
+        if "active" in statuses:
+            raise HTTPException(409, "该人员仍有进行中的测评，请在相关项目关闭后再转为独立账号")
+    invalidate(db, uid)
+    account.password_hash = account.approved_at = account.activated_at = None
+    account.verified_email = account.verified_at = None
+    unlock(account)
+    if member:
+        db.delete(member)
+        audit(db, actor, "转为独立账号", uid, "禁止参评，须重新邀请")
+    else:
+        db.add(OAMember(user_id=uid, employee_no=expected))
+        audit(db, actor, "核准 OA 登录与参评", uid)
+    return True
+
+
 class Ticket(Base):
     # There is at most one current credential per employee. The audit trail retains the events.
     __tablename__ = "internal_tickets"
@@ -83,10 +142,16 @@ def check_config():
     if (not settings.internal or settings.demo or os.getenv("DEMO_MODE", "").lower() != "false"
             or settings.sso_issuer or settings.sso_client_id or settings.sso_client_secret
             or settings.oa_roster_url or settings.oa_daily_sync or settings.oa_delivery_url
-            or settings.oa_token or settings.oa_employee_login or settings.oa_e9_enabled
-            or settings.oa_token_secret or settings.oa_jwt_key or settings.oa_e9_secret
+            or settings.oa_token or settings.oa_jwt_enabled
+            or settings.dual != settings.oa_token_enabled
+            or (not settings.dual and (settings.oa_token_secret or settings.oa_e9_enabled))
+            or settings.oa_jwt_key or (settings.oa_e9_secret and not settings.oa_e9_enabled)
             or os.getenv("BOOTSTRAP_ADMIN_ID")):
-        raise RuntimeError("内部版要求关闭演示、泛微及默认管理员初始化")
+        raise RuntimeError("请核对内部版隔离配置，只有双入口支持 OA 登录和 E9 消息")
+    if settings.oa_e9_enabled:
+        from app.platform import e9
+        if local or not e9.ready(settings):
+            raise RuntimeError("双入口 E9 推送仅支持已配置 OA 登录和消息凭据的正式环境")
     if (not os.getenv("PUBLIC_URL") or not url.hostname or url.username is not None
             or url.path or url.query or url.fragment):
         raise RuntimeError("请配置内部版专用 PUBLIC_URL（仅域名和端口）")
@@ -171,6 +236,9 @@ def require_admin(db):
 
 
 def invalidate(db, uid):
+    if settings.dual:
+        from app.platform.oa_token import Ticket as OATicket
+        db.execute(delete(OATicket).where(OATicket.user_id == uid))
     db.execute(delete(Login).where(Login.user_id == uid))
     db.execute(delete(Ticket).where(Ticket.user_id == uid))
 
@@ -252,7 +320,10 @@ def roster_applied(db, rows, people, before, actor):
 def issue(db, user, account, purpose, by_mail, actor):
     if not user.active or not account or account.disabled:
         raise HTTPException(409, "请先核准在职状态并启用账号")
-    if bool(account.password_hash) == (purpose == "activate"):
+    if settings.dual and db.get(OAMember, user.id):
+        if purpose != "verify" or not db.scalar(oa_participants().where(OAMember.user_id == user.id)):
+            raise HTTPException(409, "已核准的 OA 账号只能验证通知邮箱，仍须通过 OA 登录")
+    elif bool(account.password_hash) == (purpose == "activate"):
         raise HTTPException(409, "账号状态已变化，请刷新后重试")
     if purpose == "verify" and not by_mail:
         raise HTTPException(400, "邮箱验证需要本人收取验证邮件")
@@ -279,10 +350,16 @@ def consume(db, uid, secret, purpose, password):
     digest, now = sha(secret.strip()), timestamp()
     ticket = db.get(Ticket, uid)
     if (not user or not user.active or not account or account.disabled or not ticket
-            or not account.approved_at or not secrets.compare_digest(ticket.digest, digest)
+            or not secrets.compare_digest(ticket.digest, digest)
             or ticket.purpose != purpose or ticket.expires_at <= now or ticket.used_at
-            or bool(account.password_hash) == (purpose == "activate")
+            or (purpose == "verify" and not ticket.email)
             or (ticket.email and (address(db, uid) != ticket.email or frequencies(db)[ticket.email] != 1))):
+        raise HTTPException(400, INVALID)
+    if settings.dual and db.get(OAMember, uid):
+        # OA users can prove ownership of a mailbox but cannot acquire a local password.
+        if purpose != "verify" or not db.scalar(oa_participants().where(OAMember.user_id == uid)):
+            raise HTTPException(400, INVALID)
+    elif not account.approved_at or bool(account.password_hash) == (purpose == "activate"):
         raise HTTPException(400, INVALID)
     # Compare-and-set also protects the local SQLite preview (which ignores SELECT FOR UPDATE).
     applied = db.execute(update(Ticket).where(Ticket.user_id == uid, Ticket.digest == digest,

@@ -407,8 +407,13 @@ async function relationships(ctx) {
     await submitReview(pid,data,decision,body,reviewKey,prompt)
   })
   const subject = data.candidates.find(u => u.id === id)
+  const help = (data.company_wide_peers
+    ? '平级评价人可从全公司已核准参评的在职员工中选择，支持跨部门、跨直属上级。'
+    : '平级评价人可选同部门的同事，也可选与被评人有同一位直属上级的跨部门同事。') +
+    (central ? '下属仅限直接下属。各组按最低人数检查。' + (allow ? '缺额须逐组书面说明。' : '本项目禁止豁免。')
+      : '请选择熟悉被评人工作的同事。下属优先选择直接下属。')
   if (ctx.relationLayout) return ctx.relationLayout({
-    data,subject,pid,config,editable,canReview,replaceable,summary,read,groupedRows,fields,weights,groups,
+    data,subject,pid,config,editable,canReview,replaceable,summary,read,groupedRows,fields,weights,groups,help,
     picker:picker?.html,central,canIssue:staff && data.weights && data.review === 'ready' && canRelease(config)
   })
   return `<div class="card b-panel">${staff ? link('返回评价关系审核','relations','',pid) : link('返回任务','tasks')}
@@ -416,7 +421,7 @@ async function relationships(ctx) {
     ${staff && data.weights && data.review === 'ready' && canRelease(config) ? link('前往统一发卷','progress','',pid,'btn primary') : ''}
     ${data.feedback ? `<p class="alert warn">补正要求 · ${esc(data.feedback)}</p>` : ''}
     ${data.unavailable_count ? '<p class="alert warn">名单中有人员不在当前可选范围，请核对组织变动。</p>' : ''}
-    ${editable && central ? `<p>平级限同部门，下属限直接下属。各组按最低人数检查，可在总人数上限内多选。${data.allow_exemption ? '缺额须逐组书面说明' : '本项目禁止豁免'}。</p>` : editable ? '<p>请手选熟悉被评人工作的同事。平级优先选择同一直属上级的同事，下属优先选择直接下属。以下仅为选人提示。</p>' : ''}
+    ${editable ? `<p>${esc(help)}</p>` : ''}
     ${staff && data.weights ? '<p class="relation-weights">'+(['approved','ready'].includes(data.review) ? '核准评价权重' : '当前评价权重')+' · '+
       Object.entries(relationName).map(([k,v])=>esc(v)+' '+esc(data.weights[k])+'%').join(' · ')+'</p>' : ''}
     <p id="bShort" role="status">${summary(candidates.map(u => selected.get(u.id)).filter(Boolean))}</p>

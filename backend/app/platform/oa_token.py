@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.config import settings
 from app.core.db import Base
 from app.core.models import EmployeeProfile, User
 from app.platform import oa_login
@@ -79,8 +80,12 @@ async def read_exchange(request: Request, cfg):
 
 
 def active_employee(number):
-    return select(User).join(EmployeeProfile, EmployeeProfile.user_id == User.id).where(
+    query = select(User).join(EmployeeProfile, EmployeeProfile.user_id == User.id).where(
         EmployeeProfile.employee_no == number, User.active.is_(True))
+    if settings.dual:
+        from app.platform.accounts import oa_participants
+        query = query.where(User.id.in_(oa_participants())).with_for_update(of=User)
+    return query
 
 
 def fingerprint(raw):

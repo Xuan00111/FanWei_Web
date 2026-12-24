@@ -143,7 +143,7 @@ export async function people(ctx){
       ['部门 ID',u.department_id],['岗位',u.position],['职级',u.level],['直属上级',manager(u)],...(admin?[['企业邮箱',u.email]]:[])]
     const {d,save,close}=modal(ctx,'人员详情',`<h2>${e(u.name)}　${status(u)}</h2>
       <dl class="ct-kv">${pairs.map(([k,v])=>'<dt>'+k+'</dt><dd>'+e(v||'—')+'</dd>').join('')}</dl>
-      <div class="s-row"><b>账号角色</b> ${canEdit?select('personRole','账号角色',Object.entries(roles),u.role):e(roles[u.role])}
+      <div class="s-row"><b>账号角色</b> ${canEdit?select('personRole','账号角色',Object.entries(roles).filter(([key])=>!u.oa||key!=='admin'),u.role):e(roles[u.role])}
       ${admin?link('用户与权限','users',id,'','s-right'):''}</div>
       <p class="s-help">组织、岗位和上级关系由花名册或 OA 同步维护。职级不会自动改变账号权限。</p>`,canEdit?submit('保存角色'):'')
     if(canEdit)save(async()=>{

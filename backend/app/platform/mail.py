@@ -10,7 +10,7 @@ from email.message import EmailMessage
 from email.utils import formatdate
 from hashlib import sha256
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from sqlalchemy import select
 
@@ -181,7 +181,10 @@ def active(db, job):
         grant = db.get(grants.Grant, (p["report_id"], user.id))
         return bool(report and report.project_id == project.id and grant and
                     grant.notification_id == p["original_key"] and grants.has_grant(db, report, user.id))
+    from app.platform.directory import can_participate
     if event in ("launch", "assignment"):
+        if not can_participate(db, user.id, p["subject_id"]):
+            return False
         subject = db.get(User, p["subject_id"])
         person = db.get(Participant, (project.id, p["subject_id"]))
         return bool(project.status == "active" and (not project.end_at or
@@ -194,6 +197,8 @@ def active(db, job):
     if event == "anomaly":
         return (user.role == "hr" and project_staff(db, user, project.id) and
                 task.status == "submitted" and task.disposition == "pending")
+    if not can_participate(db, user.id, task.subject_id):
+        return False
     end = deadline(db, project, task)
     expired = end and datetime.fromisoformat(end) <= datetime.now(timezone.utc)
     if project.start_at and datetime.fromisoformat(project.start_at) > datetime.now(timezone.utc):
@@ -273,7 +278,22 @@ def render(db, job):
         parts.append(f"{action}：{url}")
     if "感谢" not in text:
         parts.append("感谢您的支持！")
-    return title or f"【{project.name}】{TITLES[event]}", "\n\n".join(parts)
+    body = "\n\n".join(parts)
+    if settings.dual:
+        from app.platform.accounts import OAMember
+        from app.platform import oa_login
+        from app.platform.auth import notice_query
+        from app.platform.directory import can_participate
+        if db.get(OAMember, user.id):
+            if not can_participate(db, user.id):
+                raise MailError("请核对收件人的 OA 登录资格和绑定工号")
+            # Rebuild only our own action link. Never forward template-supplied destinations.
+            params = dict(parse_qsl(urlsplit(url).query))
+            target = notice_query(params["page"], params.get("id", ""), params.get("project", ""))
+            if not target or not oa_login.ready(settings):
+                raise MailError("无法生成 OA 入口，请核对登录配置和通知目标")
+            body = body.replace(url, oa_login.entry_link(settings, target, False))
+    return title or f"【{project.name}】{TITLES[event]}", body
 
 
 def prepare(db, job):
