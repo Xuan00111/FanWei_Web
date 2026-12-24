@@ -157,13 +157,13 @@ export async function wizard(ctx){
     relation.classList.add('op')
     access.classList.add('adm')
     relation.append(templates)
-    const schedule=policy?.[0]??{days_before:[7,2,1],assignment_daily:true,local_hour:9}
+    const schedule=policy?.[0]??{days_before:[7,2,1],assignment_daily:true,answers_overdue:true,local_hour:9}
     relation.insertAdjacentHTML('beforeend',`<details class="op-config"><summary>按评价关系设置发卷与催作答正文</summary>
       <p>可使用 {被评价人}、{项目名}、{截止时间}。留空使用默认正文。</p>
       ${relationFields(source?.notice_templates||{},defaults.messages)}</details>
       <h3>自动通知策略</h3>
       <p>发布时通知主管在 3 个工作日内指定评价人，实际发卷时邀请作答。仅催办未完成的任务。</p>
-      <p>异常答卷通知项目 HR，退回时告知评价人原因。报告开放后仅通知已授权的对象。邮件按事件单独生成正文。</p>
+      <p>异常答卷通知项目 HR，退回时告知评价人原因。报告开放后仅通知已授权的对象。</p>
       ${strategies({flags:ctx.flags||{},p:{status:'draft',end_at:true}},schedule,policy?.[1]??defaults.mail,true)}`)
     reader.querySelector('summary').textContent='授权对象（可组合）'
     reader.open=true

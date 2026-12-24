@@ -187,6 +187,10 @@ test('新建项目按组织选择、调整规则并保存组合授权，授权�
   const notices=page.locator('#bProject .b-notices')
   const task=notices.locator('[name=task]')
   await expect(page.locator('[name=days_before]')).toHaveValue('7,2,1')
+  await expect(page.locator('#autoNotices .op-channel-row')).toHaveCount(7)
+  await expect(page.locator('[name=answers_overdue]')).toBeChecked()
+  await page.locator('[name=return_channel]').selectOption('inbox')
+  await page.locator('[name=report_channel]').selectOption('oa_only')
   await page.locator('[name=email_sender]').selectOption('personal')
   await page.locator('#autoNotices').scrollIntoViewIfNeeded()
   await shot(page,'policy')
@@ -262,7 +266,8 @@ test('新建项目按组织选择、调整规则并保存组合授权，授权�
   expect(manualOnly).toHaveLength(1)
   const policyPath='/api/projects/'+records[0].id
   expect(await (await page.request.get(policyPath+'/reminder-schedule')).json()).toMatchObject({
-    days_before:[7,2,1],local_hour:9,assignment_daily:true,email_events:['launch']})
+    days_before:[7,2,1],local_hour:9,assignment_daily:true,answers_overdue:true,
+    return_channel:'inbox',report_channel:'oa_only',email_events:['launch']})
   expect(await (await page.request.get(policyPath+'/mail-status')).json()).toMatchObject({sender:'personal'})
   expect(records[0].notice_templates).toMatchObject({task:'请结合最近半年的共事经历作答。',report:expect.stringContaining('{{报告链接}}')})
   expect(records[0]).toMatchObject({status:'draft',automatic_relationships:true,send_mode:'auto',

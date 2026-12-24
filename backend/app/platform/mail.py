@@ -195,6 +195,8 @@ def active(db, job):
                 task.status == "submitted" and task.disposition == "pending")
     end = deadline(db, project, task)
     expired = end and datetime.fromisoformat(end) <= datetime.now(timezone.utc)
+    if project.start_at and datetime.fromisoformat(project.start_at) > datetime.now(timezone.utc):
+        return False
     if expired and (event != "answer" or p["manual"] or not policy.get("email_overdue", True)):
         return False
     if not expired and db.get(Delivery, f"cancel:{task.id}:{task.attempt}"):
@@ -284,8 +286,10 @@ def prepare(db, job):
     if settings.internal:
         from app.platform.accounts import Account
         recipient = db.get(Account, job.recipient_id)
-        if not recipient or recipient.disabled or recipient.verified_email != contact.email.lower():
-            raise MailError("收件账号未启用或邮箱尚未验证")
+        if not recipient or recipient.disabled:
+            raise MailError("收件账号未启用，请管理员核对账号状态")
+        if recipient.verified_email != contact.email.lower():
+            raise MailError("收件邮箱尚未验证，请管理员在账号管理中核对企业邮箱并发送验证邮件，验证后再重试")
     try:
         address = RosterItem.valid_email(contact.email)
         address.encode("ascii")
