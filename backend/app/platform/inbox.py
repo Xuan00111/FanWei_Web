@@ -71,7 +71,10 @@ def message(db, actor, job):
     elif kind == "anomaly_review":
         page, key = "scores", payload["task_id"]
         # Only the authorized HR inbox receives the review text. OA keeps the minimal payload.
-        payload = {**payload, "title": job.payload.get("inbox_title"), "message": job.payload.get("inbox_message", "")}
+        from app.platform.notice_text import review_text
+        task = db.get(Task, key)
+        title, text = review_text(project, actor.name, db.get(User, task.rater_id).name, payload["url"])
+        payload = {**payload, "title": title, "message": text}
     elif kind == "report_release":
         page, key = "my-report", payload["report_id"]
     elif kind == "notice":

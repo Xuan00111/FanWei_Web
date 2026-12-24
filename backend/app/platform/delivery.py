@@ -13,7 +13,7 @@ from app.reports import grants
 from app.reports import reader_plans
 from app.core.db import SessionLocal, timestamp, identifier
 from app.platform.integrations import deliver, link_to
-from app.platform.notice_text import report_text, review_text
+from app.platform.notice_text import report_text
 from app.core.models import Delivery, Participant, Project, Report, Task, User
 
 def _internal_e9_recipient(db, kind, recipient):
@@ -73,13 +73,10 @@ def enqueue(db: Session, key: str, kind: str, recipient: str, payload: dict):
             mail.queue(db, db.get(Project, task.project_id), "anomaly", uid, key, task=task)
         if channel == "off":
             continue
-        url = link_to("scores", task.id, project=task.project_id)
-        title, message = review_text(db.get(Project, task.project_id), db.get(User, uid).name,
-                                     db.get(User, task.rater_id).name, url)
         _enqueue_once(db, f"anomaly:{task.id}:{task.attempt}:{uid}", "anomaly_review", uid, {
             "project_id": task.project_id, "task_id": task.id, "attempt": task.attempt,
             **({"channel": channel} if channel != "oa" else {}),
-            "url": url, "inbox_title": title, "inbox_message": message,
+            "url": link_to("scores", task.id, project=task.project_id),
         })
 
 
@@ -261,9 +258,14 @@ def current_payload(db, job):
     from app.assessment.policy import deadline
     project = db.get(Project, task.project_id)
     now = timestamp()
-    if (not project or project.status != "active" or (project.start_at and project.start_at > now)
-            or ((end := deadline(db, project, task)) and end <= now)):
+    if not project or project.status != "active" or (project.start_at and project.start_at > now):
         return None
+    # Expiry of issued OA tasks is handled by the existing cancel event. A deferred
+    # invitation must not be released if the worker missed the whole survey window.
+    if project.start_at and job.created_at < project.start_at:
+        end = deadline(db, project, task)
+        if end and end <= now:
+            return None
     return payload
 
 
