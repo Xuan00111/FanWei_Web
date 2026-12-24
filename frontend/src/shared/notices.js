@@ -39,6 +39,11 @@ export function channelHelp(flags){
     '此环境未启用泛微消息。“站内 + OA”仅发送站内通知，“仅 OA”会跳过。'
 }
 
+export function manualChannel(flags={}){
+  if(flags.internal&&!flags.oa_push)return '站内（OA 未启用）'
+  return flags.demo?'站内 + 泛微 OA（模拟）':'站内 + 泛微 OA'
+}
+
 export function reminderDays(text) {
   const days=[...new Set(text.split(/[,，\s]+/).filter(Boolean).map(Number))]
   if(days.length>10||days.some(day=>!Number.isInteger(day)||day<1||day>30))
