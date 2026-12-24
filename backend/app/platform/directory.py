@@ -217,6 +217,8 @@ def same_manager(first, second):
 
 
 def peer_group(person, target):
+    if settings.dual:
+        return person.id not in (target.id, target.manager_id)
     return person.department == target.department or same_manager(person.manager_id, target.manager_id)
 
 
@@ -224,6 +226,8 @@ def permitted(people, subject, key, actor_id, relation=None):
     person, target = people.get(key), people.get(subject)
     if not person or not target or not person["active"] or not target["active"]:
         return False
+    if settings.dual and relation == "peer":
+        return key not in (subject, target.get("manager_id"))
     if person["department_id"] == target["department_id"]:
         return True
     manager_id = target.get("manager_id")

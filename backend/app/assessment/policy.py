@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from sqlalchemy import ForeignKey, JSON, select
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.db import Base, timestamp
+from app.core.config import settings
 from app.core.models import User, Task
 from app.platform.delivery import enqueue
 from app.platform.directory import peer_group
@@ -100,6 +101,8 @@ def validate_candidates(db, project, subject, choices):
         if not user or not user.active:
             raise HTTPException(400, "候选人不在职")
         if choice.relation == "peer" and not peer_group(user, person):
+            if settings.dual:
+                raise HTTPException(400, "本人和直属上级不能指定为平级评价人")
             raise HTTPException(400, "平级评价人须与被评人同部门或有同一位直属上级")
         if choice.relation == "down" and user.manager_id != subject:
             raise HTTPException(400, "下属仅限被评人的直接下属")
