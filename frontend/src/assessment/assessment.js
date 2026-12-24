@@ -407,7 +407,9 @@ async function relationships(ctx) {
     await submitReview(pid,data,decision,body,reviewKey,prompt)
   })
   const subject = data.candidates.find(u => u.id === id)
-  const help = '平级评价人可选同部门的同事，也可选与被评人有同一位直属上级的跨部门同事。' +
+  const help = (data.company_wide_peers
+    ? '平级评价人可从全公司已核准参评的在职员工中选择，支持跨部门、跨直属上级。'
+    : '平级评价人可选同部门的同事，也可选与被评人有同一位直属上级的跨部门同事。') +
     (central ? '下属仅限直接下属。各组按最低人数检查。' + (allow ? '缺额须逐组书面说明。' : '本项目禁止豁免。')
       : '请选择熟悉被评人工作的同事。下属优先选择直接下属。')
   if (ctx.relationLayout) return ctx.relationLayout({

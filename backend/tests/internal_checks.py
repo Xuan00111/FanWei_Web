@@ -502,7 +502,9 @@ class InternalChecks(unittest.TestCase):
             self.login(hr,"T002")
             bank = self.call("/banks",{"name":"验收题本","unified":True,"items":[
                 {"id":"q1","dimension":"沟通","prompt":"及时同步工作进展。"}]},201,hr)
-            body={"name":"双入口","automatic_relationships":True,"purpose":"核验","bank_id":bank["id"],"participants":["test-2"],
+            with SessionLocal.begin() as db:
+                db.get(User, "test-5").manager_id = "test-1"
+            body={"name":"双入口","automatic_relationships":False,"purpose":"核验","bank_id":bank["id"],"participants":["test-2"],
                   "end_at":(datetime.now(timezone.utc)+timedelta(days=2)).isoformat(),
                   "rules":{"central_release":True,"min_seconds":0,"min_other_raters":1,
                            "relation_min":{"up":1,"down":0,"peer":0}}}
@@ -513,9 +515,26 @@ class InternalChecks(unittest.TestCase):
             with closing(TestClient(app,base_url=domain)) as manager:
                 link="/api/auth/sso/token/login?token="+exchange("T003",200)["token"]
                 self.assertEqual(manager.get(link,follow_redirects=False).status_code,303)
-                assignments=[{"rater_id":"test-4","relation":"self"},{"rater_id":"test-3","relation":"up"}]
-                self.call(path+"/relations/test-4",{"assignments":assignments},200,manager,"PUT")
+                url = path + "/relations/test-4"
+                data = self.call(url, method="GET", client=manager)
+                self.assertTrue(data["company_wide_peers"])
+                self.assertNotIn("test-2", {u["id"] for u in data["candidates"]})
+                matches = self.call(url+"/candidates?relation=peer&keyword=T005", method="GET", client=manager)
+                peer, = matches["items"]
+                self.assertTrue(peer["selectable"] and peer["can_peer"])
+                self.assertFalse(peer["can_down"])
+                fixed = data["assignments"]
+                self.call(url, {"assignments":fixed+[{"rater_id":"test-5","relation":"down"}]},403,manager,"PUT")
+                choices = {"assignments":fixed+[{"rater_id":"test-5","relation":"peer"}]}
+                self.call(url+"?submit=false",choices,200,manager,"PUT")
+                self.call(url,choices,200,manager,"PUT")
+            self.call(url+"/approve",client=browser)
             self.call(path+"/issue",client=browser)
+            with closing(TestClient(app,base_url=domain)) as colleague:
+                link="/api/auth/sso/token/login?token="+exchange("T005",200)["token"]
+                self.assertEqual(colleague.get(link, follow_redirects=False).status_code,303)
+                assigned = colleague.get("/api/tasks").json()
+                self.assertTrue(any(t["project_id"]==project["id"] and t["relation"]=="peer" for t in assigned))
             task=next(t for t in browser.get("/api/tasks").json() if t["project_id"]==project["id"])
             target="/tasks/"+task["id"]
             self.call(target+"/start",client=browser)

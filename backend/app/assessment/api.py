@@ -807,7 +807,7 @@ def relations(project: str, subject: str, db: Session = Depends(database), actor
         "can_assign": can_assign(db, actor, subject), "project_status": config.status,
         "manager_id": direct_manager(db, subject).id if direct_manager(db, subject) else None,
         "max_raters": config.rules.get("max_raters", 25),
-        "candidates": available}
+        "company_wide_peers": settings.dual, "candidates": available}
 
 
 @router.get("/projects/{project}/relations/{subject}/candidates")
