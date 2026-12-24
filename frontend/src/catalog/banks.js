@@ -24,8 +24,8 @@ export function renderPage(ctx,catalog){
   const edition=v=>e(label(v))+' · 第 '+v.version+' 版'
   const canPublish=v=>!v.published&&available(v)&&(!v.model||available(v.model))
   const publish=v=>canPublish(v)?b('发布','publishBank',v.id,'sm primary'):''
-  const editor=(v,mid,upload=false,i)=>editBank(ctx,catalog,v,mid,upload,refresh,i)
-  const edit=(v,i=0)=>editor(v,v.model?.id||'',false,i)
+  const editor=(v,mid,i)=>editBank(ctx,catalog,v,mid,refresh,i)
+  const edit=(v,i=0)=>editor(v,v.model?.id||'',i)
   function updateUrl(){
     const q=new URLSearchParams({page:'qbank'})
     if(filter.model)q.set('model',filter.model)
@@ -110,7 +110,7 @@ export function renderPage(ctx,catalog){
     updateUrl()
   }
   function view(v){
-    if(!v){dom.toast('当前列表没有题本，请调整筛选条件或新建题本。');return}
+    if(!v){dom.toast('当前列表没有题本，请调整筛选条件或导入题本。');return}
     if(!matchesFilters(v))filter.model=filter.status=filter.term=''
     selected=v;showing=true;code=questionTerm='';draw()
   }
@@ -119,11 +119,11 @@ export function renderPage(ctx,catalog){
       <p class="s-help">从已有题本复制新版本，按维度和能力项名称匹配。原有题本和项目保持不变。</p>
       ${select('source','复制来源',[['','选择已有题本'],...banks.filter(v=>v.items.length).map(v=>[v.id,label(v)])])}`,
       button('导入题本','data-import')+submit('复制并核对'))
-    d.querySelector('[data-import]').onclick=()=>{close();editor(null,m.id,true)}
+    d.querySelector('[data-import]').onclick=()=>{close();editor(null,m.id)}
     save(()=>{
       const source=get(d.querySelector('select').value)
       if(!source)throw Error('请选择要复制的题本。')
-      close();editor(source,m.id,false,0)
+      close();editor(source,m.id,0)
     })
   }
   main.addEventListener('click',ev=>{
@@ -148,7 +148,7 @@ export function renderPage(ctx,catalog){
   action('previewBank',id=>preview(ctx,get(id),forBank(get(id))))
   action('tryQuestion',i=>preview(ctx,selected,forBank(selected),Number(i)))
   action('editQuestion',i=>edit(selected,Number(i)))
-  action('importBank',mid=>editor(null,mid,true))
+  action('importBank',mid=>editor(null,mid))
   action('copyBank',id=>edit(get(id)))
   action('bankProjects',id=>{
     const v=get(id)
