@@ -80,7 +80,11 @@ location = /api/auth/sso/token {
 
 本项目提供显式注册工具 `python -m app.platform.e9_registration --url <经核验的OA-HTTPS根地址> --appid OA --output <私有目录内的新env文件> --confirm-registration`（在 backend 目录运行，Linux/Ubuntu）。该操作可能影响同名应用的现有认证，提前确认后只执行一次；不在普通启动、调度或本轮测试中调用。工具仅将公钥及凭据保存到权限为 0600 的新文件，不覆盖已有文件/配置，不打印返回体，也不申请发送消息。请按安全渠道交接并由维护人员手动配置 `OA_E9_SPK`、`OA_E9_SECRET`。不要使用单点登录换票密钥作为消息应用凭据。
 
-服务端向 /api/ec/dev/auth/applytoken 申请 1800 秒令牌，按 V3 检查 status 和 code；认证成功才允许继续。现有消息业务适配器暂按 /api/ec/dev/message/sendCustomMessageSingle 发送表单，此路径、业务字段和返回格式尚未由实际消息联调确认。使用 workCodeList 按单个工号投递，并设置 linkUrl 和 linkMobileUrl。只发提醒，不创建工作流或发送办结请求。返回 true 表示 OA 已受理，请核对 OA 日志和测试人员实际收件情况。可安全重试的网络故障最多尝试 3 次，结果未知时先查 OA 日志再决定是否手工重试。
+服务端向 `/api/ec/dev/auth/applytoken` 申请 1800 秒令牌。认证要求 `status=true`、`code=0` 且令牌有效。随后向 `/api/ec/dev/message/sendCustomMessageSingle` 提交表单，用 `workCodeList` 指定单个工号，`linkUrl` 和 `linkMobileUrl` 分别指向电脑和手机入口。只发提醒，不创建工作流或发送办结请求。
+
+实测消息接口会以 `text/plain` 返回 `{"status":true}`。程序也兼容原来的 `true`。这两种回执只表示接口受理，测试工号未绑定泛微用户时也可能收到相同回执。请核对泛微推送日志和客户端收件情况。HTTP 200、字符串 "true"、含冲突字段或无法解析的响应都不足以确认受理。
+
+旧记录提示「OA 未确认受理」时，先在泛微核对发送时间和收件工号，避免重复通知。升级不会改写或补发历史记录。可安全重试的网络故障最多尝试 3 次。诊断日志仅记录接口名、HTTP 状态和回执类别，不记录请求头、令牌、工号或消息正文。
 
 ## 4. 验收与回退
 
