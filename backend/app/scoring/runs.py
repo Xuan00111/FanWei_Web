@@ -10,7 +10,7 @@ from app.core.common import get_or_404
 from app.core.db import Base, identifier, timestamp
 from app.core.models import Participant, Project, QuestionBank, Score, Task
 from app.scoring.review import SubmissionReview
-from app.scoring.adjustments import adjusted_result, adjustments
+from app.scoring.adjustments import adjusted_result, adjustments, incomplete_import
 from app.scoring.calculator import ALGORITHM, score_items, scoring_settings
 from app.assessment.policy import no_down_subjects, scoring_rules
 from app.scoring.rules import fingerprint
@@ -135,7 +135,8 @@ def refresh_scores(db, project, actor):
     # Old projects may contain complete aggregate results but only a subset
     # of their original surveys. A normal recalculation cannot replace them.
     preserved = {uid for uid, row in existing.items() if uid not in tracked and (
-        uid not in inputs or len(inputs[uid].tasks) < row.result.get("valid_count", 0))}
+        uid not in inputs or (uid in manual and manual[uid].preserve_import)
+        or incomplete_import(row.result, len(inputs[uid].tasks)))}
     runs = {r.subject_id: r for r in db.scalars(select(ScoreRun).where(ScoreRun.project_id == project.id,
             ScoreRun.input_version.in_([data.version for data in inputs.values()])))}
     count = 0

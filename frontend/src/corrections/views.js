@@ -62,7 +62,7 @@ function personal(state){
     <section class="cx-personal"><header>
       <div class="cx-current"><i>${e(subject.name.slice(0,1))}</i><div><h2>${e(subject.name)}</h2><small>${identity(subject)}</small></div></div>
       <div class="cx-stats">${metric('综合分',fmt(current.overall))}${metric('他评均分',fmt(current.other_overall))}
-        ${metric('有效答卷',current.valid_count??'—')}${metric('关联报告',person.reports.length)}</div>
+        ${metric('有效答卷',Number.isInteger(current.valid_count)?current.valid_count:'—')}${metric('关联报告',person.reports.length)}</div>
     </header>
     <div class="s-tabs">${tab('个人问卷（'+subject.tasks.length+'）','tasks',view==='tasks')+tab('个人评分','scores',view==='scores')}
       ${person.calculated?'':badge('计分预览','gray')}</div>

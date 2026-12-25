@@ -13,6 +13,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.assessment import api as assessment, catalog
 from app.scoring import api as scoring
+from app.scoring.adjustments import upgrade_manual_scores
 from app.corrections import api as corrections
 from app.platform import auth, organization, officers, inbox, workspace, oa_login, oa_token, e9
 from app.platform.directory import has_demo_roster
@@ -54,6 +55,7 @@ async def lifespan(application: FastAPI):
     if settings.oa_e9_enabled and not e9.ready(settings):
         raise RuntimeError("请核对 OA 登录和 E9 推送配置")
     Base.metadata.create_all(engine)
+    upgrade_manual_scores(engine)
     bootstrap = os.getenv("BOOTSTRAP_ADMIN_ID", "").strip()
     with SessionLocal.begin() as db:
         if settings.oa_employee_login and has_demo_roster(db):

@@ -6,7 +6,7 @@ from app.assessment.policy import scoring_rules
 from app.core.db import timestamp
 from app.core.models import Score
 from app.reports.synchronize import related_reports, synchronize
-from app.scoring.adjustments import ManualScore, adjusted_result
+from app.scoring.adjustments import ManualScore, adjusted_result, incomplete_import
 from app.scoring.calculator import score_items, scoring_settings
 from app.scoring.rules import fingerprint
 from app.scoring.runs import ScoreRun, load_inputs, save_calculation
@@ -36,19 +36,20 @@ class PersonResult:
         self.base = self.imported or (self.run.result if self.run else self.calculate())
         self.effective = adjusted_result(self.base, self.values, self.bank.items)
         self.retained = len(self.data.tasks) if self.data else 0
-        self.incomplete = self.imported is not None and self.base.get("valid_count", 0) > self.retained
+        self.preserved = bool(self.imported is not None and self.manual and self.manual.preserve_import)
+        self.incomplete = self.preserved or (self.imported is not None and incomplete_import(self.base, self.retained))
 
     def calculate(self):
         return score_items(self.bank.items, self.data.tasks if self.data else [], self.rules)[0]
 
     def version(self):
         return fingerprint([self.project.id, self.subject, self.project.status, self.bank.id, self.rules,
-                            self.data.version if self.data else None, self.values, self.base,
+                            self.data.version if self.data else None, self.values, self.base, self.preserved,
                             self.score.result if self.score else None,
                             [[r.id, r.revision] for r in self.reports]])
 
     def snapshot(self):
-        return {"values": self.values, "result": self.effective}
+        return {"values": self.values, "result": self.effective, "preserved": self.preserved}
 
     def view(self):
         return {**self.snapshot(), "version": self.version(), "base": self.base,
@@ -59,7 +60,7 @@ class PersonResult:
                              "matches_score": r.score == self.effective,
                              "feedback": r.content.get("feedback", "")} for r in self.reports]}
 
-    def apply(self, actor, *, values=None, recompute=False, reweight=False, feedback=None):
+    def apply(self, actor, *, values=None, recompute=False, reweight=False, feedback=None, preserve=False):
         db, project, subject = self.db, self.project, self.subject
         if feedback is not None and not self.reports:
             raise HTTPException(409, "该人员尚无可同步的报告")
@@ -67,14 +68,20 @@ class PersonResult:
             if set(values.get("dimensions", {})) - self.base.get("dimensions", {}).keys():
                 raise HTTPException(422, "能力项不属于该人员的当前测评结果")
             self.values = values
-            if values:
-                if not self.manual:
-                    self.manual = ManualScore(project_id=project.id, subject_id=subject, original=self.imported)
-                    db.add(self.manual)
-                self.manual.values = values
-            elif self.manual:
-                db.delete(self.manual)
-                self.manual = None
+
+        if preserve and self.imported is not None:
+            self.preserved = True
+        elif recompute:
+            self.preserved = False
+        if self.values or self.preserved:
+            if not self.manual:
+                self.manual = ManualScore(project_id=project.id, subject_id=subject, original=self.imported)
+                db.add(self.manual)
+            self.manual.values = self.values
+            self.manual.preserve_import = self.preserved
+        elif self.manual:
+            db.delete(self.manual)
+            self.manual = None
 
         has_answers = self.data and self.data.tasks
         use_answers = has_answers and (recompute or (reweight and not self.incomplete) or self.imported is None)

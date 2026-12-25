@@ -3,11 +3,13 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import create_engine, delete, func, select
 
 import test_connected as fixture
-from app.core.models import AnswerArchive, Audit, Delivery, Project, ProjectOfficer, QuestionBank, Report, Score, Task
+from app.core.models import AnswerArchive, Audit, Delivery, Project, ProjectOfficer, QuestionBank, Report, Score, Task, User
 from app.corrections.records import CorrectionLog
+from app.platform.integrations import write_report
+from app.scoring.adjustments import upgrade_manual_scores
 from app.scoring.review import SubmissionReview
 from app.scoring.runs import ReportSource, ScoreRun
 from app.talent.ninebox import Axis, axis_data
@@ -408,3 +410,192 @@ class AdminCorrections(TestCase):
             self.assertIn("4.30", report.content["summary"])
         self.edit({})
         self.assertEqual(self.call("GET", PERSON)["result"], legacy)
+
+    def test_legacy_missing_sample_count_and_weights_does_not_erase_totals(self):
+        self.scored()
+        report = self.publish(self.report())
+        legacy = {"overall": 3.21, "dimensions": {"团队发展": {"self": 3.3, "other": 3.21}}}
+        with self.sessions.begin() as db:
+            db.execute(delete(ReportSource).where(ReportSource.report_id == report["id"]))
+            db.execute(delete(ScoreRun).where(ScoreRun.subject_id == SUBJECT))
+            db.get(Score, ("demo-project", SUBJECT)).result = legacy
+            db.get(Report, report["id"]).score = legacy
+        self.admin()
+        self.edit({"dimensions": {"团队发展": {"self": 3.25, "up": 4.18}}})
+        current = self.call("GET", PERSON)
+        self.assertEqual(current["result"]["overall"], 3.21)
+        self.assertEqual(current["result"]["dimensions"]["团队发展"],
+                         {"self": 3.25, "other": 3.21, "groups": {"up": 4.18}})
+        self.assertTrue(current["incomplete"])
+        url, command = self.form()
+        self.assertIsNone(self.call("GET", url)["valid_count"])
+        self.call("PUT", url, {**command, "answers": {"q1": 1}}, 409)
+        self.call("PUT", url, {**command, "answers": {"q1": 1}, "incomplete_action": "preserve"})
+        self.staff()
+        self.call("POST", PROJECT + "/score")
+        self.assertEqual(self.call("GET", PROJECT + "/scores?detail=" + SUBJECT)[0]["overall"], 3.21)
+        self.login(SUBJECT)
+        self.assertEqual(self.call("GET", "/reports/" + report["id"])["score"], current["result"])
+        self.admin()
+        self.edit({})
+        self.assertEqual(self.call("GET", PERSON)["result"], legacy)
+        self.call("PUT", url, {**self.form()[1], "answers": {"q1": 2}, "incomplete_action": "recalculate"})
+        recomputed = self.call("GET", PERSON)
+        self.assertFalse(recomputed["imported"])
+        self.assertEqual(recomputed["result"]["valid_count"], 3)
+        self.assertTrue(recomputed["reports"][0]["matches_score"])
+
+    def test_null_legacy_count_and_missing_weights_preserve_known_scores(self):
+        legacy = {"valid_count": None, "overall": 4.17, "other_overall": 4.03, "dimensions": {
+            "战略理解": {"self": 3.5, "groups": {"up": 4.03}, "other": 4.03, "weighted": 4.17}}}
+        with self.sessions.begin() as db:
+            db.add(Score(project_id="demo-project", subject_id=SUBJECT, result=legacy))
+        self.admin()
+        self.assertTrue(self.call("GET", PERSON)["incomplete"])
+        self.edit({"dimensions": {"战略理解": {"self": 2.71}}})
+        result = self.call("GET", PERSON)["result"]
+        self.assertEqual((result["overall"], result["other_overall"]), (4.17, 4.03))
+        self.assertEqual(result["dimensions"]["战略理解"]["weighted"], 4.17)
+        self.edit({"overall": 4.36})
+        self.assertEqual(self.call("GET", PERSON)["result"]["overall"], 4.36)
+        self.edit({})
+        self.assertEqual(self.call("GET", PERSON)["result"], legacy)
+
+    def test_preserved_import_survives_replacement_sample_and_score_reset(self):
+        self.scored()
+        report = self.publish(self.report())
+        with self.sessions.begin() as db:
+            db.execute(delete(ReportSource).where(ReportSource.report_id == report["id"]))
+            db.execute(delete(ScoreRun).where(ScoreRun.subject_id == SUBJECT))
+            db.delete(db.get(Task, self.tasks["peer"]))
+        self.admin()
+        url, body = self.form("down")
+        self.call("PUT", url, {**body, "confirm_valid": True, "answers": {"q1": 1, "q2": 1, "q3": 1},
+                               "incomplete_action": "preserve"})
+        # The replacement is NOT the missing peer response, even with the same count.
+        self.assertEqual(self.call("GET", PERSON)["retained"], report["score"]["valid_count"])
+        for manual in (None, {"overall": 4.94}, {}):
+            if manual is not None:
+                self.edit(manual)
+            self.staff()
+            self.call("POST", PROJECT + "/score")
+            expected = 4.94 if manual else report["score"]["overall"]
+            self.assertEqual(self.call("GET", PROJECT + "/scores?detail=" + SUBJECT)[0]["overall"], expected)
+            self.assertFalse(self.call("GET", "/reports/" + report["id"] + "/changes")["changed"])
+            self.admin()
+            self.assertTrue(self.call("GET", PERSON)["imported"])
+        url, body = self.form("down")
+        self.call("PUT", url, {**body, "answers": {"q2": 3}}, 409)
+        self.call("PUT", url, {**body, "answers": {"q2": 3}, "incomplete_action": "recalculate"})
+        person = self.call("GET", PERSON)
+        self.assertFalse(person["imported"])
+        self.assertNotEqual(person["result"]["overall"], report["score"]["overall"])
+        self.assertTrue(person["reports"][0]["matches_score"])
+        self.staff()
+        self.call("POST", PROJECT + "/score")
+        self.assertFalse(self.call("GET", "/reports/" + report["id"] + "/changes")["changed"])
+
+    def test_draft_roster_cannot_silently_delete_an_admin_score(self):
+        self.staff()
+        draft = {"name": "验证草稿名单", "bank_id": "demo-bank", "participants": [SUBJECT, "subject-two"]}
+        path = "/projects/" + self.call("POST", "/projects", draft, 201)["id"]
+        who = "/admin" + path + "/people/" + SUBJECT
+        self.admin()
+        self.call("PUT", who + "/scores", {"version": self.call("GET", who)["version"], "reason": REASON,
+                                           "values": {"overall": 4.92}})
+        self.staff()
+        self.call("PATCH", path, {**draft, "participants": ["subject-two"]}, 409)
+        self.call("PATCH", path, {**draft, "participants": [SUBJECT]})
+        self.admin()
+        data = self.call("GET", who)
+        self.assertEqual(data["values"]["overall"], 4.92)
+        self.call("PUT", who + "/scores", {"version": data["version"], "reason": REASON, "values": {}})
+        self.staff()
+        self.call("PATCH", path, {**draft, "participants": ["subject-two"]})
+
+    def test_revoked_readers_and_demoted_admin_cannot_reuse_prior_access(self):
+        self.scored()
+        report = self.publish(self.report())
+        url = "/reports/" + report["id"]
+        self.admin()
+        body = {"values": {"overall": 4.02}, "reason": REASON, "version": self.call("GET", PERSON)["version"]}
+        self.call("PUT", PERSON + "/scores", body, key="first-save")
+        self.staff()
+        grants = self.call("GET", url + "/grants")
+        self.call("PATCH", url + "/grants", {"revision": grants["revision"],
+                  "grant_revision": grants["grant_revision"],
+                  "changes": [{"recipient_id": SUBJECT, "can_view": False}]})
+        self.admin()
+        self.edit({"overall": 4.93})
+        self.login(SUBJECT)
+        self.call("GET", url, status=404)
+        self.assertNotIn(report["id"], [r["id"] for r in self.call("GET", "/reports")])
+        self.admin()
+        with self.sessions.begin() as db:
+            db.get(User, "admin-demo").role = "hr"
+        self.call("PUT", PERSON + "/scores", body, status=403, key="first-save")
+        self.call("GET", ADMIN + "/history", status=403)
+        with self.sessions() as db:
+            self.assertEqual(db.get(Report, report["id"]).score["overall"], 4.93)
+            self.assertEqual(db.scalar(select(func.count()).select_from(CorrectionLog)), 2)
+
+    def test_project_reweight_late_failure_rolls_back_every_person_then_retries_once(self):
+        self.scored()
+        reports = [self.report(uid) for uid in (SUBJECT, "subject-two", "subject-three")]
+        self.admin()
+        original = self.config()
+        body = {**original, "weights": {"self": 100, "peer": 0, "up": 0, "down": 0}, "prompts": {"q1": "新题干"}}
+        seen = []
+
+        def fail_last(score, **kwargs):
+            seen.append(score)
+            if len(seen) == 3:
+                raise HTTPException(503, "最后一份生成失败")
+            return write_report(score, **kwargs)
+
+        with patch("app.reports.synchronize.write_report", side_effect=fail_last):
+            self.call("PUT", ADMIN, body, 503, key="bulk")
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(self.config(), original)
+        self.assertFalse(self.call("GET", ADMIN + "/history"))
+        with self.sessions() as db:
+            for report in reports:
+                saved = db.get(Report, report["id"])
+                self.assertEqual((saved.revision, saved.score, saved.content),
+                                 (report["revision"], report["score"], report["content"]))
+                self.assertEqual(db.get(Score, ("demo-project", report["subject_id"])).result, report["score"])
+        result = self.call("PUT", ADMIN, body, key="bulk")
+        self.assertEqual(result["synced"], 3)
+        self.assertEqual(self.call("PUT", ADMIN, body, key="bulk"), result)
+        self.assertEqual(len(self.call("GET", ADMIN + "/history")), 1)
+
+    def test_manual_paragraph_survives_successive_corrections_restore_uses_latest_score(self):
+        self.scored()
+        report = self.report()
+        url = "/reports/" + report["id"]
+        content = {**report["content"], "summary": "人工确认过的解读。"}
+        self.call("PUT", url + "?revision=" + str(report["revision"]), content)
+        self.admin()
+        for score in (1, 4.44, 5):
+            self.edit({"overall": score})
+        self.staff()
+        current = self.call("GET", url)
+        self.assertEqual(current["content"]["summary"], content["summary"])
+        restore = self.call("POST", url + "/sections/summary/generate",
+                            {"restore": True, "revision": current["revision"]})
+        self.assertIn("5.00", restore["value"])
+        self.assertNotIn("4.44", restore["value"])
+
+
+class CorrectionSchema(TestCase):
+    def test_upgrade_existing_trial_scores_twice_preserves_values(self):
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        with engine.begin() as conn:
+            conn.exec_driver_sql('CREATE TABLE manual_scores ("values" JSON, original JSON)')
+            conn.exec_driver_sql('INSERT INTO manual_scores VALUES (?, ?)', ('{"overall":4.13}', '{"overall":3.21}'))
+        upgrade_manual_scores(engine)
+        upgrade_manual_scores(engine)
+        with engine.connect() as conn:
+            row = conn.exec_driver_sql('SELECT "values", original, preserve_import FROM manual_scores').one()
+            self.assertEqual(tuple(row), ('{"overall":4.13}', '{"overall":3.21}', 0))

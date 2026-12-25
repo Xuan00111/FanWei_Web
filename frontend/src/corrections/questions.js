@@ -69,7 +69,7 @@ export function taskEditor(task,rater){
     <p class="cx-note">修改仅对这份问卷生效。${task.status==='pending'?'默认保存为草稿，评价人可继续填写。':task.disposition==='valid'?'修改评分题后将重新计算该被评人的成绩。':'默认保留复核状态，暂不计分。'}
     ${manual?'该人员有人工分数，重新计算时将保留。':''} 开放题原文不会自动写进个人报告。</p>
     ${task.flags.length?`<p class="cx-warning">复核标记　${e(task.flags.join('、'))}</p>`:''}
-    ${task.incomplete?`<label class="cx-warning">原成绩有 ${task.valid_count} 份有效答卷，目前只留存了 ${task.retained} 份。请选择评分题修改后的处理方式。
+    ${task.incomplete?`<label class="cx-warning">${task.preserved?'已选择保留原汇总':task.valid_count==null?'原成绩未记录有效答卷数':'原成绩有 '+task.valid_count+' 份有效答卷'}，现有 ${task.retained} 份。请选择评分题修改后的处理方式。
       <select name="incomplete" aria-label="原始答卷不全时的处理方式"><option value="preserve">保留原汇总，另到个人评分更正</option>
       <option value="recalculate">用现有有效答卷重算并替换原汇总</option></select></label>`:''}
     ${questionSearch(task.items.length)}<section class="cx-questions">${questions(task.items,task.prompts,task)}</section>

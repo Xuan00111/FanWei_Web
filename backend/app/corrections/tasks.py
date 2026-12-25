@@ -10,6 +10,7 @@ from app.core.models import Participant, Task
 from app.corrections.records import check_version, record
 from app.corrections.results import PersonResult
 from app.platform.delivery import enqueue
+from app.scoring.adjustments import sample_count
 from app.scoring.review import SubmissionReview, assess_submission, correction_for, detect_flags
 from app.scoring.rules import fingerprint
 
@@ -65,8 +66,8 @@ class TaskForm:
                 "disposition": row.disposition, "review": self.participant.review, "allow_na": self.allow_na,
                 "submitted_at": row.submitted_at, "version": self.version(), "items": items,
                 "prompts": self.prompts, "answers": self.answers, "reports": self.person.view()["reports"],
-                "incomplete": self.person.incomplete, "retained": self.person.retained,
-                "valid_count": self.person.base.get("valid_count", 0), "manual": self.person.values}
+                "incomplete": self.person.incomplete, "preserved": self.person.preserved, "retained": self.person.retained,
+                "valid_count": sample_count(self.person.base), "manual": self.person.values}
 
     def edited_answers(self, payload):
         known = {q["id"] for q in self.items}
@@ -134,10 +135,12 @@ class TaskForm:
                             for q in self.items)
         valid_change = ((row.disposition == "valid" and scale_changed)
                         or (row.disposition != "valid" and payload.confirm_valid))
+        preserve = False
         if self.person.incomplete and valid_change:
             if not payload.incomplete_action:
-                raise HTTPException(409, "留存答卷少于原成绩样本，请明确是否按现有答卷重算")
-            valid_change = payload.incomplete_action == "recalculate"
+                raise HTTPException(409, "原始答卷不全或样本数未知，请明确是否按现有答卷重算")
+            preserve = payload.incomplete_action == "preserve"
+            valid_change = not preserve
         if prompts != self.prompts:
             db.merge(TaskWording(task_id=row.id, rater_id=row.rater_id, prompts=prompts))
             self.prompts = prompts
@@ -149,6 +152,6 @@ class TaskForm:
         self.person = PersonResult(db, self.project, row.subject_id)
         reports = []
         if valid_change or self.person.score or self.person.reports or payload.feedback is not None:
-            reports = self.person.apply(actor, recompute=valid_change, feedback=payload.feedback)
+            reports = self.person.apply(actor, recompute=valid_change, feedback=payload.feedback, preserve=preserve)
         return record(db, actor, self.project, "更正个人问卷", payload.reason, before, self.snapshot(),
                       reports, subject=row.subject_id, task=row.id)

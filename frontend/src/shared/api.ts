@@ -83,7 +83,7 @@ export function catalogVersion(item: {version:number; version_label?:string}) {
 export type Task = {id:string; subject_id:string; started_at:string|null; end_at:string|null; project:string; project_id:string; subject:string; relation:string; status:string; attempt:number}
 export type TaskDetail = Task & {rework_mode?:'FULL_RETAKE'|'SUBJECTIVE_ONLY'|null; writable:boolean; revision:number; allow_na:boolean; items:Question[]; bank_version:number; answers:Record<string,string|number|null>}
 export type Dimension = {weighted?:number|null; other:number|null; self:number|null; groups:Record<string,number|null>}
-export type Score = {other_overall?:number|null; weights?:Weights; overall:number|null; dimensions:Record<string,Dimension>; valid_count:number}
+export type Score = {other_overall?:number|null; weights?:Weights; overall:number|null; dimensions:Record<string,Dimension>; valid_count?:number|null; adjusted?:boolean}
 export type ScoreRow = Score & {subject_id:string; subject:string}
 export type ReportContent = {summary:string; strengths:string; development:string; actions:string; feedback:string}
 export type Report = {grant_revision?:number; recipient_count?:number; access?:{can_view:boolean;can_download:boolean;can_edit:boolean;can_manage_grants:boolean}; id:string; revision:number; project_id:string; project:string; subject_id:string; subject:string; department:string; version:number; status:string; source:string; content:ReportContent; score:Score; notification_status:string|null; manual_only:boolean; confirmed_at:string|null; published_at:string|null}

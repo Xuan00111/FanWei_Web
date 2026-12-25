@@ -17,7 +17,7 @@ export function scoreEditor(person){
     ${changed?badge('有人工分数','warn'):''}
     <button type="button" class="btn sm" data-reset-scores>全部恢复自动分</button></div>
     <p class="cx-note">填写 1 至 5 分，最多两位小数。蓝底表示人工分数，清空并保存可恢复原值。分组变更将重算关联分数，已指定的人工分数优先。
-    ${person.incomplete?'本项目缺少部分或全部原始答卷，恢复时以导入成绩为准。':''}</p>
+    ${person.preserved?'已选择保留原汇总，清空人工分数后仍沿用导入成绩。':person.incomplete?'原始答卷不全或样本数未知，恢复时以导入成绩为准。':''}</p>
     <div class="cx-totals">${Object.entries(totals).map(([key,label])=>`<label>${label}${control(key,label,values[key],result[key],base[key])}</label>`).join('')}</div>
     <div class="cx-score-grid">
       <div class="cx-grid-row cx-grid-labels"><b>能力维度</b>${Object.values(metrics).map(t=>'<span>'+t+'</span>').join('')}</div>

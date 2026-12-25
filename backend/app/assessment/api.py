@@ -32,6 +32,7 @@ from app.assessment.policy import (scoring_rules, ActiveClock, BankRelease, Staf
     central, check_pilot, deadline, expiry_map, tick, validate_candidates, validate_weights)
 from app.assessment.wording import ProjectWording, TaskWording, wording_for
 from app.corrections.records import CorrectionLog
+from app.scoring.adjustments import ManualScore
 from app.scoring.review import assess_submission, correction_for
 from app.scoring.rules import check_review_items, fingerprint
 from app.core.receipts import Operation, RetryKey
@@ -459,7 +460,6 @@ def save_draft(db, actor, payload, project):
         raise HTTPException(409, "仅可编辑尚未指定评价人的项目草稿")
     require_bank(db, payload.bank_id)
     if not creating and project.bank_id != payload.bank_id:
-        from app.scoring.adjustments import ManualScore
         if db.scalar(select(ManualScore.subject_id).where(ManualScore.project_id == project.id).limit(1)):
             raise HTTPException(409, "项目已保存人工分数，请先在问卷与评分中清除后再更换题本")
         wording = db.get(ProjectWording, project.id)
@@ -470,6 +470,9 @@ def save_draft(db, actor, payload, project):
     bank = get_or_404(db, QuestionBank, payload.bank_id)
     check_review_items(bank.items, payload.rules.blank_subjective_ids)
     ids = set(payload.participants)
+    if not creating and db.scalar(select(ManualScore.subject_id).where(
+            ManualScore.project_id == project.id, ManualScore.subject_id.notin_(ids)).limit(1)):
+        raise HTTPException(409, "拟移除的被评人已有人工分数，请先由超级管理员核对并清除相应分数")
     active = set(db.scalars(select(User.id).where(User.active.is_(True), User.id.in_(ids))))
     if settings.dual:
         from app.platform.accounts import oa_participants

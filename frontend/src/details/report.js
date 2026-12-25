@@ -33,8 +33,8 @@ function overview(r,metrics){
   return `<div class="ev-overview">${chart}<div><div class="report-metrics">${metrics}</div>${pairs(facts)}</div></div>`
 }
 function dimensionRows(score){
-  const weighted=!!score.weights||'other_overall' in score
   const dims=Object.entries(score.dimensions||{})
+  const weighted=!!score.weights||'other_overall' in score||dims.some(([,d])=>Number.isFinite(d.weighted))
   const groups=['up','peer','down'].filter(k=>dims.some(([,d])=>Number.isFinite(d.groups?.[k])))
   const names={up:'上级',peer:'平级',down:'下属'}
   const headers=['能力项','自评',...groups.map(k=>names[k]),'他评均分',...weighted?['加权分']:[],'自评 − 他评']

@@ -25,13 +25,17 @@ async function save(page:Page,kind:string,reason:string,synced:number) {
 }
 
 const raters=[['u2','self'],['u1','up'],['u3','peer'],['u8','down']]
-async function issue(page:Page){
+async function issue(page:Page,longForm=false){
   await login(page,'u13')
-  const bank=await api(page,'POST','/banks',{name:'超管走查题本',items:[
+  const bank=await api(page,'POST','/banks',longForm?{
+    name:'长卷走查题本',unified:true,items:Array.from({length:88},(_,i)=>({
+      id:'L'+(i+1),dimension:'能力'+(i%10+1),prompt:'观察行为 '+(i+1)
+    }))
+  }:{name:'超管走查题本',items:[
     ...['战略','沟通','执行'].map((dimension,i)=>({id:'q'+(i+1),dimension,prompt:dimension+'的行为'})),
     {id:'q4',kind:'text',dimension:'沟通',prompt:'举例说明',required:false},
   ]})
-  const project=await api(page,'POST','/projects',{name:'更正走查项目',bank_id:bank.id,participants:['u2'],
+  const project=await api(page,'POST','/projects',{name:longForm?'长卷走查项目':'更正走查项目',bank_id:bank.id,participants:['u2'],
     automatic_relationships:true,end_at:'2030-01-02T04:30:00Z',rules:{central_release:true,min_seconds:0,
       seconds_per_question:0,check_speed:false,flag_empty_feedback:false,relation_min:{up:1,peer:1,down:1}}})
   const base='/projects/'+project.id
@@ -135,6 +139,15 @@ test('非经办超管修改项目、问卷、已发布分数，重新计分和�
   await expect(page.locator('main')).toContainText('加强跨部门沟通。')
   await expect(page.locator('main')).not.toContainText('不可公开的原文')
   await shot(page,'reader')
+  const mobile=await page.context().newPage()
+  await mobile.setViewportSize({width:360,height:800})
+  await mobile.goto('/mobile.html?page=my-report&id='+report.id)
+  await expect(mobile.locator('.report-metrics')).toContainText('4.76')
+  await expect(mobile.locator('main')).toContainText('3.25')
+  await expect(mobile.locator('main')).toContainText('加强跨部门沟通。')
+  await expect(mobile.locator('main')).not.toContainText('不可公开的原文')
+  expect(await mobile.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await mobile.close()
   await login(page,'u14')
   await page.goto('/?page=corrections&project='+id+'&tab=scores')
   await button(page,'全部恢复自动分').click()
@@ -184,4 +197,92 @@ test('手机端能修改仅有汇总的历史项目，旧页面无法覆盖新�
     await expect(page.locator('.cx-form')).toHaveCount(0)
     expect((await page.request.get('/api/admin/projects/P2023')).status()).toBe(403)
   }
+})
+
+test('旧报告没有权重或样本数时，两端仍显示核定综合分、分组和维度分',async({page})=>{
+  await login(page,'u2')
+  const [report]=await api(page,'GET','/reports?project=P2023')
+  expect(report?.id).toBeTruthy()
+  // Replay a legacy snapshot without changing the shared fixture or the reader's grants.
+  await page.route('**/api/reports/'+report.id,async route=>{
+    const response=await route.fetch()
+    const json=await response.json()
+    json.score={adjusted:true,overall:4.42,dimensions:{'协同沟通':{self:3.17,other:3.74,groups:{up:3.98},weighted:4.16}}}
+    await route.fulfill({response,json})
+  })
+  for(const [entry,width] of [['/',1440],['/mobile.html',320]] as const){
+    await page.setViewportSize({width,height:900})
+    await page.goto(entry+'?page=my-report&id='+report.id)
+    await expect(page.locator('.report-metrics')).toContainText('核定综合分')
+    await expect(page.locator('.report-metrics')).toContainText('4.42')
+    for(const value of ['3.17','3.74','3.98','4.16'])await expect(page.locator('main')).toContainText(value)
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+})
+
+test('取消改分、精度超限和未填原因均不向服务器写入',async({page})=>{
+  await login(page,'u14')
+  const path='/admin/projects/P2023/people/u2'
+  const original=await api(page,'GET',path)
+  const writes:string[]=[]
+  page.on('request',r=>{if(r.method()==='PUT'&&r.url().includes(path))writes.push(r.url())})
+  await page.goto('/?page=corrections&tab=scores&project=P2023&subject=u2')
+  const input=page.getByLabel('综合分',{exact:true})
+  await input.fill('4.389')
+  await page.getByLabel('修改原因',{exact:true}).fill('核对后撤销')
+  await button(page,'保存评分').click()
+  await expect(input).toBeFocused()
+  await input.fill('4.39')
+  await page.getByLabel('修改原因',{exact:true}).fill('   ')
+  await button(page,'保存评分').click()
+  await expect(page.locator('[data-save-error]')).toContainText('请填写修改原因')
+  await page.getByLabel('修改原因',{exact:true}).fill('核对后撤销')
+  await button(page,'保存评分').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(input).toHaveValue('4.39')
+  page.once('dialog',d=>d.accept())
+  await button(page,'撤销更改').click()
+  await expect(input).toHaveValue('')
+  expect(writes).toEqual([])
+  expect((await api(page,'GET',path)).version).toEqual(original.version)
+})
+
+test('手机端按序号修改第 88 题，其余 87 题和其他评价人的答卷保持不变',async({page})=>{
+  const {id,base}=await issue(page,true)
+  await login(page,'u14')
+  const admin='/admin'+base
+  const {people}=await api(page,'GET',admin)
+  const tasks=people[0].tasks as {rater_id:string,id:string}[]
+  const answers=Object.fromEntries(Array.from({length:88},(_,i)=>['L'+(i+1),i%5+1]))
+  for(const t of tasks){
+    await login(page,t.rater_id)
+    const path='/tasks/'+t.id
+    const start=await api(page,'POST',path+'/start')
+    await api(page,'PUT',path+'/answers',{answers,submit:true,attempt:1,revision:start.revision})
+  }
+  const report=await publish(page,base)
+  await login(page,'u14')
+  const target=tasks.find(t=>t.rater_id==='u1')!
+  await page.setViewportSize({width:375,height:812})
+  await page.goto('/mobile.html?page=corrections&project='+id+'&subject=u2&tab=tasks&task='+target.id)
+  await expect(page.locator('[data-question]')).toHaveCount(88)
+  await page.getByLabel('查找题目').fill('88')
+  await expect(page.locator('[data-question]:visible')).toHaveCount(1)
+  await page.getByLabel('第 88 题答案',{exact:true}).selectOption('1')
+  await page.locator('[data-question="87"] summary').click()
+  await page.getByLabel('第 88 题题干',{exact:true}).fill('针对本卷第 88 题的核对')
+  await save(page,'问卷','长卷只更正末题',1)
+  for(const t of tasks){
+    const saved=await api(page,'GET',admin+'/tasks/'+t.id)
+    expect(saved.answers).toEqual(t.id===target.id?{...answers,L88:1}:answers)
+    expect(saved.prompts).toEqual(t.id===target.id?{L88:'针对本卷第 88 题的核对'}:{})
+    expect(saved.disposition).toBe('valid')
+  }
+  const result=(await api(page,'GET',admin+'/people/u2')).result
+  // 30% supervisor, other groups still at 3. Only item L88 changes.
+  expect(result.items).toEqual({...report.score.items,L88:2.4})
+  await login(page,'u2')
+  expect((await api(page,'GET','/reports/'+report.id)).score).toEqual(result)
 })
