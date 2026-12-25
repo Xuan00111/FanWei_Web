@@ -17,6 +17,9 @@ from app.platform.auth import notice_query
 
 logger = logging.getLogger(__name__)
 
+FORM_CONTENT_TYPE = "application/x-www-form-urlencoded; charset=utf-8"
+ACCEPTED_RECEIPTS = {"boolean", "status", "v3"}
+
 EVENTS = {
     "task_create": ("测评邀请", "survey", "task_id"),
     "task_reminder": ("测评作答提醒", "survey", "task_id"),
@@ -45,6 +48,14 @@ def public_key(cfg):
     return parse_public_key(cfg.oa_e9_public_key)
 
 
+def unique_fields(pairs):
+    # Never silently pick the last of two conflicting status or code fields.
+    body = dict(pairs)
+    if len(body) != len(pairs):
+        raise ValueError("duplicate E9 response field")
+    return body
+
+
 def accepted_auth(body):
     # V3 uses both status and code; code=0 alone can accompany status=false.
     return (isinstance(body, dict) and body.get("status") is True
@@ -52,19 +63,26 @@ def accepted_auth(body):
 
 
 def message_receipt(text):
-    """Only the two observed E9 acknowledgements count as acceptance, not delivery."""
-    # Some E9 installations return JSON as text/plain. Preserve duplicate keys
-    # so contradictory statuses cannot be collapsed into a positive receipt.
+    """An E9 acknowledgement confirms acceptance, not delivery to a user."""
+    # Some installations label the JSON response as text/plain.
     try:
-        value = json.loads(text, object_pairs_hook=tuple)
+        value = json.loads(text, object_pairs_hook=unique_fields)
     except (ValueError, RecursionError):
         return "unknown"
     if type(value) is bool:
         return "boolean" if value else "rejected"
-    if isinstance(value, tuple) and len(value) == 1 and value[0][0] == "status":
-        status = value[0][1]
-        if type(status) is bool:
-            return "status" if status else "rejected"
+    if not isinstance(value, dict) or type(value.get("status")) is not bool:
+        return "unknown"
+    if not value["status"]:
+        return "rejected"
+    if len(value) == 1:
+        return "status"
+    # The V3 envelope must not mask a separate business error or a failed result.
+    if (accepted_auth(value) and value.keys() <= {"status", "code", "msg", "msgShowType"}
+            and isinstance(value.get("msg", ""), str)
+            and value.get("msg", "").strip().lower() in ("", "ok", "success", "成功")
+            and value.get("msgShowType", "none") in ("none", "")):
+        return "v3"
     return "unknown"
 
 
@@ -110,33 +128,34 @@ def send(cfg, kind, number, payload):
     try:
         cipher = public_key(cfg).encrypt(cfg.oa_e9_secret.encode(), padding.PKCS1v15())
         headers = {"appid": cfg.oa_e9_app, "secret": base64.b64encode(cipher).decode("ascii"),
-                   "time": "1800"}
+                   "time": "1800", "Content-Type": FORM_CONTENT_TYPE}
         base = cfg.oa_e9_url + "/api/ec/dev/"
         with httpx.Client(timeout=6, follow_redirects=False, trust_env=False) as client:
             result = client.post(base + "auth/applytoken", headers=headers)
             logger.info("E9 applytoken HTTP %s", result.status_code)
             result.raise_for_status()
-            body = result.json()
+            body = result.json(object_pairs_hook=unique_fields)
             token = body.get("token") if accepted_auth(body) else None
             if not isinstance(token, str) or not re.fullmatch(r"[\x21-\x7e]{1,4096}", token):
                 raise PushError("OA 应用认证失败，请核对注册信息")
             try:
                 reply = client.post(base + "message/sendCustomMessageSingle", data=fields,
-                                    headers={"appid": cfg.oa_e9_app, "token": token, "skipsession": "1"})
+                                    headers={"appid": cfg.oa_e9_app, "token": token, "skipsession": "1",
+                                             "Content-Type": FORM_CONTENT_TYPE})
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
                 raise
             except httpx.TransportError:
                 raise PushError("OA 接收结果未知，重试前请先核对 OA 日志") from None
             receipt = message_receipt(reply.text) if reply.is_success else "http_error"
             # Never log the token, request headers, work codes, message or raw response.
-            level = logging.INFO if receipt in ("boolean", "status") else logging.WARNING
+            level = logging.INFO if receipt in ACCEPTED_RECEIPTS else logging.WARNING
             logger.log(level, "E9 sendCustomMessageSingle HTTP %s receipt=%s", reply.status_code, receipt)
             if reply.status_code >= 500:
                 raise PushError("OA 接收结果未知，重试前请先核对 OA 日志")
             reply.raise_for_status()
             if receipt == "rejected":
                 raise PushError("OA 拒绝受理，请核对消息来源、工号和泛微推送日志")
-            if receipt not in ("boolean", "status"):
+            if receipt not in ACCEPTED_RECEIPTS:
                 raise PushError("无法识别 OA 回执，重试前请先核对泛微推送日志，避免重复通知")
             return "accepted"
     except PushError:

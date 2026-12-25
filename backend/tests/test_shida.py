@@ -161,6 +161,44 @@ class Handshake(OASetup, TestCase):
         with self.sessions() as db:
             self.assertEqual(db.get(Delivery,key).status,"accepted")
 
+    def test_e9_utf8_form_and_v3_receipt(self):
+        cfg = replace(self.cfg, oa_e9_source="7351")
+        payload = {"task_id": self.task, "title": "测评邀请 · 研发 & 销售", "message": "王老师，您好！\nA+B = 50%"}
+        paths = []
+        def handler(req):
+            paths.append(req.url.path)
+            self.assertEqual(req.method, "POST")
+            self.assertEqual(req.headers["Content-Type"], "application/x-www-form-urlencoded; charset=utf-8")
+            self.assertEqual(req.headers["appid"], cfg.oa_e9_app)
+            if req.url.path.endswith("/applytoken"):
+                self.assertEqual(req.content, b"")
+                self.assertIn("secret", req.headers)
+                self.assertNotIn("token", req.headers)
+                return httpx.Response(200, json={"status": True, "code": "0", "token": "mock-token"})
+            self.assertNotIn("secret", req.headers)
+            self.assertEqual(req.headers["skipsession"], "1")
+            self.assertEqual(req.headers["token"], "mock-token")
+            fields = parse_qs(req.content.decode("ascii"), encoding="utf-8", errors="strict", strict_parsing=True)
+            self.assertEqual(set(fields), {"workCodeList", "code", "title", "context", "linkUrl", "linkMobileUrl"})
+            self.assertEqual(fields["code"], ["7351"])
+            self.assertEqual(fields["workCodeList"], ["0007"])
+            self.assertEqual(fields["title"], [payload["title"]])
+            self.assertEqual(fields["context"], [payload["message"]])
+            return httpx.Response(200, json={"msg": "ok", "code": 0, "msgShowType": "none", "status": True})
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        with patch("app.platform.e9.httpx.Client", return_value=client):
+            self.assertEqual(e9.send(cfg, "task_create", "0007", payload), "accepted")
+        self.assertEqual(paths, ["/api/ec/dev/auth/applytoken", "/api/ec/dev/message/sendCustomMessageSingle"])
+        self.assertEqual(e9.message_receipt('{"status":true,"code":"0"}'), "v3")
+
+    def test_duplicate_token_status_stops_before_sending(self):
+        def handler(req):
+            self.assertTrue(req.url.path.endswith("/applytoken"))
+            return httpx.Response(200, text='{"status":false,"status":true,"code":0,"token":"mock-token"}')
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        with patch("app.platform.e9.httpx.Client", return_value=client), self.assertRaises(e9.PushError):
+            e9.send(self.cfg, "task_create", "0007", {"task_id": self.task})
+
     def test_text_plain_status_ack_is_accepted_once_without_logging_private_data(self):
         key = self.queue()
         paths = []
@@ -215,7 +253,10 @@ class Handshake(OASetup, TestCase):
             self.assertIn("核对",db.get(Delivery,key).error)
         for response in ("false", "<html>login</html>", "", "1", '"true"', '{"status":false}',
                          '{"status":1}', '{"status":"true"}', '{"status":true,"code":-1}',
-                         '{"status":false,"status":true}', '{"status":true,"success":false}'):
+                         '{"status":false,"status":true}', '{"status":true,"success":false}',
+                         '{"status":true,"code":false}', '{"status":true,"code":-1,"code":0}',
+                         '{"status":true,"code":0,"msg":"error"}', '{"status":true,"code":0,"data":false}',
+                         '{"status":false,"code":0,"msg":"ok"}', '{"status":true,"code":0,"result":false}'):
             def refused(req):
                 if req.url.path.endswith("/applytoken"):
                     return httpx.Response(200,json={"status":True,"code":"0","token":secrets.token_hex(12)})
