@@ -50,18 +50,22 @@ function scores(score, grid) {
   const { esc } = dom
   const dims = Object.entries(score.dimensions || {})
   const weighted = !!score.weights || 'other_overall' in score
-  const summary = weighted ? [['四组加权综合分',score.overall],['他评均分',score.other_overall]] : [['他评综合分',score.overall]]
+  const showWeighted = weighted || dims.some(([,d])=>Number.isFinite(d.weighted))
+  const summary = [[score.adjusted?'核定综合分':weighted?'四组加权综合分':'他评综合分',score.overall]]
+  if (weighted) summary.push(['他评均分',score.other_overall])
   const metrics = summary.map(([title,n]) => `<div>${title}<b>${fmt(n)}</b></div>`).join('')
   const names = {self:'自评',up:'上级',peer:'平级',down:'下属'}
   const parts = Object.entries(score.weights || {}).map(([key,value]) => esc(names[key] || key) + ' ' + esc(value) + '%')
-  const note = (weighted ? '每题按可用组的权重计算得分，各题的平均分为综合分。' +
+  const note = (score.adjusted ? '本报告包含人工核定分数，以报告所列分数为准。' : '') +
+    (weighted ? '每题按可用组的权重计算得分，各题的平均分为综合分。' +
       (parts.length ? '本次权重为' + parts.join('、') + '。' : '') : '') +
-    (weighted ? '他评不含自评。每题先对有分数的他评组等权取平均，再将各题得分取平均。' : '他评综合分不含自评。')
+    (weighted ? '他评不含自评。每题先对有分数的他评组等权取平均，再将各题得分取平均。' : '他评不含自评。')
   const missing = dims.filter(([,d]) => !Number.isFinite(d.other)).map(([name])=>esc(name))
   const missingText = missing.length ? '<p>' + missing.join('、') + '暂无他评分数，图中省略相应点。缺项不按零分计算。</p>' : ''
-  const table = grid(['能力维度','自评','他评',...(weighted ? ['加权分'] : []),'自评 − 他评'], dims.map(([name,d])=>{
+  const groups = ['up','peer','down'].filter(key=>dims.some(([,d])=>Number.isFinite(d.groups?.[key])))
+  const table = grid(['能力维度','自评',...groups.map(k=>names[k]),'他评',...(showWeighted ? ['加权分'] : []),'自评 − 他评'], dims.map(([name,d])=>{
     const delta = difference(d.self,d.other)
-    return [esc(name),fmt(d.self),fmt(d.other),...(weighted ? [fmt(d.weighted)] : []),
+    return [esc(name),fmt(d.self),...groups.map(k=>fmt(d.groups?.[k])),fmt(d.other),...(showWeighted ? [fmt(d.weighted)] : []),
       (delta > 0 ? '+' : '') + fmt(delta)]
   }))
   let radar = ''

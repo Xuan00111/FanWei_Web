@@ -47,11 +47,12 @@ export function projectRows(ctx,projects,banks){
     const status=rowState(p),draft=status==='draft'
     const go=(name,target,style='')=>link(name,target,'',p.id,style)
     const isOpen=expanded.has(p.id)
+    const adminLinks=user.role==='admin'?`<a href="?page=corrections&amp;tab=project&amp;project=${enc(p.id)}">编辑项目</a> ${go('问卷与评分','corrections')}`:''
     const actions=()=>{
-      if(p.read_only)return `<div class="s-tools">${badge('只读','gray')}<button type="button" data-expand="${e(p.id)}" aria-expanded="${isOpen}">${isOpen?'收起配置':'查看配置'}</button></div>`
+      if(p.read_only)return `<div class="s-tools">${adminLinks}<button type="button" data-expand="${e(p.id)}" aria-expanded="${isOpen}">${isOpen?'收起配置':'查看配置'}</button></div>`
     const edit=draft&&launch?b('继续编辑','editProject',p.id,'subtle'):p.can_reopen&&launch?b('重新启用','showReopen',p.id,'subtle'):
       readyForRelease(p)?go('前往统一发卷','progress','btn primary sm'):p.pending_anomalies?go('异常答卷','scores'):go('评价关系','relations')
-      return `<div class="s-tools">${go('详情','projects')} ${edit}
+      return `<div class="s-tools">${adminLinks} ${go('详情','projects')} ${edit}
         ${launch&&p.status==='active'?b('关闭项目','closeProject',p.id,'subtle'):''}
         <a title="通知与提醒" aria-label="通知与提醒" href="?page=notify&amp;project=${enc(p.id)}">${ico('notify')}</a>
         <details class="s-menu"><summary>更多${ico('down')}</summary><div>
@@ -63,7 +64,7 @@ export function projectRows(ctx,projects,banks){
     }
     return `<tr class="s-project">
       <td data-label="项目"><div class="s-tools"><button type="button" data-expand="${e(p.id)}" aria-label="展开项目配置" aria-expanded="${isOpen}">${ico(isOpen?'down':'right')}</button>
-        <div>${p.read_only?'<strong>'+e(p.name)+'</strong>':go(p.name,'projects')}<small>${e(books.get(p.bank_id)||p.bank_id)}</small></div></div></td>
+        <div>${go(p.name,p.read_only?'corrections':'projects')}<small>${e(books.get(p.bank_id)||p.bank_id)}</small></div></div></td>
       <td data-label="状态">${badge(readyForRelease(p)?'待统一发卷':stages[status]||ctx.status(status),draft?'warn':status==='closed'?'gray':'blue')}</td>
       <td data-label="测评周期"><div><span class="s-date">${day(p.start_at)} 至</span><span class="s-date">${day(p.end_at)}</span>
         ${status==='active'&&p.end_at&&Date.parse(p.end_at)<Date.now()?'<small class="s-down">已过截止时间</small>':''}</div></td>

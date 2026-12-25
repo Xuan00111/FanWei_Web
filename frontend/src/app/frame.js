@@ -3,7 +3,7 @@ import {unreadCount} from '../workbench/inbox.js'
 import './core.css'
 import './pages.css'
 const iconKeys={inbox:'workbench',tasks:'todo',projects:'project',relations:'rel-hr',scores:'anomaly',accounts:'person',
-  reports:'my-report',history:'my-history',team:'team-result',talent:'ninebox',people:'org',changes:'score-adjust'}
+  reports:'my-report',history:'my-history',team:'team-result',talent:'ninebox',people:'org',changes:'score-adjust',corrections:'score-adjust'}
 const glyph=(k,staff)=>ico(staff&&k==='reports'?'report-list':iconKeys[k]||k)
 export function frame(env,nav){
   const {root,user,flags,mobile}=env

@@ -4,7 +4,7 @@ import {stateName} from '../shared/api.ts'
 import {projectHeader,anchor,info,search,selectAll,input,modal,stamp,time,has,index} from '../operations/common.js'
 import {check,paginated,filters,listHost,note,countedTab,reset} from './common.js'
 
-const source={template:'本地模板',original:'恢复初稿',template_fallback:'回退模板',ai:'已配置模型',prototype:'演示样例',failed:'生成失败'}
+const source={correction:'超管更正同步',template:'本地模板',original:'恢复初稿',template_fallback:'回退模板',ai:'已配置模型',prototype:'演示样例',failed:'生成失败'}
 const section={all:'整份报告',summary:'总体结果',strengths:'优势',development:'待发展项',feedback:'开放反馈',actions:'发展建议'}
 const display=s=>s==='failed'?'生成失败':s==='template_fallback'?'已回退生成':'已生成'
 const review=r=>r?.status==='superseded'?'历史版本':stateName[r?.status]||r?.status||'—'

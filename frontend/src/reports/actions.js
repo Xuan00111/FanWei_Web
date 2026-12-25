@@ -37,7 +37,7 @@ export async function templates(ctx){
 function events(ctx,rows){
   const sections={all:'整份报告',summary:'总体结果',strengths:'优势',development:'待发展项',feedback:'开放反馈',actions:'发展建议'}
   return ctx.grid(['时间','被评人','内容','来源','耗时','查看'],rows.map(v=>[date(v.time),e(v.subject),e(sections[v.section]),
-    e(({template:'本地模板',original:'恢复初稿',template_fallback:'回退模板',ai:'已配置模型'})[v.source]||v.source),v.elapsed_ms+' ms',
+    e(({correction:'超管更正同步',template:'本地模板',original:'恢复初稿',template_fallback:'回退模板',ai:'已配置模型'})[v.source]||v.source),v.elapsed_ms+' ms',
     (v.report?link('报告','my-report',v.report):'')+e(v.reason)]))
 }
 export async function jobs(ctx){

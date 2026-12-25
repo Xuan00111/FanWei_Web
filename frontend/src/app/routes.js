@@ -7,6 +7,7 @@ const aliases = {
 
 export function pageFor(query, role, mobile) {
   const name = query.get('page') || (!mobile && role === 'admin' ? 'users' : 'inbox')
+  if (name === 'score-adjust' && role === 'admin') return 'corrections'
   const page = Object.hasOwn(aliases, name) ? aliases[name] : name
   if (!query.get('id')) {
     if (page === 'todo') return 'tasks'
@@ -25,6 +26,7 @@ const staffPages = {
 }
 
 export function sectionFor(page, role, mobile) {
+  if (page === 'corrections') return role === 'admin' ? 'corrections' : null
   const staff = role === 'admin' || role === 'hr'
   if (['inbox', 'tasks', 'idp', 'history'].includes(page)) return 'shared'
   if (['my-report', 'survey', 'todo', 'me'].includes(page)) return mobile ? 'mobile' : 'details'

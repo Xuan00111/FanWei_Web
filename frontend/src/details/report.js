@@ -16,7 +16,7 @@ const intro=r=>r.template?.intro||'请结合岗位要求和日常观察解读测
 const tint=r=>/^#[0-9a-f]{6}$/i.test(r.template?.color)?r.template.color:'#164e88'
 const warnState=r=>['review','customer'].includes(r.status)?'warn':r.status==='published'?'ok':'blue'
 const parts={all:'整份报告',...textLabels}
-const sources={prototype:'演示样例',original:'恢复初稿',template:'本地模板',ai:'已配置模型',template_fallback:'回退模板',failed:'生成失败'}
+const sources={correction:'超管更正同步',prototype:'演示样例',original:'恢复初稿',template:'本地模板',ai:'已配置模型',template_fallback:'回退模板',failed:'生成失败'}
 
 function overview(r,metrics){
   const entries=Object.entries(r.score.dimensions||{})
@@ -33,8 +33,8 @@ function overview(r,metrics){
   return `<div class="ev-overview">${chart}<div><div class="report-metrics">${metrics}</div>${pairs(facts)}</div></div>`
 }
 function dimensionRows(score){
-  const weighted=!!score.weights||'other_overall' in score
   const dims=Object.entries(score.dimensions||{})
+  const weighted=!!score.weights||'other_overall' in score||dims.some(([,d])=>Number.isFinite(d.weighted))
   const groups=['up','peer','down'].filter(k=>dims.some(([,d])=>Number.isFinite(d.groups?.[k])))
   const names={up:'上级',peer:'平级',down:'下属'}
   const headers=['能力项','自评',...groups.map(k=>names[k]),'他评均分',...weighted?['加权分']:[],'自评 − 他评']

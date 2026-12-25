@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.platform.auth import staff
 from app.assessment.policy import central, expiry_map
+from app.assessment.wording import custom_prompts, project_items, project_prompts
 from app.core.common import audit, get_or_404, locked_project
 from app.core.db import database
 from app.core.receipts import Operation, RetryKey
@@ -53,7 +54,9 @@ def update_review_rules(project: str, payload: ReviewRuleUpdate, db: Session = D
 def anomalies(project: str, db: Session = Depends(database), _: User = Depends(staff), history: bool = False):
     from app.core.models import QuestionBank
     config = get_or_404(db, Project, project)
-    prompts = {item["id"]: item for item in get_or_404(db, QuestionBank, config.bank_id).items}
+    bank = get_or_404(db, QuestionBank, config.bank_id)
+    prompts = {item["id"]: item for item in project_items(bank.items, project_prompts(db, project))}
+    personal = custom_prompts(db, [project])
     windows = expiry_map(db, config)
     rows = db.execute(select(Task, User.name, SubmissionReview).join(User, Task.subject_id == User.id)
         .outerjoin(SubmissionReview, and_(SubmissionReview.task_id == Task.id,
@@ -61,7 +64,7 @@ def anomalies(project: str, db: Session = Depends(database), _: User = Depends(s
         .where(Task.project_id == project, Task.status == "submitted").order_by(Task.submitted_at, Task.id))
     items = [{"id": t.id, "subject": name, "relation": t.relation, "bank_id": config.bank_id,
              **({"subject_id": t.subject_id, "submitted_at": t.submitted_at} if history else {}),
-             "questions": {k: prompts[k].get("role_prompts", {}).get(t.relation) or prompts[k]["prompt"]
+             "questions": {k: personal.get(t.id, {}).get(k) or prompts[k].get("role_prompts", {}).get(t.relation) or prompts[k]["prompt"]
                            for k in t.answers if k in prompts},
              "flags": t.flags, "disposition": t.disposition, "answers": t.answers, "attempt": t.attempt,
              "rework_mode": rework_mode(t.flags), "evidence": review.evidence if review else {},
@@ -185,7 +188,7 @@ def scores(project: str, db: Session = Depends(database), _: User = Depends(staf
         if not data or db.get(ScoreRun, current[detail][1]).input_version != data.version:
             raise HTTPException(409, "有效样本已变化，请刷新结果")
         breakdown = {}
-        score_items(bank.items, data.tasks, data.rules, breakdown)
+        score_items(project_items(bank.items, project_prompts(db, project)), data.tasks, data.rules, breakdown)
         extra["item_groups"] = breakdown
     people = db.execute(select(User.id, User.name).where(User.id.in_(current.keys())).order_by(User.id))
     return [{"subject_id": uid, "subject": name, **current[uid][0], **extra} for uid, name in people]

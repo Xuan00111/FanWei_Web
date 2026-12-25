@@ -23,3 +23,15 @@ test('保留 OA 旧地址，缺少人员或报告 ID 时进入列表', () => {
   assert.equal(page('page=my-report'), 'reports')
   assert.equal(page('page=my-report&id=r'), 'my-report')
 })
+
+test('只有超管的旧调分地址和新入口进入问卷与评分', () => {
+  const query = new URLSearchParams('page=score-adjust')
+  for (const mobile of [true, false]) {
+    assert.equal(pageFor(query, 'admin', mobile), 'corrections')
+    assert.equal(sectionFor('corrections', 'admin', mobile), 'corrections')
+    assert.equal(pageFor(query, 'hr', mobile), 'changes')
+    for (const role of ['employee', 'manager', 'hr']) {
+      assert.equal(sectionFor('corrections', role, mobile), null)
+    }
+  }
+})

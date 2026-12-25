@@ -10,6 +10,7 @@ from app.core.common import get_or_404
 from app.core.db import Base, identifier, timestamp
 from app.core.models import Participant, Project, QuestionBank, Score, Task
 from app.scoring.review import SubmissionReview
+from app.scoring.adjustments import adjusted_result, adjustments, incomplete_import
 from app.scoring.calculator import ALGORITHM, score_items, scoring_settings
 from app.assessment.policy import no_down_subjects, scoring_rules
 from app.scoring.rules import fingerprint
@@ -103,34 +104,61 @@ def check_readiness(db, project):
         raise HTTPException(409, "请先处理待复核答卷")
 
 
+def save_calculation(db, project, actor, bank, subject, data, score, run, manual):
+    """Write the raw run and its effective projection inside the caller's transaction."""
+    if any(s["status"] == "conflict" for s in data.samples):
+        raise HTTPException(409, "答卷与复核结论不一致，请核对后再计算")
+    if run is None:
+        result, suppressed = score_items(bank.items, data.tasks, data.rules)
+        run = ScoreRun(project_id=project.id, subject_id=subject, actor_id=actor.id,
+            bank_id=bank.id, bank_version=bank.version, algorithm=ALGORITHM,
+            rule_version=fingerprint(data.rules), rules=data.rules, input_version=data.version,
+            samples=data.samples, suppressed=suppressed, result=result)
+        db.add(run)
+    result = adjusted_result(run.result, manual.values if manual else {}, bank.items)
+    if manual:
+        manual.original = None
+    if score is None:
+        score = Score(project_id=project.id, subject_id=subject, result=result)
+        db.add(score)
+    elif score.result != result or run.id is None:
+        score.result, score.calculated_at = result, timestamp()
+    return score, run
+
+
 def refresh_scores(db, project, actor):
     check_readiness(db, project)
     bank, rules, inputs = load_inputs(db, project)
     existing = {s.subject_id: s for s in db.scalars(select(Score).where(Score.project_id == project.id))}
+    manual = adjustments(db, project.id)
+    tracked = set(db.scalars(select(ScoreRun.subject_id).where(ScoreRun.project_id == project.id).distinct()))
+    # Old projects may contain complete aggregate results but only a subset
+    # of their original surveys. A normal recalculation cannot replace them.
+    preserved = {uid for uid, row in existing.items() if uid not in tracked and (
+        uid not in inputs or (uid in manual and manual[uid].preserve_import)
+        or incomplete_import(row.result, len(inputs[uid].tasks)))}
     runs = {r.subject_id: r for r in db.scalars(select(ScoreRun).where(ScoreRun.project_id == project.id,
             ScoreRun.input_version.in_([data.version for data in inputs.values()])))}
     count = 0
     for subject, data in inputs.items():
         if any(s["status"] == "conflict" for s in data.samples):
             raise HTTPException(409, "答卷与复核结论不一致，请核对后再计算")
-        if not data.tasks:
+        if not data.tasks or subject in preserved:
             continue
-        run = runs.get(subject)
-        if run is None:
-            result, suppressed = score_items(bank.items, data.tasks, data.rules)
-            run = ScoreRun(project_id=project.id, subject_id=subject, actor_id=actor.id,
-                bank_id=bank.id, bank_version=bank.version, algorithm=ALGORITHM,
-                rule_version=fingerprint(data.rules), rules=data.rules, input_version=data.version,
-                samples=data.samples, suppressed=suppressed, result=result)
-            db.add(run)
-        score = existing.pop(subject, None)
-        if score is None:
-            db.add(Score(project_id=project.id, subject_id=subject, result=run.result))
-        elif score.result != run.result or subject not in runs:
-            score.result, score.calculated_at = run.result, timestamp()
+        save_calculation(db, project, actor, bank, subject, data, existing.pop(subject, None),
+                         runs.get(subject), manual.get(subject))
         count += 1
     for obsolete in existing.values():
-        db.delete(obsolete)
+        if obsolete.subject_id not in manual and obsolete.subject_id not in preserved:
+            db.delete(obsolete)
+        else:
+            count += 1
+    for uid, edit in manual.items():
+        if uid not in existing and (uid not in inputs or not inputs[uid].tasks):
+            effective_rules = scoring_settings(scoring_rules(db, project, uid))
+            base = edit.original or score_items(bank.items, [], effective_rules)[0]
+            db.add(Score(project_id=project.id, subject_id=uid, result=adjusted_result(base, edit.values, bank.items)))
+            count += 1
     db.flush()
     db.refresh(project)
     check_readiness(db, project)
@@ -145,9 +173,10 @@ def current_scores(db, project, subject=None):
     if subject is not None:
         query = query.where(Score.subject_id == subject)
     scores = list(db.scalars(query.execution_options(populate_existing=True)))
-    if not scores:
+    manual = adjustments(db, project.id, subject)
+    if not scores and not manual:
         return {}
-    _, _, inputs = load_inputs(db, project, subject)
+    bank, _, inputs = load_inputs(db, project, subject)
     versions = [v.version for v in inputs.values()]
     runs = {r.subject_id: r for r in db.scalars(select(ScoreRun).where(
         ScoreRun.project_id == project.id, ScoreRun.input_version.in_(versions)))}
@@ -155,11 +184,19 @@ def current_scores(db, project, subject=None):
     current = {}
     for score in scores:
         run = runs.get(score.subject_id)
-        if run and score.result == run.result:
-            current[score.subject_id] = (run.result, run.id)
+        edit = manual.get(score.subject_id)
+        if run and score.result == adjusted_result(run.result, edit.values if edit else {}, bank.items):
+            current[score.subject_id] = (score.result, run.id)
         elif score.subject_id not in tracked:
             # Preserve legacy snapshots without synthesizing lineage for them.
             current[score.subject_id] = (score.result, None)
+    # A manual entry made during collection must not lock answer submission,
+    # review, deadline changes or reassignment by creating a premature Score.
+    for uid in manual.keys() - {s.subject_id for s in scores}:
+        item = inputs.get(uid)
+        rules = item.rules if item else scoring_settings(scoring_rules(db, project, uid))
+        base = score_items(bank.items, item.tasks if item else [], rules)[0]
+        current[uid] = (adjusted_result(base, manual[uid].values, bank.items), None)
     return current
 
 
