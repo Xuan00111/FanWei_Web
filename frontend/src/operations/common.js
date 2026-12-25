@@ -3,12 +3,19 @@ import {stateName} from '../shared/api.ts'
 export {button,modal,submit,has} from '../catalog/common.js'
 
 export const events={email:'邮件',task_create:'发卷',task_reminder:'催作答与延期',task_complete:'完成作答',task_cancel:'撤回问卷',
+  relation_assignment_complete:'已完成指定评价人',relation_exemption_review_complete:'名单审核完成',
   relation_assignment:'指定与催指定',relation_exemption_review:'名单审核',anomaly_review:'异常答卷',report_release:'报告开放',notice:'站内通知'}
 export const channels={oa:'OA',email:'邮件',inbox:'站内',off:'已停用'}
 export const states={queued:'排队中',sending:'投递中',sent:'已通知',accepted:'OA 已受理',failed:'通知失败',simulated:'演示通知',skipped:'已跳过'}
 const tones={failed:'bad',sent:'ok',skipped:'gray',queued:'warn',sending:'warn'}
 export const deliveryStatus=s=>badge(states[s]||s,tones[s]||'blue')
 export const channelText=r=>(r.channels||[]).map(k=>channels[k]||k).join(' / ')||'—'
+export function receiptHint(row){
+  if(row.status==='accepted')return '泛微已受理请求，实际送达请核对 OA 消息日志。'
+  if(row.status==='failed'&&row.error==='OA 未确认受理，请核对消息推送日志')
+    return '旧版可能未识别泛微回执。请先核对 OA 消息日志，确认未收到再重试，以免重复通知。'
+  return ''
+}
 export function eventText(r){
   if(r.kind==='email')return r.email_event+' · '+r.email_sender
   if(r.kind==='task_reminder')return r.id.startsWith('extension:')?'延期通知':'催作答'

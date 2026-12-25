@@ -7,6 +7,7 @@ const clock = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', dateS
 const localTime = value => value ? clock.format(new Date(value)) : '—'
 const channelNames = {oa:'OA',email:'邮件',inbox:'站内',off:'已停用'}
 const eventNames = {task_create:'发卷',task_reminder:'催作答',task_complete:'答卷提交',task_cancel:'撤回问卷',
+  relation_assignment_complete:'已完成指定评价人',relation_exemption_review_complete:'名单审核完成',
   relation_assignment:'指定评价人',relation_exemption_review:'名单审核',anomaly_review:'异常答卷',report_release:'报告开放',notice:'项目通知'}
 
 function deliveryName(row) {

@@ -1,5 +1,7 @@
 """Fanwei E9 HTTP notifications only. Registration is an operator action, never a scheduler job."""
 import base64
+import json
+import logging
 import re
 from urllib.parse import urlsplit
 
@@ -12,6 +14,8 @@ from sqlalchemy import select
 from app.core.models import EmployeeProfile, User
 from app.platform import oa_login
 from app.platform.auth import notice_query
+
+logger = logging.getLogger(__name__)
 
 EVENTS = {
     "task_create": ("测评邀请", "survey", "task_id"),
@@ -45,6 +49,23 @@ def accepted_auth(body):
     # V3 uses both status and code; code=0 alone can accompany status=false.
     return (isinstance(body, dict) and body.get("status") is True
             and type(body.get("code")) in (int, str) and body["code"] in (0, "0"))
+
+
+def message_receipt(text):
+    """Only the two observed E9 acknowledgements count as acceptance, not delivery."""
+    # Some E9 installations return JSON as text/plain. Preserve duplicate keys
+    # so contradictory statuses cannot be collapsed into a positive receipt.
+    try:
+        value = json.loads(text, object_pairs_hook=tuple)
+    except (ValueError, RecursionError):
+        return "unknown"
+    if type(value) is bool:
+        return "boolean" if value else "rejected"
+    if isinstance(value, tuple) and len(value) == 1 and value[0][0] == "status":
+        status = value[0][1]
+        if type(status) is bool:
+            return "status" if status else "rejected"
+    return "unknown"
 
 
 def ready(cfg):
@@ -93,6 +114,7 @@ def send(cfg, kind, number, payload):
         base = cfg.oa_e9_url + "/api/ec/dev/"
         with httpx.Client(timeout=6, follow_redirects=False, trust_env=False) as client:
             result = client.post(base + "auth/applytoken", headers=headers)
+            logger.info("E9 applytoken HTTP %s", result.status_code)
             result.raise_for_status()
             body = result.json()
             token = body.get("token") if accepted_auth(body) else None
@@ -105,11 +127,17 @@ def send(cfg, kind, number, payload):
                 raise
             except httpx.TransportError:
                 raise PushError("OA 接收结果未知，重试前请先核对 OA 日志") from None
+            receipt = message_receipt(reply.text) if reply.is_success else "http_error"
+            # Never log the token, request headers, work codes, message or raw response.
+            level = logging.INFO if receipt in ("boolean", "status") else logging.WARNING
+            logger.log(level, "E9 sendCustomMessageSingle HTTP %s receipt=%s", reply.status_code, receipt)
             if reply.status_code >= 500:
                 raise PushError("OA 接收结果未知，重试前请先核对 OA 日志")
             reply.raise_for_status()
-            if reply.text.strip() != "true":
-                raise PushError("OA 未确认受理，请核对消息推送日志")
+            if receipt == "rejected":
+                raise PushError("OA 拒绝受理，请核对消息来源、工号和泛微推送日志")
+            if receipt not in ("boolean", "status"):
+                raise PushError("无法识别 OA 回执，重试前请先核对泛微推送日志，避免重复通知")
             return "accepted"
     except PushError:
         raise

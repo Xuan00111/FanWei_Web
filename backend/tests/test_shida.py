@@ -161,6 +161,26 @@ class Handshake(OASetup, TestCase):
         with self.sessions() as db:
             self.assertEqual(db.get(Delivery,key).status,"accepted")
 
+    def test_text_plain_status_ack_is_accepted_once_without_logging_private_data(self):
+        key = self.queue()
+        paths = []
+        def handler(req):
+            paths.append(req.url.path)
+            if req.url.path.endswith("/applytoken"):
+                return httpx.Response(200, json={"status": True, "code": 0, "token": "private-token"})
+            return httpx.Response(200, text='{"status":true}')
+        with self.assertLogs("app.platform.e9", level="INFO") as logs:
+            self.process(handler)
+            self.process(handler)
+        self.assertEqual(len(paths), 2)
+        with self.sessions() as db:
+            job = db.get(Delivery, key)
+            self.assertEqual((job.status, job.attempts, job.error), ("accepted", 1, None))
+        output = " ".join(logs.output)
+        self.assertIn("sendCustomMessageSingle HTTP 200 receipt=status", output)
+        for private in ("private-token", self.cfg.oa_e9_secret, "0007", self.task):
+            self.assertNotIn(private, output)
+
     def test_auth_outage_requeues_then_revalidates(self):
         key = self.queue()
         self.process(lambda req:httpx.Response(503))
@@ -193,7 +213,9 @@ class Handshake(OASetup, TestCase):
         with self.sessions() as db:
             self.assertEqual(db.get(Delivery,key).status,"failed")
             self.assertIn("核对",db.get(Delivery,key).error)
-        for response in ("false", "<html>login</html>", ""):
+        for response in ("false", "<html>login</html>", "", "1", '"true"', '{"status":false}',
+                         '{"status":1}', '{"status":"true"}', '{"status":true,"code":-1}',
+                         '{"status":false,"status":true}', '{"status":true,"success":false}'):
             def refused(req):
                 if req.url.path.endswith("/applytoken"):
                     return httpx.Response(200,json={"status":True,"code":"0","token":secrets.token_hex(12)})

@@ -1,4 +1,4 @@
-import {mailOptions,mailEvents,mailValues,mailSaved} from '../shared/mail.js'
+import {mailOptions,mailEvents,mailValues,mailSaved,pendingMailHint} from '../shared/mail.js'
 import {e,b,enc,field,request,select,sec} from '../shared/ui.js'
 import {noticeNames,noticeKey,reminderDays,automaticNotices as events,channelOptions,channelHelp,currentChannel,moreTemplates,moreTemplateHelp} from '../shared/notices.js'
 import {anchor} from './common.js'
@@ -14,6 +14,7 @@ const footer=(name,saveLabel,status)=>`<footer class="op-save s-tools"><span rol
 function mailSettings(config,mail){
   return `${sec('邮件通知')}
     <p class="op-note">邮件独立于站内和 OA。收件地址取自花名册的企业邮箱，手动催办也使用这里保存的发件人。</p>
+    <p class="s-help" data-mail-hint>${e(pendingMailHint(mail))}</p>
     <div class="op-pair">${select('email_sender','邮件发件人',mailOptions(mail),mail.sender)}
       ${text('email_days','邮件催作答 · 提前天数',(config.email_days??[7,2,1]).join(','))}</div>
     <div class="s-tools op-audience"><b>自动发邮件</b>
@@ -84,7 +85,7 @@ export function templates({p}){
     ${footer('saveProjectNotice','保存项目模板','data-template-state')}</section>`
 }
 
-export function bindPolicies(ctx){
+export function bindPolicies(ctx,onSaved){
   const {main,action,p,guards}=ctx
   const base='/projects/'+enc(p.id)
   function connect(selector,name,persist){
@@ -112,6 +113,7 @@ export function bindPolicies(ctx){
   connect('#autoNotices','saveAutoNotices',async panel=>{
     const saved=await request(base+'/reminder-schedule','PUT',strategyValues(panel))
     mailSaved(panel,saved)
+    onSaved(saved)
     panel.querySelector('[data-saved]').textContent='策略已保存，后续触发时生效'
   })
   connect('#projectTemplates','saveProjectNotice',async panel=>{
