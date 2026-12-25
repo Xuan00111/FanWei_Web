@@ -74,7 +74,9 @@ location = /api/auth/sso/token {
 
 ### 消息提醒约定（2026-12-22）
 
-本轮已确认实达使用 泛微《Token认证使用步骤V3》（2020-06-01 版），应用标识 appid 和消息来源 code 均为 `OA`。该文档描述通用认证流程，并非消息业务接口说明。项目方确认可进行认证注册，实际白名单连通性、应用是否与其他系统共用、服务器公钥长度和真实发送接口及回执均待联调。现阶段保持 `OA_E9_ENABLED=false`，不要发送真实消息。
+实达使用泛微 [Token 认证 V3](https://www.showdoc.com.cn/p/1b3374375d38acb1b9f808daa36906ae) 和 [E9 消息推送接口](https://e-cloudstore.com/doc.html?appId=792351d34181448daf1f79357b845696)。应用标识 `OA_E9_APPID` 用于认证。消息来源 `OA_E9_MESSAGE_CODE` 取自泛微后台创建消息来源时生成的编码，请单独填写，并核对相应消息类型是否已关联该来源、接收人是否已启用接收。新环境默认关闭推送，核对配置和白名单后再启用。更新程序时保留已有配置，无需重新注册。
+
+注册、申请令牌和发送消息的 POST 请求统一声明 `Content-Type: application/x-www-form-urlencoded; charset=utf-8`。注册和申请令牌只传请求头，消息表单由 HTTP 客户端编码一次。发送消息时按泛微白名单接口示例传 `appid`、`token` 和 `skipsession=1`。接收人通过表单 `workCodeList` 指定，保留工号前导零。
 
 在有明确联调授权的 OA HTTPS 根地址上，由维护人员使用独立应用注册流程：生成 RSA 客户端公钥（Base64 DER），POST `/api/ec/dev/auth/regist`，请求头为 `appid: OA` 和 `cpk`。成功响应必须同时满足 `status=true` 和 `code=0`，读取 `secrit`（文档中的拼写）及 `spk`，若兼容返回 `secret` 字段，两个值必须一致。现有适配器要求服务端 RSA 公钥至少 2048 位，若现场仍是旧公钥，请让 OA 管理员确认升级方式，不自动降级。
 
@@ -82,7 +84,7 @@ location = /api/auth/sso/token {
 
 服务端向 `/api/ec/dev/auth/applytoken` 申请 1800 秒令牌。认证要求 `status=true`、`code=0` 且令牌有效。随后向 `/api/ec/dev/message/sendCustomMessageSingle` 提交表单，用 `workCodeList` 指定单个工号，`linkUrl` 和 `linkMobileUrl` 分别指向电脑和手机入口。只发提醒，不创建工作流或发送办结请求。
 
-实测消息接口会以 `text/plain` 返回 `{"status":true}`。程序也兼容原来的 `true`。这两种回执只表示接口受理，测试工号未绑定泛微用户时也可能收到相同回执。请核对泛微推送日志和客户端收件情况。HTTP 200、字符串 "true"、含冲突字段或无法解析的响应都不足以确认受理。
+程序兼容布尔值 `true`、实测的 `{"status":true}` 和 V3 示例格式 `{"status":true,"code":0,"msg":"ok","msgShowType":"none"}`。这些回执只表示接口受理，测试工号未绑定泛微用户时也可能收到相同回执。请核对泛微推送日志和客户端收件情况。仅有 HTTP 200、字符串 "true"、重复字段、相互矛盾或无法解析的回执都不足以确认受理。
 
 旧记录提示「OA 未确认受理」时，先在泛微核对发送时间和收件工号，避免重复通知。升级不会改写或补发历史记录。可安全重试的网络故障最多尝试 3 次。诊断日志仅记录接口名、HTTP 状态和回执类别，不记录请求头、令牌、工号或消息正文。
 

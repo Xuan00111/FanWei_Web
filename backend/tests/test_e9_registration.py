@@ -1,5 +1,6 @@
 """V3 registration contract using a mock HTTP server; no real OA calls."""
 import base64
+import json
 import unittest
 
 import httpx
@@ -30,6 +31,7 @@ class E9RegistrationTest(unittest.TestCase):
         req = requests[0]
         self.assertEqual(str(req.url), "https://oa.example.invalid/api/ec/dev/auth/regist")
         self.assertEqual(req.method, "POST")
+        self.assertEqual(req.headers["Content-Type"], "application/x-www-form-urlencoded; charset=utf-8")
         self.assertEqual(req.headers["appid"], "OA")
         key = serialization.load_der_public_key(base64.b64decode(req.headers["cpk"]))
         self.assertEqual(key.key_size, 2048)
@@ -37,6 +39,14 @@ class E9RegistrationTest(unittest.TestCase):
         self.assertEqual(result.spk, self.spk)
         self.assertEqual(result.secrit, self.body["secrit"])
         self.assertNotIn(result.secrit, repr(result))
+
+    def test_duplicate_status_does_not_confirm_registration(self):
+        def handler(req):
+            body = '{"status":false,' + json.dumps(self.body)[1:]
+            return httpx.Response(200, text=body)
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            with self.assertRaises(PushError):
+                register_application(client, "https://oa.example.invalid", "OA")
 
     def test_v3_invalid_or_conflicting_response(self):
         for extra in ({"status": False}, {"code": -1}, {"secret":"different"},
