@@ -12,7 +12,7 @@ import httpx
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from app.platform.e9 import PushError, accepted_auth, parse_public_key
+from app.platform.e9 import FORM_CONTENT_TYPE, PushError, accepted_auth, parse_public_key, unique_fields
 from app.platform.oa_login import origin
 
 
@@ -41,9 +41,9 @@ def register_application(client, oa_root: str, appid: str) -> Registration:
     )).decode("ascii")
     try:
         response = client.post(oa_root.rstrip("/") + "/api/ec/dev/auth/regist",
-                               headers={"appid": appid, "cpk": cpk})
+                               headers={"appid": appid, "cpk": cpk, "Content-Type": FORM_CONTENT_TYPE})
         response.raise_for_status()
-        body = response.json()
+        body = response.json(object_pairs_hook=unique_fields)
     except (httpx.HTTPError, ValueError, TypeError):
         raise PushError("OA 注册结果未知，请先查 OA 端记录，不要自动重试") from None
     if not accepted_auth(body):
