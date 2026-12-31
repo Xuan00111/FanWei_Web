@@ -17,7 +17,7 @@ from app.scoring.adjustments import upgrade_manual_scores
 from app.corrections import api as corrections
 from app.platform import auth, organization, officers, inbox, workspace, oa_login, oa_token, e9
 from app.platform.directory import has_demo_roster
-from app.reports import api as reports, analysis, development, grants, reader_plans, templates
+from app.reports import api as reports, analysis, development, grants, manual, reader_plans, templates
 from app.talent import performance, ninebox
 from app.talent.box_defaults import initialize_boxes
 from app.core.config import settings
@@ -82,7 +82,7 @@ async def lifespan(application: FastAPI):
 
 app = FastAPI(title="360° 测评系统 API", version="0.2.0", lifespan=lifespan,
     docs_url="/api/docs" if settings.demo else None, openapi_url="/api/openapi.json" if settings.demo else None)
-for module in (auth, organization, assessment, scoring, grants, workspace, development, templates,
+for module in (auth, organization, assessment, scoring, grants, manual, workspace, development, templates,
                reports, performance, ninebox, officers, catalog, inbox, reader_plans, analysis, corrections):
     app.include_router(module.router, prefix="/api")
 

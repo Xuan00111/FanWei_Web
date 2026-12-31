@@ -106,11 +106,13 @@ def list_audit(actor: str = Query("", max_length=100), action: str = Query("", m
     query = select(Audit)
     if viewer.role != "admin":
         scope = managed_projects(viewer)
+        from app.reports.manual import ManualReport
         assignments = select(Participant.project_id + "/" + Participant.subject_id).where(Participant.project_id.in_(scope))
         query = query.where(or_(
             Audit.reference.in_(scope), Audit.reference.in_(assignments),
             Audit.reference.in_(select(Task.id).where(Task.project_id.in_(scope))),
             Audit.reference.in_(select(Report.id).where(Report.project_id.in_(scope))),
+            Audit.reference.in_(select(ManualReport.id).where(ManualReport.project_id.in_(scope))),
             Audit.action.in_(["初始化九宫格", "新增能力模型版本", "新增题本版本", "确认发布题本"]),
         ))
     if actor:

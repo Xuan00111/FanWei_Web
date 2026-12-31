@@ -1,0 +1,12 @@
+.pdf-page{max-width:1200px;margin:0 auto;padding:16px;color:#233953}
+.pdf-page h2{margin:0 auto 0 0;font-size:21px}
+.pdf-page p,.pdf-page small{display:block;color:#596e82;line-height:1.8;overflow-wrap:anywhere}
+.pdf-head,.pdf-page article,.pdf-upload,.pdf-access{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.pdf-upload,.pdf-page article{margin:14px 0;background:white;border:1px solid #dde5ed;border-radius:12px;padding:18px;justify-content:space-between}
+.pdf-upload{align-items:flex-end;background:#f5f9fd}
+.pdf-upload label{display:grid;gap:7px;max-width:100%;flex:1 1 170px}
+.pdf-upload select,.pdf-upload input{background:white;border:1px solid #cad7e4;border-radius:6px;padding:7px;width:100%;min-width:0;height:40px}
+.pdf-access{flex:1 1 220px}
+.pdf-access label{cursor:pointer;overflow-wrap:anywhere}
+.pdf-access strong{color:#176d70;font-size:13px}
+.pdf-page article>div:first-child{flex:1 1 210px;overflow-wrap:anywhere}

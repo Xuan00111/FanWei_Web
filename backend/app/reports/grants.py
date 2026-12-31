@@ -108,6 +108,8 @@ def clear_pending(db, row, actor):
 
 
 def reconcile(db, operator):
+    from app.reports import manual
+    manual.reconcile(db, operator)
     # Called in the roster transaction. A later transfer back must not restore access.
     grants = db.scalars(select(Grant).where(Grant.status.in_(("active", "pending")))).all()
     by_report = {}
