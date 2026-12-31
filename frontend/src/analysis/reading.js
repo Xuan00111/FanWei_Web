@@ -41,7 +41,8 @@ export async function summary(ctx){
     const options=entries(me?[...own,...missing]:authorized)
     if(!options.some(([id])=>pid===id))pid=''
     main.innerHTML=`<div class="s-strip"><h1>历年测评报告</h1><span class="s-note">${e(user.name)} · ${e(user.department)}</span>
-    <div class="s-right">${link('历史对比','history','','','btn')}</div></div>
+    <div class="s-right"><a class="btn primary" href="?page=reports&amp;pdf=1">查看个人 PDF 报告</a>
+      ${link('历史对比','history','','','btn')}</div></div>
     <div class="s-tabs">${tab('本人报告','self',me)}${authorized.length?tab('他人报告','others',!me):''}</div>
     <div class="s-row">${select('pid','测评项目',[['','全部项目'],...options],pid)}
       ${select('state','报告状态',[['','全部状态'],['published','可查看'],...(me?[['waiting','暂无可读报告']]:[])],status)}

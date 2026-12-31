@@ -74,7 +74,7 @@ function logo(brand,white=false,compact=false) {
 }
 async function login({root,brand,productName,flags,accounts,mobile,query,ticket,user}) {
   const target=new URLSearchParams()
-  for(const key of ['page','id','project']) if(query.has(key)) target.set(key,query.get(key))
+  for(const key of ['page','id','project','pdf']) if(query.has(key)) target.set(key,query.get(key))
   document.title='登录 · '+productName+' · '+brand.name
   root.className='platform'
   if(flags.internal){
@@ -168,7 +168,16 @@ export async function start(env){
   const ctx={...env,page,project,id,main,action,link,staff,roles,guards,grid,status:v=>e(stateName[v]||v)}
   ctx.renderTasks=payload=>tasks(ctx,payload)
   try{
-    main.innerHTML = await render(ctx, section)
+    if(page==='reports' && query.has('pdf')){
+      main.innerHTML = await (await import('../reports/manual.js')).personalPDFs(ctx)
+    }else{
+      main.innerHTML = await render(ctx, section)
+      if(page==='reports' && staff){
+        const params=new URLSearchParams(query)
+        params.set('pdf','1')
+        main.insertAdjacentHTML('afterbegin',`<div class="s-tools"><a class="btn primary" href="?${e(params)}">上传与授权个人 PDF</a></div>`)
+      }
+    }
     ctx.mounted?.()
   }catch(err){
     if(err.status===401)return location.replace(location.pathname)
