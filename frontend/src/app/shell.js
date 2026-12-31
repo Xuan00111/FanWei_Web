@@ -74,7 +74,7 @@ function logo(brand,white=false,compact=false) {
 }
 async function login({root,brand,productName,flags,accounts,mobile,query,ticket,user}) {
   const target=new URLSearchParams()
-  for(const key of ['page','id','project']) if(query.has(key)) target.set(key,query.get(key))
+  for(const key of ['page','id','project','pdf']) if(query.has(key)) target.set(key,query.get(key))
   document.title='登录 · '+productName+' · '+brand.name
   root.className='platform'
   if(flags.internal){
